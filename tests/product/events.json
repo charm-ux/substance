@@ -11,6 +11,32 @@
         "test": "md-checkbox dispatches input and change when the user toggles it"
       }
     },
+    "md-filled-select": {
+      "change": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "keyboard: typing on the closed select selects the matching option and dispatches input and change"
+      },
+      "closed": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "keyboard: Space, Enter or ArrowDown opens on the selected option; arrows move without wrapping; Enter selects and closes"
+      },
+      "closing": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "keyboard: Space, Enter or ArrowDown opens on the selected option; arrows move without wrapping; Enter selects and closes"
+      },
+      "input": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "keyboard: typing on the closed select selects the matching option and dispatches input and change"
+      },
+      "opened": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "keyboard: Space, Enter or ArrowDown opens on the selected option; arrows move without wrapping; Enter selects and closes"
+      },
+      "opening": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "keyboard: Space, Enter or ArrowDown opens on the selected option; arrows move without wrapping; Enter selects and closes"
+      }
+    },
     "md-focus-ring": {
       "visibility-changed": {
         "spec": "tests/product/focus-ring.events.spec.mjs",
@@ -47,6 +73,32 @@
         "test": "clicking an item dispatches close-menu with its reason and path, closes the menu and restores focus to the anchor"
       }
     },
+    "md-outlined-select": {
+      "change": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      },
+      "closed": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      },
+      "closing": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      },
+      "input": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      },
+      "opened": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      },
+      "opening": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      }
+    },
     "md-radio": {
       "change": {
         "spec": "tests/product/radio.api.spec.mjs",
@@ -55,6 +107,20 @@
       "input": {
         "spec": "tests/product/radio.api.spec.mjs",
         "test": "md-radio dispatches change and then input when the user selects it"
+      }
+    },
+    "md-select-option": {
+      "close-menu": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      },
+      "request-deselection": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "an option dispatches request-selection and request-deselection when selected changes, and the select follows"
+      },
+      "request-selection": {
+        "spec": "tests/product/select.api.spec.mjs",
+        "test": "an option dispatches request-selection and request-deselection when selected changes, and the select follows"
       }
     },
     "md-sub-menu": {

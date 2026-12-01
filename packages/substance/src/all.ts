@@ -20,6 +20,9 @@ import './menu/menu-item.js';
 import './menu/sub-menu.js';
 import './radio/radio.js';
 import './ripple/ripple.js';
+import './select/filled-select.js';
+import './select/outlined-select.js';
+import './select/select-option.js';
 
 export * from './button/elevated-button.js';
 export * from './button/filled-button.js';
@@ -39,3 +42,6 @@ export * from './menu/menu-item.js';
 export * from './menu/sub-menu.js';
 export * from './radio/radio.js';
 export * from './ripple/ripple.js';
+export * from './select/filled-select.js';
+export * from './select/outlined-select.js';
+export * from './select/select-option.js';

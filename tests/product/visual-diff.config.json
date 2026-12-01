@@ -6,6 +6,7 @@
     "field": { "maxDiffPixels": 0 },
     "list": { "maxDiffPixels": 0 },
     "menu": { "maxDiffPixels": 0 },
-    "radio": { "maxDiffPixels": 0 }
+    "radio": { "maxDiffPixels": 0 },
+    "select": { "maxDiffPixels": 0 }
   }
 }
