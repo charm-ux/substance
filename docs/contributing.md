@@ -125,7 +125,9 @@ Three Node test files compare the built Substance package with the inventories a
 - `tests/api/import-surface.test.mjs`: each of the 65 inventory modules exists as `dist/<same path>` with the same runtime
   export names and, where the inventory records them, the same `.d.ts` names. The root barrel and `<path>/class.js`
   class-only entries are Substance extensions (listed, never required); any other public module Material does not
-  publish fails (put helpers under an `internal/` directory).
+  publish fails (put helpers under an `internal/` directory). The form mixins live at Material's path,
+  `labs/behaviors/`, so that Material's `.d.ts` imports resolve alike; the gate lists them as support modules at
+  Material's path (no labs tags; not a documented API).
 - `tests/api/manifest-diff.test.mjs`, per tag:
   - Manifest: Substance's manifest declares the same class with the public and protected members (kind, type text,
     default, static, privacy, attribute, reflection, parameters, return type), attributes and events that Material's

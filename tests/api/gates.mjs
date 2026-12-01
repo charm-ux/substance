@@ -132,6 +132,12 @@ export const EXTENSIONS = Object.freeze([
   { kind: 'class-only entry (the class without registration)', test: rel => rel === 'class.js' || rel.endsWith('/class.js') },
 ]);
 
+// Modules at a path the inventory's rule keeps private, listed rather than passed silently: the form mixins Material's
+// components import from `labs/behaviors/`, kept at Material's path so Material's `.d.ts` imports resolve alike.
+export const SUPPORT_MODULES = Object.freeze([
+  { kind: 'support modules at Material\'s path; no labs tags; not a documented API', test: rel => rel.startsWith('labs/behaviors/') },
+]);
+
 /**
  * Pending is per module and export name, so aggregate modules (all.js, common.js) shrink one component at a time. A pending
  * name may be missing (it must be: one exported everywhere the inventory expects it is a problem); any other difference
@@ -179,6 +185,8 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
   }
   settle('import-surface', diffs, () => false, ledger, out);
   for (const rel of files) {
+    const support = SUPPORT_MODULES.find(e => e.test(rel));
+    if (support) out.extensions.push(`${rel}: ${support.kind}`);
     if (!isPublicModule(rel) || Object.hasOwn(modules, rel)) continue;
     const ext = EXTENSIONS.find(e => e.test(rel));
     if (ext) out.extensions.push(`${rel}: ${ext.kind}`);
