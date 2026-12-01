@@ -678,9 +678,10 @@ test('the value and selected-index attributes select an option and do not reflec
 
 // The open menu's surface, measured against the select: its computed position, its box relative to the select's box,
 // and its width, for each positioning mode, both alignments and with and without clamping, with an option wider than
-// the select.
+// the select. Substance must give exactly @material/web's pixels; @material/web's own result is stated as relationships,
+// since how much wider the long option makes the menu depends on the engine's fonts.
 test('the open menu is positioned by menu-positioning and menu-align, and clamp-menu-width keeps it to the select\'s width', async ({ openPair }) => {
-  await same(openPair, async () => {
+  const [reference, candidate] = await both(openPair, async () => {
     const opts = '<md-select-option value="a" selected><div slot="headline">A</div></md-select-option>'
       + '<md-select-option value="long"><div slot="headline">An option label much wider than the select itself is</div></md-select-option>';
     const out = [];
@@ -699,21 +700,31 @@ test('the open menu is positioned by menu-positioning and menu-align, and clamp-
           const s = select.getBoundingClientRect();
           const m = surface.getBoundingClientRect();
           out.push([positioning, align, clamp, getComputedStyle(surface).position, Math.round(m.left - s.left),
-            Math.round(m.right - s.right), Math.round(m.top - s.bottom), Math.round(m.width) > Math.round(s.width) ? 'wider' : Math.round(m.width) === Math.round(s.width) ? 'equal' : 'narrower']);
+            Math.round(m.right - s.right), Math.round(m.top - s.bottom), Math.round(m.width), Math.round(s.width)]);
           select.open = false;
           await new Promise(resolve => select.addEventListener('closed', resolve, { once: true }));
         }
       }
     }
     return out;
-  }, [
+  });
+  expect(candidate, 'Substance').toEqual(reference);
+  // The growth is the menu's width past the select's. An offset equal to it (or to its negative) is stated as 'grow'
+  // ('-grow'), and only when the menu is wider.
+  const relation = (offset, grow) => (offset === 0 ? 0 : grow > 0 && offset === grow ? 'grow' : grow > 0 && offset === -grow ? '-grow' : offset);
+  const shape = reference.map(([positioning, align, clamp, position, left, right, top, menuWidth, selectWidth]) => {
+    const grow = menuWidth - selectWidth;
+    return [positioning, align, clamp, position, relation(left, grow), relation(right, grow), top,
+      grow > 0 ? 'wider' : grow === 0 ? 'equal' : 'narrower'];
+  });
+  expect(shape, '@material/web').toEqual([
     // [positioning, align, clamp, computed position, left - select left, right - select right, top - select bottom, width]
     // Popover and fixed menus grow past the select to fit the long option, from its start or, aligned to the end,
     // towards its start; clamped, they keep the select's width.
-    ['popover', 'start', false, 'absolute', 0, 148, 0, 'wider'], ['popover', 'start', true, 'absolute', 0, 0, 0, 'equal'],
-    ['popover', 'end', false, 'absolute', -148, 0, 0, 'wider'], ['popover', 'end', true, 'absolute', 0, 0, 0, 'equal'],
-    ['fixed', 'start', false, 'fixed', 0, 148, 0, 'wider'], ['fixed', 'start', true, 'fixed', 0, 0, 0, 'equal'],
-    ['fixed', 'end', false, 'fixed', -148, 0, 0, 'wider'], ['fixed', 'end', true, 'fixed', 0, 0, 0, 'equal'],
+    ['popover', 'start', false, 'absolute', 0, 'grow', 0, 'wider'], ['popover', 'start', true, 'absolute', 0, 0, 0, 'equal'],
+    ['popover', 'end', false, 'absolute', '-grow', 0, 0, 'wider'], ['popover', 'end', true, 'absolute', 0, 0, 0, 'equal'],
+    ['fixed', 'start', false, 'fixed', 0, 'grow', 0, 'wider'], ['fixed', 'start', true, 'fixed', 0, 0, 0, 'equal'],
+    ['fixed', 'end', false, 'fixed', '-grow', 0, 0, 'wider'], ['fixed', 'end', true, 'fixed', 0, 0, 0, 'equal'],
     // An absolute menu's containing block is the select, so its shrink-to-fit width stops at the select's width.
     ['absolute', 'start', false, 'absolute', 0, 0, 0, 'equal'], ['absolute', 'start', true, 'absolute', 0, 0, 0, 'equal'],
     ['absolute', 'end', false, 'absolute', 0, 0, 0, 'equal'], ['absolute', 'end', true, 'absolute', 0, 0, 0, 'equal'],
@@ -758,8 +769,14 @@ test('keyboard: typing with the menu open moves focus to the matching option wit
   ]);
 });
 
-test('quirk: Tab in the open menu moves focus back to the select\'s field and leaves the menu open, selecting nothing', async ({ openPair }) => {
-  await drivenSame(openPair, logged, `${SELECT('md-outlined-select', ' quick', 'apple')}<button id="after">after</button>`, async page => {
+// What else the Tab does in @material/web differs between engines (in Chromium and WebKit the menu stays open and no
+// event fires), so @material/web's result is stated by what holds in every engine, and Substance must match its whole
+// result, events and open state included, exactly.
+test('quirk: Tab in the open menu moves focus back to the select\'s field and selects nothing; the rest matches @material/web in each engine', async ({ openPair }) => {
+  const pages = await openPair(pair);
+  const out = [];
+  for (const page of [pages.reference, pages.candidate]) {
+    await run(page, logged, `${SELECT('md-outlined-select', ' quick', 'apple')}<button id="after">after</button>`);
     await page.keyboard.press('Tab');
     await expect.poll(() => focused(page)).toBe('select > md-outlined-field');
     await page.keyboard.press('ArrowDown');
@@ -771,8 +788,14 @@ test('quirk: Tab in the open menu moves focus back to the select\'s field and le
     await page.keyboard.press('Tab');
     await expect.poll(() => focused(page)).toBe('select > md-outlined-field');
     await rest(page);
-    return [await take(page), await state(page), await focused(page)];
-  }, [[], { value: 'apple', selectedIndex: 1, displayText: 'Apple', open: true, selected: ['apple'] }, 'select > md-outlined-field']);
+    out.push([await take(page), await state(page), await focused(page)]);
+  }
+  const [[log, { value, selectedIndex, displayText, selected }, focus]] = out;
+  const selection = { value, selectedIndex, displayText, selected };
+  expect({ selecting: log.filter(e => /^(input|change|request-)/.test(e)), selection, focus }, '@material/web').toEqual({
+    selecting: [], selection: { value: 'apple', selectedIndex: 1, displayText: 'Apple', selected: ['apple'] },
+    focus: 'select > md-outlined-field' });
+  expect(out[1], 'Substance').toEqual(out[0]);
 });
 
 test('quick opens and closes the menu without animating it; without quick the menu animates before opened and closed', async ({ openPair }) => {
