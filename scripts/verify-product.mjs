@@ -6,12 +6,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDigest, collect as collectBuild, noPackages } from './ci/build-output.mjs';
+import { buildDigest, collect as collectBuild, noPackages, probe } from './ci/build-output.mjs';
 import { summarizeReport } from './product-summary.mjs';
 import { clearTestedEvidence, sameSnapshot, snapshotTested, writeTestedEvidence } from './site/tested.mjs';
 
 export const MIN_TESTS = 8;
 export const ENGINES = ['chromium', 'firefox', 'webkit'];
+export const PRODUCT_TESTS = 'tests/product';
 
 function collect(suite, out) {
   for (const spec of suite?.specs ?? []) {
@@ -119,7 +120,8 @@ function main() {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (`pnpm@${version}` !== pkg.packageManager) return fail('pinned pnpm required');
 
-  const empty = noPackages(root);
+  let empty;
+  try { empty = noPackages(root); } catch { return fail('blocked (package directories could not be inspected)'); }
   let tested = null;
   if (empty && (stage === 'all' || stage === 'build')) {
     process.stdout.write('verify:product: no packages yet: nothing to build\n');
@@ -167,13 +169,21 @@ function main() {
   // When a stage ends, the tested site must still be exactly the captured bytes and, in CI, the whole build output and the
   // source must still match the build digest.
   const unchanged = () => {
-    if (empty) return noPackages(root) && (stage === 'all' || currentBuild(root) === args.digest);
+    if (empty) {
+      try { if (!noPackages(root)) return false; } catch { return false; }
+      return stage === 'all' || currentBuild(root) === args.digest;
+    }
     let after;
     try { after = snapshotTested(root); } catch { return false; }
     return sameSnapshot(tested, after) && (stage === 'all' || currentBuild(root) === args.digest);
   };
 
   if (empty && (stage === 'all' || stage === 'browser')) {
+    // Zero specs only because there are none: product tests that exist (tests/product/ in any form) and cannot run without
+    // a package block instead of being reported as 0.
+    let productTests;
+    try { productTests = probe(path.join(root, PRODUCT_TESTS)) !== null; } catch { return fail('blocked (product tests could not be inspected)'); }
+    if (productTests) return fail(`blocked (${PRODUCT_TESTS}/ exists but there is no package to run it against)`);
     if (!unchanged()) return fail('blocked (build output changed during verification)');
     process.stdout.write(`verify:product: no packages yet: 0 specs, 0 failures (${engines.join(', ')}${args.shard ? `, shard ${args.shard}` : ''})\n`);
     if (stage === 'browser') {

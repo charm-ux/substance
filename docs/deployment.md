@@ -32,20 +32,21 @@ pinned `actions/deploy-pages` and executes no repository scripts. Deployments ar
    the license text each package requires, provenance where it is not the package's own file. It fails on a missing,
    unrecognised or mismatched license. It is separate from the source notices in `THIRD_PARTY_NOTICES.md`.
 3. A fresh private directory (`.airig/site/<n>/site`) is staged from `dist/static-prefixed` with a text-only allowlist
-   (`*.html`, `_litro/**.js|css`, the source notices, and the icon assets: `assets/icons/<name>.svg`, `icons.json` and
-   `LICENSE` from the package's Bootstrap Icons, and `assets/images/sprite.svg`), bounded in entries, depth, file and
-   total size. Symlinks, special files, maps, `sourceMappingURL`, archives, other images, other formats and unsafe names
-   are rejected. Only `nitro.json` and
-   the byte-identical duplicate `_litro/THIRD_PARTY_NOTICES.md` are omitted (the docs build no longer emits that
-   duplicate: Vite's public directory copy is disabled, so `public/` ships once, at the site root). Icon assets must
-   match the package's `SHA256SUMS` and pinned hashes. `tests/product/site-output.spec.mjs` runs the real prefixed
-   build through this walk. `404.html`, the runtime notices and an empty
-   `.nojekyll` are added. Shipped bundle files must match the closure hashes exactly.
+   (`index.html` pages outside `_litro/`, `_litro/*.js|css` and `_litro/assets/*.js|css`, and the source notices),
+   bounded in entries, depth, file and total size. Symlinks, special files, maps, `sourceMappingURL`, archives, images,
+   other formats and unsafe names are rejected. Only `nitro.json` and the byte-identical duplicate
+   `_litro/THIRD_PARTY_NOTICES.md` are omitted (the docs build no longer emits that duplicate: Vite's public directory
+   copy is disabled, so `public/` ships once, at the site root). `404.html`, the runtime notices and an empty
+   `.nojekyll` are added. Shipped bundle files must match the closure hashes exactly. A product spec that runs the real
+   prefixed build through this walk arrives with the packages.
 4. The exact staged bytes and every outbound name are scanned with the repository's privacy rules (logical `site/<path>`
    labels) and the pinned Gitleaks engine, with no exclusions (Gitleaks scans a private mirror of the staged bytes in which
    `.svg` names get a `.txt` suffix, because its stock path allowlist would skip SVG files). Any finding, missing scanner or incomplete scan blocks, and
    the staged tree is re-hashed afterwards. `manifest.json` records per-file and aggregate hashes, the source SHA (clean
    tracked tree required) and the closure hash. A failure removes all partial output.
+
+While no package exists yet (neither `packages/substance` nor `packages/docs`), the preparation runs its source checks
+(HEAD SHA, expected SHA, clean tracked tree) and then stops: there is no built site, so nothing is staged or scanned.
 
 `@charm-ux/core` 0.5.2 ships no license file. Its notice is a **curated fallback**: standard MIT text credited to
 `charm-ux`, as its official tagged README does, with the owner's explicit approval; no year or other holder is asserted.

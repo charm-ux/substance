@@ -3,12 +3,12 @@
 // package directory exists.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PACKAGE_DIRS, buildDigest, collect, noPackages } from '../../scripts/ci/build-output.mjs';
+import { PACKAGE_DIRS, buildDigest, collect, noPackages, probe } from '../../scripts/ci/build-output.mjs';
 import { NO_PACKAGES_MARKER, NO_PACKAGES_TEXT, STAGING, scanBuildOutput } from '../../scripts/ci/scan-build-output.mjs';
 import { prepareSite } from '../../scripts/site/prepare.mjs';
 import { conformance } from '../../scripts/upstream-conformance.mjs';
@@ -53,6 +53,45 @@ test('either package directory existing requires the whole shared output again',
   }
 });
 
+test('absence is checked: only a missing entry is absent, a lookup failure blocks', () => {
+  const root = fixture();
+  try {
+    assert.equal(probe(path.join(root, 'nothing-here')), null);
+    assert.equal(probe(root).isDirectory(), true);
+    // A lookup that fails for another reason than a missing entry (here ENAMETOOLONG) is not absence.
+    const tooLong = path.join(root, 'x'.repeat(300));
+    assert.throws(() => probe(tooLong), /probe-failed/);
+    assert.throws(() => noPackages(tooLong), /probe-failed/);
+    assert.throws(() => collect(tooLong), /probe-failed/);
+    // packages/ as a file: the package lookups fail (ENOTDIR) instead of reading as absent.
+    writeFileSync(path.join(root, 'packages'), 'x');
+    assert.throws(() => noPackages(root), /malformed-packages/);
+    assert.throws(() => probe(path.join(root, 'packages/substance')), /probe-failed/);
+    assert.throws(() => collect(root), /malformed-packages/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('malformed package entries are not absence: a dangling symlink, a file, or packages/ as a symlink', () => {
+  for (const [name, make] of [
+    ['dangling symlink', root => symlinkSync(path.join(root, 'missing-target'), path.join(root, 'packages/substance'))],
+    ['regular file', root => writeFileSync(path.join(root, 'packages/docs'), 'x')],
+  ]) {
+    const root = fixture();
+    try {
+      mkdirSync(path.join(root, 'packages'));
+      make(root);
+      assert.equal(noPackages(root), false, name);
+      assert.throws(() => collect(root), /missing-tree|not-regular/, name);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+  const root = fixture();
+  try {
+    mkdirSync(path.join(root, 'elsewhere'));
+    symlinkSync(path.join(root, 'elsewhere'), path.join(root, 'packages'));
+    assert.throws(() => noPackages(root), /malformed-packages/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('the empty output is scanned and staged as the marker alone; a wrong digest or an existing staging tree still blocks', async () => {
   const root = fixture();
   try {
@@ -89,14 +128,29 @@ test('the marker is ignored by git where the artifact is downloaded', () => {
   assert.equal(r.status, 0);
 });
 
-test('upstream conformance: nothing vendored passes with 0 specs; a vendored suite without a runner, or a stray flag, blocks', () => {
+test('upstream conformance: nothing vendored passes with 0 specs; any upstream input, a lookup failure or a stray flag blocks', () => {
+  const pass = { ok: true, lines: ['0 specs, 0 failures (no vendored upstream tests yet)'] };
+  const run = make => {
+    const root = fixture();
+    try { make?.(root); return conformance(root, ['--no-build']); } finally { rmSync(root, { recursive: true, force: true }); }
+  };
+  assert.deepEqual(run(), pass);
+  assert.deepEqual(run(root => mkdirSync(path.join(root, 'tests/upstream'), { recursive: true })), pass, 'an empty directory holds no input');
+  for (const [name, make] of [
+    ['suite directory', root => mkdirSync(path.join(root, 'tests/upstream/material-web-2.5.0'), { recursive: true })],
+    ['test file', root => { mkdirSync(path.join(root, 'tests/upstream'), { recursive: true }); writeFileSync(path.join(root, 'tests/upstream/checkbox_test.ts'), 'x'); }],
+    ['symlinked suite', root => { mkdirSync(path.join(root, 'tests/upstream'), { recursive: true }); mkdirSync(path.join(root, 'suite')); symlinkSync(path.join(root, 'suite'), path.join(root, 'tests/upstream/suite')); }],
+    ['dangling symlink', root => { mkdirSync(path.join(root, 'tests/upstream'), { recursive: true }); symlinkSync(path.join(root, 'gone'), path.join(root, 'tests/upstream/gone')); }],
+    ['tests/upstream as a file', root => { mkdirSync(path.join(root, 'tests')); writeFileSync(path.join(root, 'tests/upstream'), 'x'); }],
+    ['tests/upstream as a dangling symlink', root => { mkdirSync(path.join(root, 'tests')); symlinkSync(path.join(root, 'gone'), path.join(root, 'tests/upstream')); }],
+  ]) {
+    const r = run(make);
+    assert.equal(r.ok, false, name);
+    assert.match(r.lines[0], /^blocked \(upstream test input exists under tests\/upstream\//, name);
+  }
+  assert.throws(() => conformance(path.join(tmpdir(), 'x'.repeat(300)), ['--no-build']), /probe-failed/, 'a lookup failure is not absence');
   const root = fixture();
-  try {
-    assert.deepEqual(conformance(root, ['--no-build']), { ok: true, lines: ['0 specs, 0 failures (no vendored upstream tests yet)'] });
-    assert.equal(conformance(root, ['--other']).ok, false);
-    mkdirSync(path.join(root, 'tests/upstream/material-web-2.5.0'), { recursive: true });
-    assert.equal(conformance(root, ['--no-build']).ok, false);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  try { assert.equal(conformance(root, ['--other']).ok, false); } finally { rmSync(root, { recursive: true, force: true }); }
   const r = spawnSync(process.execPath, [path.join(realRoot, 'scripts/upstream-conformance.mjs'), '--no-build'], { encoding: 'utf8' });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, 'test:upstream: 0 specs, 0 failures (no vendored upstream tests yet)\n');

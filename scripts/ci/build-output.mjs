@@ -7,7 +7,7 @@
 // codes only.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { readBounded } from '../site/tested.mjs';
 
@@ -22,7 +22,22 @@ export const SHARED = Object.freeze([['packages/substance/dist', 'substance'], [
 // output is the empty set (its digest is still bound to the commit) and every later stage has nothing to check. As soon as
 // either directory exists, every shared tree and file is required again and a missing one blocks.
 export const PACKAGE_DIRS = Object.freeze(['packages/substance', 'packages/docs']);
-export const noPackages = root => PACKAGE_DIRS.every(dir => !existsSync(path.join(root, dir)));
+// Checked absence: the entry's lstat, or null only when it does not exist (ENOENT). Any entry counts as present (also a
+// dangling symlink or a special file), and any other lookup failure blocks (probe-failed), so a path that cannot be
+// inspected never reads as absent.
+export function probe(p) {
+  try { return lstatSync(p); } catch (e) {
+    if (e?.code === 'ENOENT') return null;
+    return fail('probe-failed');
+  }
+}
+// No packages: packages/ is absent, or is a real directory (not a symlink) in which neither package entry exists.
+export function noPackages(root) {
+  const parent = probe(path.join(root, 'packages'));
+  if (!parent) return true;
+  if (!parent.isDirectory()) fail('malformed-packages');
+  return PACKAGE_DIRS.map(dir => probe(path.join(root, dir))).every(st => st === null);
+}
 export const LIMITS = Object.freeze({ maxEntries: 12000, maxFileBytes: 4 * 1024 * 1024, maxTotalBytes: 96 * 1024 * 1024, maxDepth: 10 });
 
 export class BuildOutputError extends Error {
