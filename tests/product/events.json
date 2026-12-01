@@ -37,6 +37,30 @@
         "test": "md-list-item dispatches request-activation when it is focused while inactive, and the list activates it"
       }
     },
+    "md-menu": {
+      "closed": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "show() and close() dispatch opening, opened, closing and closed, which do not bubble, around the animations"
+      },
+      "closing": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "show() and close() dispatch opening, opened, closing and closed, which do not bubble, around the animations"
+      },
+      "opened": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "show() and close() dispatch opening, opened, closing and closed, which do not bubble, around the animations"
+      },
+      "opening": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "show() and close() dispatch opening, opened, closing and closed, which do not bubble, around the animations"
+      }
+    },
+    "md-menu-item": {
+      "close-menu": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "clicking an item dispatches close-menu with its reason and path, closes the menu and restores focus to the anchor"
+      }
+    },
     "md-outlined-text-field": {
       "change": {
         "spec": "tests/product/text-field.api.spec.mjs",
@@ -59,6 +83,24 @@
       "input": {
         "spec": "tests/product/radio.api.spec.mjs",
         "test": "md-radio dispatches change and then input when the user selects it"
+      }
+    },
+    "md-sub-menu": {
+      "activate-typeahead": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "md-sub-menu opens its menu on ArrowRight and closes it on ArrowLeft, dispatching deactivate-items, deactivate-typeahead and activate-typeahead"
+      },
+      "deactivate-items": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "md-sub-menu opens its menu on ArrowRight and closes it on ArrowLeft, dispatching deactivate-items, deactivate-typeahead and activate-typeahead"
+      },
+      "deactivate-typeahead": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "md-sub-menu opens its menu on ArrowRight and closes it on ArrowLeft, dispatching deactivate-items, deactivate-typeahead and activate-typeahead"
+      },
+      "request-activation": {
+        "spec": "tests/product/menu.api.spec.mjs",
+        "test": "md-sub-menu dispatches request-activation on its item when Escape closes its menu, which closes only that menu"
       }
     }
   }
