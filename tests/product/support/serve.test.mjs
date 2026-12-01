@@ -32,7 +32,8 @@ test('exportsTarget and packageTarget follow exports conditions, patterns and th
 
 test('resolveBare resolves lit to the one installed copy from both libraries', () => {
   const fromMaterial = resolveBare('lit', path.join(ROOT, 'node_modules/@material/web/divider/divider.js'));
-  const fromSubstance = resolveBare('lit', path.join(ROOT, 'packages/substance/dist/divider/class.js'));
+  // An existing file of the package (the built output may not exist when the Node tests run): the lookup starts there.
+  const fromSubstance = resolveBare('lit', path.join(ROOT, 'packages/substance/package.json'));
   assert.equal(fromMaterial, fromSubstance);
   assert.match(fromMaterial, /lit@3\.3\.3/);
   assert.throws(() => resolveBare('no-such-package-here', path.join(ROOT, 'packages/substance/dist/x.js')), ResolveError);
