@@ -34,7 +34,11 @@ function reactiveProperties(element) {
   for (const [name, options] of element.elementProperties) {
     if (typeof name !== 'string' || options.state) continue;
     const attribute = options.attribute === false ? null : typeof options.attribute === 'string' ? options.attribute : name.toLowerCase();
-    out[name] = { attribute, reflect: options.reflect === true, type: options.type?.name ?? null };
+    out[name] = {
+      attribute, reflect: options.reflect === true, type: options.type?.name ?? null,
+      // Custom options, by whether they are set: a converter changes how the value maps to and from the attribute.
+      converter: options.converter !== undefined, hasChanged: options.hasChanged !== undefined, noAccessor: options.noAccessor === true,
+    };
   }
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }

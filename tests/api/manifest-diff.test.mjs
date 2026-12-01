@@ -10,8 +10,8 @@ import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  candidateTags, diffDeclarations, flattenMaterial, itemsOf, isTagName, ledgerProblems, manifestGate, pendingProblems,
-  prepareMaterial,
+  DENIED, candidateTags, diffDeclarations, flattenMaterial, itemsOf, isTagName, ledgerProblems, manifestGate, pendingProblems,
+  prepareMaterial, requiredChainNames,
 } from './gates.mjs';
 import {
   analyzeFixture, committedLists, denyPlugins, inventory as inv, materialData, materialManifest, probe, scratchDir,
@@ -29,6 +29,9 @@ const gate = (data, p = pending, l = ledger) => manifestGate({
   inv, pending: p, ledger: l, material, materialRegistration: materialRun.registration, ...data,
 });
 const flat = tag => flattenMaterial(material, tag);
+// The form API Material's form controls get from labs/behaviors mixins (absent from Material's manifest).
+const FORM_API = ['checkValidity', 'form', 'labels', 'reportValidity', 'setCustomValidity', 'static formAssociated',
+  'validationMessage', 'validity', 'willValidate'];
 
 /** Material's own declarations in the shape Substance's analyzer writes: one flattened class per tag. */
 function materialAsCandidate(edit = () => {}) {
@@ -123,7 +126,8 @@ test('flattening: Material\'s classes list own members only; the chain adds mixi
   for (const n of ['disabled', 'form', 'labels', 'name', 'type', 'value']) {
     assert.ok(!names.includes(n) && materialRun.registration['md-filled-button'].chain.includes(n), n);
   }
-  assert.deepEqual(materialRun.registration['md-filled-button'].properties.disabled, { attribute: 'disabled', reflect: false, type: 'Boolean' });
+  assert.deepEqual(materialRun.registration['md-filled-button'].properties.disabled,
+    { attribute: 'disabled', reflect: false, type: 'Boolean', converter: false, hasChanged: false, noAccessor: true });
   // The chain stops at lit's LitElement, whose members are not in Material's manifest.
   assert.ok(!names.includes('requestUpdate'));
   const broken = structuredClone(rawMaterial);
@@ -281,21 +285,70 @@ test('rule: a member or attribute Material\'s manifest lacks is listed when Mate
   assert.deepEqual(bogus.problems, ['manifest md-filled-button: member bogus extra']);
 });
 
+test('run-time presence: the names Material\'s class has that Substance must have, and what is excluded', async () => {
+  // DENIED is exactly what the installed analyzer's deny-list plugins drop.
+  const names = [...DENIED, 'connectedCallback', 'keep'];
+  const moduleDoc = { declarations: [{ kind: 'class', name: 'X', members: names.map(name => ({ kind: 'method', name })) }] };
+  for (const plugin of await denyPlugins()) plugin.moduleLinkPhase({ moduleDoc });
+  assert.deepEqual(moduleDoc.declarations[0].members.map(m => m.name), ['connectedCallback', 'keep']);
+  const required = requiredChainNames(materialRun.registration['md-checkbox'].chain, flattenMaterial(material.raw, 'md-checkbox'));
+  for (const n of FORM_API) assert.ok(required.includes(n), n);
+  // Lit's own names and the ones Material's manifest records as private are not required.
+  for (const n of ['static _$Eh', 'static __localName', 'static elementProperties', 'static elementStyles', 'static finalized',
+    'static styles', 'render', 'update', 'requestUpdate', 'firstUpdated', 'handleChange', 'handleInput', 'input']) {
+    assert.ok(materialRun.registration['md-checkbox'].chain.includes(n) && !required.includes(n), n);
+  }
+});
+
+test('negative: a name Material\'s class has at run time that Substance\'s chain and manifest both lack fails', () => {
+  const dropChain = (tag, drop) => {
+    const registration = structuredClone(materialRun.registration);
+    registration[tag].chain = registration[tag].chain.filter(n => !drop.includes(n));
+    return registration;
+  };
+  // The form API md-checkbox gets from its mixins, which Material's manifest does not record.
+  for (const n of FORM_API) assert.ok(!flattenMaterial(material.raw, 'md-checkbox').members.some(m => m.name === n.replace('static ', '')), n);
+  assert.deepEqual(gate({ manifest: materialAsCandidate(), registration: dropChain('md-checkbox', FORM_API) }, none, noLedger).problems,
+    FORM_API.map(n => `manifest md-checkbox: run-time member ${n} missing`));
+  assert.deepEqual(gate({ manifest: materialAsCandidate(), registration: dropChain('md-filled-button', ['static formAssociated']) },
+    none, noLedger).problems, ['manifest md-filled-button: run-time member static formAssociated missing']);
+  // A name Material's manifest records (public) is required on the chain too, unless Substance's manifest has it.
+  assert.deepEqual(gate({ manifest: materialAsCandidate(), registration: dropChain('md-filled-button', ['renderElevationOrOutline']) },
+    none, noLedger).problems, []);
+  // The other direction: a name off Substance's chain is satisfied by Substance's manifest (a class field, for example).
+  const viaManifest = materialAsCandidate((tag, d) => {
+    if (tag === 'md-checkbox') d.members.push({ kind: 'method', name: 'checkValidity' }, { kind: 'field', name: 'formAssociated', static: true });
+  });
+  assert.deepEqual(gate({ manifest: viaManifest, registration: dropChain('md-checkbox', ['checkValidity', 'static formAssociated']) },
+    none, noLedger).problems, []);
+  // Excluded names (Lit's, Material-private) may be missing; a pending tag may miss anything; a ledger entry excuses one.
+  const internals = ['static _$Eh', 'static elementProperties', 'render', 'handleChange', 'input'];
+  assert.deepEqual(gate({ manifest: materialAsCandidate(), registration: dropChain('md-checkbox', internals) }, none, noLedger).problems, []);
+  const missing = { manifest: materialAsCandidate(), registration: dropChain('md-checkbox', ['checkValidity']) };
+  assert.deepEqual(gate(missing, { ...none, manifest: ['md-checkbox'] }, noLedger).problems, []);
+  const entry = { gate: 'manifest', key: 'md-checkbox', item: 'run-time member checkValidity missing', reason: 'test' };
+  assert.deepEqual(gate(missing, none, { description: 'x', entries: [entry] }).problems, []);
+});
+
 test('negative: reactive properties differ at run time in attribute, reflection, type, presence or extras', () => {
   const registration = structuredClone(materialRun.registration);
   const props = registration['md-filled-button'].properties;
-  props.disabled = { ...props.disabled, reflect: true };
-  props.href = { ...props.href, attribute: 'link' };
-  props.name = { ...props.name, type: 'String' };
+  const want = structuredClone(props);
+  const changed = { disabled: { reflect: true }, href: { attribute: 'link' }, name: { type: 'String' },
+    target: { converter: !props.target.converter }, download: { hasChanged: !props.download.hasChanged },
+    trailingIcon: { noAccessor: !props.trailingIcon.noAccessor } };
+  for (const [name, change] of Object.entries(changed)) props[name] = { ...props[name], ...change };
   delete props.value;
-  props.extra = { attribute: 'extra', reflect: false, type: null };
+  props.extra = { ...want.href, attribute: 'extra' };
+  const line = name => `manifest md-filled-button: reactive property ${name} (${JSON.stringify(props[name])} != ${JSON.stringify(want[name])})`;
   assert.deepEqual(gate({ manifest: materialAsCandidate(), registration }, none, noLedger).problems, [
-    'manifest md-filled-button: reactive property disabled ({"attribute":"disabled","reflect":true,"type":"Boolean"} != {"attribute":"disabled","reflect":false,"type":"Boolean"})',
-    'manifest md-filled-button: reactive property href ({"attribute":"link","reflect":false,"type":"String"} != {"attribute":"href","reflect":false,"type":"String"})',
-    'manifest md-filled-button: reactive property name ({"attribute":"name","reflect":false,"type":"String"} != {"attribute":"name","reflect":false,"type":null})',
+    line('disabled'), line('download'), line('href'), line('name'), line('target'), line('trailingIcon'),
     'manifest md-filled-button: reactive property value missing',
     'manifest md-filled-button: reactive property extra extra',
   ]);
+  // Material does use custom options: a converter on the text field's placeholder, noAccessor in the aria delegation.
+  assert.equal(materialRun.registration['md-outlined-text-field'].properties.placeholder.converter, true);
+  assert.ok(Object.values(materialRun.registration).some(r => Object.values(r.properties).some(p => p.noAccessor)));
   // One inherited from @charm-ux/core (by Substance's manifest) is a listed extension.
   const core = gate({ registration, manifest: materialAsCandidate((tag, d) => {
     if (tag === 'md-filled-button') d.members.push({ kind: 'field', name: 'extra', inheritedFrom: { name: 'CharmElement', package: '@charm-ux/core' } });

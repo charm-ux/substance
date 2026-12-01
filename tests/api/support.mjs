@@ -72,6 +72,16 @@ function inputsHash(inputs) {
   return h.digest('hex');
 }
 
+/** Whether a process exists (a signal-0 probe: nothing is sent). */
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 function run(label, file, args, cwd) {
@@ -119,10 +129,17 @@ export function buildSubstance() {
     if (Date.now() > deadline) throw new Error('api: timed out waiting for the substance build');
     try {
       mkdirSync(lock);
+      writeFileSync(path.join(lock, 'pid'), String(process.pid));
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      // Another test file is building these inputs; a lock left by a killed run is taken over after 15 minutes.
-      try { if (Date.now() - statSync(lock).mtimeMs > 15 * 60 * 1000) rmSync(lock, { recursive: true, force: true }); } catch {}
+      // Another test file is building these inputs. A lock whose process is gone (an interrupted run) is taken over at
+      // once; one without a readable pid after 15 minutes.
+      try {
+        const pid = Number(readFileSync(path.join(lock, 'pid'), 'utf8'));
+        if (Number.isInteger(pid) && pid > 0 && !alive(pid)) rmSync(lock, { recursive: true, force: true });
+      } catch {
+        try { if (Date.now() - statSync(lock).mtimeMs > 15 * 60 * 1000) rmSync(lock, { recursive: true, force: true }); } catch {}
+      }
       sleep(250);
       continue;
     }
@@ -133,9 +150,12 @@ export function buildSubstance() {
       buildInto(tmp, inputs);
       rmSync(done, { recursive: true, force: true });
       renameSync(tmp, done);
-      // Older builds are dead weight: keep only this one.
+      // Older builds are dead weight: keep only this one, and drop half-written builds of runs that are gone.
       for (const name of readdirSync(scratch)) {
-        if (/^[0-9a-f]{64}$/.test(name) && name !== hash) rmSync(path.join(scratch, name), { recursive: true, force: true });
+        const tmpOf = /^[0-9a-f]{64}\.tmp-(\d+)$/.exec(name);
+        if ((/^[0-9a-f]{64}$/.test(name) && name !== hash) || (tmpOf && !alive(Number(tmpOf[1])))) {
+          rmSync(path.join(scratch, name), { recursive: true, force: true });
+        }
       }
     } finally {
       rmSync(lock, { recursive: true, force: true });

@@ -224,20 +224,40 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //
 // Material's manifest has a gap: its generator records no members of a mixin (a `kind: "mixin"` declaration has none), so
 // the API Material's elements get from their mixins (disabled, form, name, value, checkValidity, ... from labs/behaviors)
-// is missing from it. Substance's analyzer does record such members. So a Substance member or attribute that Material's
-// manifest lacks is not failed when Material's class has it at run time (a name on its prototype chain or static side
-// below LitElement; an attribute it observes); it is listed. Its type text and default cannot be compared with a record
-// that does not exist; what Lit manages for it is compared at run time, below.
+// is missing from it. Substance's analyzer does record such members. Material's class itself is the record of that API:
+// - Presence is required: every name on Material's run-time chain (its prototype chain and static side below LitElement)
+//   must be on Substance's chain or in Substance's manifest, except names Material's manifest records as private and
+//   Lit's own names (`_$*`, `__*`, the static `elementProperties`, `elementStyles` and `finalized`, and the analyzer's
+//   deny-list names, `DENIED` below). A missing one is a `run-time member <name> missing` difference.
+// - A Substance member or attribute that Material's manifest lacks is not failed when Material's class has it at run time
+//   (a chain name; an attribute it observes); it is listed.
+// - Not compared for such members (no record exists): the kind, type text, default and method signature. A class field
+//   (not on the prototype) that Material sets only in a mixin's constructor is not on the chain and so is not required.
 //
 // Beyond the manifest, each tag is checked at run time against Material's: importing its module defines the tag as the
 // exported class; the class observes exactly the attributes Material's does (Lit's `observedAttributes`); and its reactive
-// properties (Lit's `elementProperties`, without `@state()` internals) have the same names, attributes, reflection and
-// declared types, apart from ones inherited from @charm-ux/core (by Substance's manifest).
+// properties (Lit's `elementProperties`, without `@state()` internals) have the same names, attributes, reflection,
+// declared types and the same use of custom options (`converter`, `hasChanged`, `noAccessor`: whether set, not what
+// they do), apart from ones inherited from @charm-ux/core (by Substance's manifest).
 //
 // Other extras on Substance's side (a member, attribute or event Material's manifest lacks) are differences, except items
 // inherited from @charm-ux/core (`inheritedFrom.package`), which are labelled Substance extensions and listed.
 
 const CORE = '@charm-ux/core';
+// The names the analyzer's Lit deny-list plugins drop (checked against the installed analyzer's plugins by a test).
+export const DENIED = Object.freeze(['properties', 'styles', 'requestUpdate', 'createRenderRoot', 'scheduleUpdate',
+  'performUpdate', 'shouldUpdate', 'update', 'render', 'firstUpdated', 'updated', 'willUpdate']);
+const LIT_STATICS = new Set(['elementProperties', 'elementStyles', 'finalized']);
+
+/** The run-time chain names Material's class must share with Substance's (see the rules above). */
+export function requiredChainNames(chain, flatMaterial) {
+  const priv = new Set(flatMaterial.members.filter(m => m.privacy === 'private').map(m => `${m.static ? 'static ' : ''}${m.name}`));
+  return chain.filter(key => {
+    const isStatic = key.startsWith('static ');
+    const name = isStatic ? key.slice(7) : key;
+    return !/^(_\$|__)/.test(name) && !(isStatic && LIT_STATICS.has(name)) && !DENIED.includes(name) && !priv.has(key);
+  });
+}
 const CATEGORIES = ['member', 'attribute', 'event', 'slot', 'css-part', 'css-property'];
 const DOCUMENTED = new Set(['slot', 'css-part', 'css-property']);
 const FIELDS = {
@@ -279,11 +299,14 @@ export function itemsOf(decl) {
 
 /** Material's manifest, indexed and with the analyzer's Lit deny-lists applied (a deep copy; the input is not changed). */
 export function prepareMaterial(manifest, denyPlugins) {
+  const indexed = m => {
+    const index = new Map();
+    for (const mod of m.modules) for (const d of mod.declarations ?? []) index.set(`${mod.path}#${d.name}`, d);
+    return { manifest: m, index };
+  };
   const copy = structuredClone(manifest);
   for (const moduleDoc of copy.modules) for (const plugin of denyPlugins) plugin.moduleLinkPhase({ moduleDoc });
-  const index = new Map();
-  for (const mod of copy.modules) for (const d of mod.declarations ?? []) index.set(`${mod.path}#${d.name}`, d);
-  return { manifest: copy, index };
+  return { ...indexed(copy), raw: indexed(structuredClone(manifest)) };
 }
 
 /** Material's declaration for `tag`, flattened along its superclass and mixins. Throws on an unresolvable reference. */
@@ -396,6 +419,8 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
     const list = [];
     diffs.set(t.tag, list);
     const flat = flattenMaterial(material, t.tag);
+    // Before the deny-lists: the privacy Material's manifest records for every member.
+    const rawFlat = material.raw ? flattenMaterial(material.raw, t.tag) : flat;
     if (flat.name !== t.class) out.problems.push(`manifest ${t.tag}: material's class ${flat.name} is not the inventory's ${t.class}`);
     // Fail closed: Material's run-time shape is the reference, so a Material class that could not be loaded or read stops
     // the gate (whatever is pending); a Substance class that could not be is a difference (allowed only while pending).
@@ -414,6 +439,11 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
       list.push({ item: 'observed attributes', detail: `${reg.observed.join(' ')} != ${runtime.observed.join(' ')}` });
     }
     if (runtimeShaped(reg)) {
+      const inManifest = found.length === 1 ? itemsOf(found[0]).member : new Map();
+      const have = new Set(reg.chain);
+      for (const key of requiredChainNames(runtime.chain, rawFlat)) {
+        if (!have.has(key) && !inManifest.has(key)) list.push({ item: `run-time member ${key} missing` });
+      }
       const core = new Set((found[0]?.members ?? []).filter(m => m.inheritedFrom?.package === CORE).map(m => m.name));
       for (const [name, want] of Object.entries(runtime.properties)) {
         const got = reg.properties[name];
