@@ -34,7 +34,7 @@ export async function scanBuildOutput(root, { expectDigest, sourceSha = headSha(
   if (!/^[0-9a-f]{64}$/.test(expectDigest ?? '')) fail('no-digest');
   const files = collect(root);
   if (buildDigest(files, sourceSha) !== expectDigest) fail('digest-mismatch');
-  await privacy(files, root);
+  await privacy(files, root, undefined, { pinnedAt: isPinnedBuildPath });
   const mirror = mkdtempSync(path.join(root, '.airig/ci/build-scan-'));
   const pinned = f => {
     if (!isPinnedBuildPath(f.rel)) return false;

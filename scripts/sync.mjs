@@ -32,12 +32,18 @@ export function assembleNotices(root = repoRoot) {
   return readFileSync(path.join(root, NOTICES), 'utf8');
 }
 
+// The two importers of the material-symbols devDependency: the docs package, whose build ships the font, and the
+// repository root, whose tests (the differential harness) serve it.
+const FONT_IMPORTERS = Object.freeze({ docs: 'packages/docs/package.json', root: 'package.json' });
+
 /**
- * The icon font as the docs ship it: the docs package's installed material-symbols file, which must be exactly the pinned
- * bytes (scripts/site/pinned-asset.mjs). Only that one file of the package is served.
+ * The icon font as `importer` resolves it ('docs': the copy the docs build ships; 'root': the copy the tests serve): the
+ * installed material-symbols file, which must be exactly the pinned bytes (scripts/site/pinned-asset.mjs). Only that one
+ * file of the package is served.
  */
-export function readPinnedFont(root = repoRoot) {
-  const bytes = readFileSync(createRequire(path.join(root, 'packages/docs/package.json')).resolve(PINNED_FONT.source));
+export function readPinnedFont(root = repoRoot, importer = 'docs') {
+  if (!Object.hasOwn(FONT_IMPORTERS, importer)) throw new Error(`readPinnedFont: unknown importer ${importer}`);
+  const bytes = readFileSync(createRequire(path.join(root, FONT_IMPORTERS[importer])).resolve(PINNED_FONT.source));
   assertPinnedBytes(bytes);
   return bytes;
 }

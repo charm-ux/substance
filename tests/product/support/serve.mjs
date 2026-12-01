@@ -203,7 +203,7 @@ export function createHarnessHandler({ root = ROOT } = {}) {
     }
     if (url.pathname === ICON_FONT_URL) {
       // Read once per worker; readPinnedFont throws unless the installed bytes are exactly the pinned font.
-      font ??= readPinnedFont(root);
+      font ??= readPinnedFont(root, 'root');
       return reply(200, 'font/woff2', font);
     }
     const file = fileFor(url.pathname, root);

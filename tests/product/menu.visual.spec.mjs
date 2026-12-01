@@ -55,8 +55,9 @@ function boxes() {
 
 async function captureOpen(page, markup) {
   await page.evaluate(renderOpen, markup);
-  await page.evaluate(settleStage);
+  // The font first, so the glyphs' layout has settled before the screenshot (as in captureStage).
   await requireIconFont(page);
+  await page.evaluate(settleStage);
   const seen = await page.evaluate(boxes);
   const png = await page.locator('#stage').screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
   return { seen, png };

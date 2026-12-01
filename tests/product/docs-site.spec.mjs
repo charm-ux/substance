@@ -5,7 +5,9 @@
 // (`pnpm --filter @substance/docs run build:prefixed`, or `pnpm verify:product`).
 //
 // The site is served from its files through a route on a reserved origin, under /substance/ as it is published; every
-// other request is recorded and refused, so nothing reaches the network.
+// other request is recorded and refused, so nothing reaches the network. One gate (gateSite) opens the pages and judges
+// their requests; the negative controls run deliberate regressions (a page, and the example frames, given a third-party
+// stylesheet or font) through that same gate and require it to reject them.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './support/fixtures.mjs';
@@ -45,7 +47,8 @@ function fileFor(pathname) {
   } catch { return null; }
 }
 
-async function serveSite(context) {
+// Serves the site. `tamper`, if given, may change the bytes of a response: (rel, bytes, request) => bytes.
+async function serveSite(context, tamper) {
   const outside = [];
   await context.route(url => new URL(url).origin !== DOCS && !String(url).startsWith('data:'), route => {
     const request = route.request();
@@ -55,7 +58,9 @@ async function serveSite(context) {
   await context.route(`${DOCS}/**`, route => {
     const file = fileFor(new URL(route.request().url()).pathname);
     if (!file) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found\n' });
-    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] ?? 'application/octet-stream', body: readFileSync(file),
+    const bytes = readFileSync(file);
+    const body = tamper ? tamper(path.relative(SITE, file).split(path.sep).join('/'), bytes, route.request()) : bytes;
+    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] ?? 'application/octet-stream', body,
       headers: { 'cache-control': 'no-store' } });
   });
   return outside;
@@ -101,23 +106,68 @@ async function openSitePage(page, url) {
   return page.evaluate(framesFontsReady, exampleFrames.toString());
 }
 
+const FONT_OR_STYLE = ['font', 'stylesheet'];
+
+// The gate: opens each page of `urls` with every example frame loaded, and fails if any font or stylesheet request was
+// for anything but the site's own files, from the page or from a frame. Returns what it saw when nothing failed.
+async function gateSite(context, urls, tamper) {
+  const outside = await serveSite(context, tamper);
+  const page = await context.newPage();
+  const requests = [];
+  context.on('request', request => {
+    if (!FONT_OR_STYLE.includes(request.resourceType())) return;
+    let from = 'frame';
+    try { if (request.frame() === page.mainFrame()) from = 'page'; } catch { from = 'worker'; }
+    requests.push({ type: request.resourceType(), from, url: request.url() });
+  });
+  let frames = 0;
+  for (const url of urls) frames += await openSitePage(page, url);
+  const offending = [
+    ...requests.filter(r => !r.url.startsWith(`${DOCS}${BASE}`)).map(r => `${r.type} from ${r.from}: ${r.url}`),
+    ...outside.filter(r => FONT_OR_STYLE.includes(r.type) && !requests.some(q => q.url === r.url)).map(r => `${r.type}: ${r.url}`),
+  ];
+  if (offending.length) throw new Error(`third-party font or stylesheet requests:\n${[...new Set(offending)].join('\n')}`);
+  return { frames, requests };
+}
+
 test('the built docs pages and their example frames make no third-party font or stylesheet request', async ({ context }) => {
   test.setTimeout(120000);
-  const outside = await serveSite(context);
-  const fonts = [];
-  context.on('request', request => {
-    if (['font', 'stylesheet'].includes(request.resourceType())) fonts.push(`${request.resourceType()} ${request.url()}`);
-  });
   const list = pages();
   expect(list.length).toBeGreaterThan(1);
-  const page = await context.newPage();
-  let frames = 0;
-  for (const url of list) frames += await openSitePage(page, url);
+  const { frames, requests } = await gateSite(context, list);
   expect(frames, 'example frames loaded').toBeGreaterThan(10);
-  expect(fonts.some(r => r.startsWith('stylesheet ')), 'the example frames load the site stylesheet').toBe(true);
-  expect(outside.filter(r => ['font', 'stylesheet'].includes(r.type))).toEqual([]);
-  // Every font or stylesheet request was for the site's own files.
-  expect(fonts.filter(r => !r.split(' ')[1].startsWith(`${DOCS}${BASE}`))).toEqual([]);
+  expect(requests.some(r => r.type === 'stylesheet' && r.from === 'frame'), 'the example frames load the site stylesheet').toBe(true);
+});
+
+// Negative controls: deliberate regressions in a real page and in its real example frames, through the same gate.
+const LIST = `${BASE}components/list/`;
+const GOOGLE_CSS = 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined';
+const IMPORTED_CSS = 'https://fonts.googleapis.com/css2?family=Roboto';
+const GSTATIC_FONT = 'https://fonts.gstatic.com/s/injected/v1/injected.woff2';
+
+test('negative control: the gate rejects a page that links a Google Fonts stylesheet', async ({ context }) => {
+  // The list page's document as served, with a stylesheet link in its head.
+  const tamper = (rel, bytes, request) => (rel === 'components/list/index.html' && request.isNavigationRequest()
+    ? Buffer.from(bytes.toString('utf8').replace('</head>', `<link rel="stylesheet" href="${GOOGLE_CSS}"></head>`)) : bytes);
+  const gate = gateSite(context, [LIST], tamper);
+  await expect(gate).rejects.toThrow(`stylesheet from page: ${GOOGLE_CSS}`);
+});
+
+test('negative control: the gate rejects example frames whose stylesheet imports a third-party stylesheet and font', async ({ context }) => {
+  // The site stylesheet as the example frames (only) receive it: an @import of a Google Fonts stylesheet, and a face from
+  // fonts.gstatic.com that the frame's text uses, so the frame requests the font.
+  const injected = `@import url('${IMPORTED_CSS}');\n@font-face { font-family: 'Injected'; src: url('${GSTATIC_FONT}') format('woff2'); }\n`
+    + "body { font-family: 'Injected', sans-serif; }\n";
+  let tampered = 0;
+  const tamper = (rel, bytes, request) => {
+    if (rel !== '_litro/substance.css' || request.frame().parentFrame() === null) return bytes;
+    tampered++;
+    return Buffer.concat([Buffer.from(injected), bytes]);
+  };
+  const gate = gateSite(context, [LIST], tamper);
+  await expect(gate).rejects.toThrow(`stylesheet from frame: ${IMPORTED_CSS}`);
+  await expect(gate).rejects.toThrow(`font from frame: ${GSTATIC_FONT}`);
+  expect(tampered, 'the example frames received the regression').toBeGreaterThan(0);
 });
 
 test('the site serves the pinned icon font under its base, and its stylesheet declares it with a relative URL', async ({ context }) => {

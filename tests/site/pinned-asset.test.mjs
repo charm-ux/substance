@@ -103,6 +103,8 @@ test('the installed font is the pinned one: its length, signature and SHA-256', 
   assert.ok(Object.isFrozen(PINNED_FONT));
   assert.equal(assertPinnedBytes(FONT), true);
   assert.ok(readPinnedFont().equals(FONT), 'the docs build copies exactly these bytes');
+  assert.ok(readPinnedFont(realRoot, 'root').equals(FONT), 'the harness serves exactly these bytes, from the root devDependency');
+  assert.throws(() => readPinnedFont(realRoot, 'substance'), /unknown importer/);
 });
 
 test('the pinned font is the variable Material Symbols Outlined, version 2.983, with its four axes', () => {
@@ -203,10 +205,16 @@ test('the tested-site snapshot reads the pinned font at its path and fails close
 });
 
 test('the privacy scan takes the pinned hash for the font at its locations, and reads everything else as text', async () => {
+  const build = { pinnedAt: isPinnedBuildPath };
   await privacyScan([{ rel: PINNED_FONT.rel, bytes: FONT }], realRoot);
-  for (const rel of BUILD_OUTPUT_LOCATIONS) await privacyScan([{ rel, bytes: FONT }], realRoot);
+  for (const rel of BUILD_OUTPUT_LOCATIONS) await privacyScan([{ rel, bytes: FONT }], realRoot, undefined, build);
+  // Each context accepts only its own locations: a site does not take the build labels, the build output not the site path.
+  for (const rel of BUILD_OUTPUT_LOCATIONS) {
+    await assert.rejects(privacyScan([{ rel, bytes: FONT }], realRoot), /privacy-scan-incomplete/, rel);
+  }
+  await assert.rejects(privacyScan([{ rel: PINNED_FONT.rel, bytes: FONT }], realRoot, undefined, build), /privacy-scan-incomplete/);
   await assert.rejects(privacyScan([{ rel: PINNED_FONT.rel, bytes: lookalike() }], realRoot), /pinned-asset-hash/);
-  await assert.rejects(privacyScan([{ rel: BUILD_OUTPUT_LOCATIONS[1], bytes: SMALL_BINARY }], realRoot), /pinned-asset-size/);
+  await assert.rejects(privacyScan([{ rel: BUILD_OUTPUT_LOCATIONS[1], bytes: SMALL_BINARY }], realRoot, undefined, build), /pinned-asset-size/);
   await assert.rejects(privacyScan([{ rel: 'fonts/other.woff2', bytes: FONT }], realRoot), /privacy-scan-incomplete/);
   await assert.rejects(privacyScan([{ rel: 'docs/client/fonts/material-symbols-outlined.woff2', bytes: FONT }], realRoot), /privacy-scan-incomplete/);
   await assert.rejects(privacyScan([{ rel: 'index.html', bytes: SMALL_BINARY }], realRoot), /privacy-scan-incomplete/);

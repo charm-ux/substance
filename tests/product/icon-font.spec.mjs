@@ -10,10 +10,12 @@ import { iconFontReady, requireIconFont, visualDiff } from './support/visual-dif
 const pair = { reference: entries.material, candidate: entries.substance };
 
 // In the page: the advance width of `text` in the icon font at 24px, and of the same text in the page's default font.
+// text-rendering is md-icon's own (@material/web icon styles): WebKit's fast text path, used without it outside macOS,
+// does not apply ligatures, so the icon name would not become its glyph.
 function widths(text) {
   const span = font => {
     const el = document.createElement('span');
-    el.style.cssText = `font: 24px ${font}; white-space: nowrap; display: inline-block`;
+    el.style.cssText = `font: 24px ${font}; white-space: nowrap; display: inline-block; text-rendering: optimizeLegibility`;
     el.textContent = text;
     document.body.append(el);
     const width = el.getBoundingClientRect().width;

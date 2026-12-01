@@ -216,7 +216,8 @@ export async function requireIconFont(page) {
 }
 
 // In the page: renders `markup` in a fresh stage, waits until it is settled (settleStage), and returns a PNG of it. The
-// capture fails closed unless the icon font is loaded (requireIconFont).
+// capture fails closed unless the icon font is loaded (requireIconFont); that is required before settling, so any layout
+// change from the glyphs' metrics has settled before the screenshot.
 export async function captureStage(page, markup) {
   await page.evaluate(async markup => {
     await window.harnessReady;
@@ -228,8 +229,8 @@ export async function captureStage(page, markup) {
     document.body.style.margin = '0';
     document.body.replaceChildren(stage);
   }, markup);
-  await page.evaluate(settleStage);
   await requireIconFont(page);
+  await page.evaluate(settleStage);
   return page.locator('#stage').screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
 }
 

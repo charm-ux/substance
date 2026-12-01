@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { scanDir } from '../security/gitleaks.mjs';
 import { loadPolicy, scanText } from '../security/privacy.mjs';
 import { generateRuntimeNotices } from './notices.mjs';
-import { PINNED_FONT, assertPinnedBytes, isPinnedBuildPath, isPinnedPath } from './pinned-asset.mjs';
+import { PINNED_FONT, assertPinnedBytes, isPinnedPath } from './pinned-asset.mjs';
 import { TESTED_EVIDENCE, readTestedEvidence } from './tested.mjs';
 
 export class PrepareError extends Error {
@@ -179,15 +179,17 @@ function treeFiles(dir) {
 
 /**
  * Privacy rules over exact staged bytes and outbound names; logical labels, zero exclusions. The text scan cannot read a
- * binary file, so at the pinned asset's locations (a site, or the CI build output) the pinned hash stands in for it: the
- * bytes there must be exactly the pinned asset, or the scan fails. Every other file must be UTF-8 text.
+ * binary file, so at the pinned asset's location the pinned hash stands in for it: the bytes there must be exactly the
+ * pinned asset, or the scan fails. Every other file must be UTF-8 text. `pinnedAt` names that location for the tree being
+ * scanned: the site path by default (isPinnedPath); the CI build-output scan passes its two build labels
+ * (isPinnedBuildPath). Each context accepts only its own locations.
  */
-export async function privacyScan(files, repoRoot, scan = scanText) {
+export async function privacyScan(files, repoRoot, scan = scanText, { pinnedAt = isPinnedPath } = {}) {
   const policy = await loadPolicy(repoRoot);
   let findings = 0;
   for (const f of files) {
     const label = `site/${f.rel}`;
-    if (isPinnedPath(f.rel) || isPinnedBuildPath(f.rel)) {
+    if (pinnedAt(f.rel)) {
       checkPinned(f.bytes);
       continue;
     }
