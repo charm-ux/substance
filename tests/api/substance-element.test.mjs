@@ -126,11 +126,11 @@ test('the manifest gate\'s .d.ts comparison passes on the built base, and fails 
     'static getPropertyDescriptor': 'missing from the .d.ts',
     'static getPropertyOptions': 'kind property != method',
   };
-  // SubMenu declares its own firstUpdated without a parameter, as Material's does, so the base's typing does not reach
-  // md-sub-menu's: its firstUpdated matches on either base. Select declares its own firstUpdated with Select's
+  // SubMenu and Dialog declare their own firstUpdated without a parameter, as Material's do, so the base's typing does not
+  // reach md-sub-menu's or md-dialog's: their firstUpdated matches on either base. Select declares its own firstUpdated with Select's
   // PropertyValues, a type built on the base, so on core's typing it differs with Select (as its update and its
   // [getValidityAnchor], which returns a Field, do), on either typing. Every other landed tag inherits the base's.
-  const ownFirstUpdated = new Set(['md-sub-menu']);
+  const ownFirstUpdated = new Set(['md-sub-menu', 'md-dialog']);
   const select = new Set(['md-filled-select', 'md-outlined-select']);
   const SELECT_FU = 'parameter 1 PropertyValueMap<Select> != PropertyValueMap<Select>';
   const firstUpdatedOf = tag => (select.has(tag) ? SELECT_FU : ownFirstUpdated.has(tag) ? undefined : 'parameters 0 != 1');

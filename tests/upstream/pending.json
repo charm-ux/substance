@@ -12,7 +12,6 @@
     "chips/internal/multi-action-chip_test.ts",
     "chips/internal/suggestion-chip_test.ts",
     "chips/suggestion-chip_test.ts",
-    "dialog/dialog_test.ts",
     "fab/fab_test.ts",
     "icon/icon_test.ts",
     "iconbutton/filled-icon-button_test.ts",

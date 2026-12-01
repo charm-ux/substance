@@ -8,7 +8,6 @@
       "MdBrandedFab",
       "MdChipSet",
       "MdCircularProgress",
-      "MdDialog",
       "MdFab",
       "MdFilledIconButton",
       "MdFilledTonalIconButton",
@@ -46,19 +45,12 @@
       "MdAssistChip",
       "MdChipSet",
       "MdCircularProgress",
-      "MdDialog",
       "MdFilterChip",
       "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
       "MdPrimaryTab",
       "MdTabs"
-    ],
-    "dialog/dialog.js": [
-      "MdDialog"
-    ],
-    "dialog/harness.js": [
-      "DialogHarness"
     ],
     "fab/branded-fab.js": [
       "FabSize",
@@ -132,7 +124,6 @@
     "md-branded-fab",
     "md-chip-set",
     "md-circular-progress",
-    "md-dialog",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
@@ -153,7 +144,6 @@
     "md-branded-fab",
     "md-chip-set",
     "md-circular-progress",
-    "md-dialog",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
@@ -175,7 +165,6 @@
     "md-branded-fab",
     "md-chip-set",
     "md-circular-progress",
-    "md-dialog",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",

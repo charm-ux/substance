@@ -33,6 +33,7 @@ export class HomePage extends LitElement {
         <ul>
           <li><a href=${withBase('/components/button')}>Buttons</a></li>
           <li><a href=${withBase('/components/checkbox')}>Checkbox</a></li>
+          <li><a href=${withBase('/components/dialog')}>Dialogs</a></li>
           <li><a href=${withBase('/components/field')}>Fields</a></li>
           <li><a href=${withBase('/components/list')}>Lists</a></li>
           <li><a href=${withBase('/components/menu')}>Menus</a></li>
