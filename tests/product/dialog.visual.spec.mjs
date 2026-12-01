@@ -1,15 +1,17 @@
 // md-dialog, visual differential (spec 6.5): every example of the dialog docs page renders pixel for pixel as with
 // @material/web 2.5.0 in the same engine, within the page's tolerance in visual-diff.config.json (0 for dialog). Each
 // example is rendered twice: verbatim (its dialog closed, apart from the examples whose markup opens it), and opened,
-// as a page shows it once a button opens it. The negative controls prove a headline one pixel lower is caught, and that
-// a dialog left closed fails the open rendering's visibility check.
+// as a page shows it once a button opens it. The negative controls prove a headline one pixel lower is caught, that a
+// dialog whose scroll observer never reports fails the open rendering's wait, and that a dialog left closed fails its
+// visibility check.
 //
 // Normalisations, the same in both pages: the examples use <md-text-button>, which both libraries have, so each page
 // loads its own (dialog.diff.mjs: exampleEntries). In the verbatim rendering the markup is set as HTML. The open
 // rendering is a modal dialog, drawn in the top layer over the whole viewport and centred in it, so it captures the
 // viewport rather than the stage: the markup is set as HTML, every dialog that is not open yet is opened with `quick`
-// (without its animation) and with its dividers hidden until its scroll observer has reported (see renderOpen), and the
-// dialog's surface must be visible inside the viewport before the pixels are compared.
+// (without its animation) and with its dividers hidden until its scroll observer has reported (see renderOpen; the
+// capture fails when it does not within 60 frames), and the dialog's surface must be visible inside the viewport before
+// the pixels are compared.
 import { exampleEntries, examples, PAGE } from './dialog.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
 import { assessVisual, comparePixels, decodePng, loadConfig, requireIconFont, settleStage, toleranceFor, visualDiff } from './support/visual-diff.mjs';
@@ -48,10 +50,25 @@ async function renderOpen(markup) {
     dialog.quick = true;
     await dialog.show();
   }));
-  // Until the scroll observer has reported both ends of the content (isAtScrollTop and isAtScrollBottom, the state both
-  // libraries keep) and the update it causes has rendered; a fixed count of frames is too few on a loaded machine. Content
-  // that really scrolls never reports both, so the wait is bounded (60 frames) and the dialog's own state decides after it.
-  for (let i = 0; i < 60 && !opened.every(dialog => dialog.isAtScrollTop && dialog.isAtScrollBottom); i++) await frame();
+  // Until the scroll observer has reported (isAtScrollTop and isAtScrollBottom, the state both libraries keep) what the
+  // scroller's geometry says: the top of the content in view, and its bottom in view unless the content overflows. A
+  // fixed count of frames is too few on a loaded machine. The wait is bounded (60 frames) and fails when it runs out,
+  // naming the dialog and its state. A dialog whose opening was canceled stays closed and has no observer report to
+  // wait for: it is left to the visibility check (the negative control below).
+  const reported = dialog => {
+    const scroller = dialog.shadowRoot.querySelector('.scroller');
+    return dialog.isAtScrollTop === true && dialog.isAtScrollBottom === !(scroller.scrollHeight > scroller.clientHeight);
+  };
+  const waiting = () => opened.filter(dialog => dialog.open && !reported(dialog));
+  for (let i = 0; i < 60 && waiting().length; i++) await frame();
+  const late = waiting();
+  if (late.length) {
+    throw new Error(`dialog visual: the scroll observer did not report within 60 frames: ${late.map(dialog => {
+      const scroller = dialog.shadowRoot.querySelector('.scroller');
+      return `md-dialog ${dialogs.indexOf(dialog)} (isAtScrollTop ${dialog.isAtScrollTop}, isAtScrollBottom ${dialog.isAtScrollBottom},`
+        + ` overflows ${scroller.scrollHeight > scroller.clientHeight})`;
+    }).join('; ')}`);
+  }
   await frame();
   await Promise.all(dialogs.map(dialog => dialog.updateComplete));
   for (const dialog of opened) {
@@ -132,6 +149,17 @@ test('negative control: a headline one pixel lower fails the visual diff', async
   expect(result.sameSize).toBe(true);
   expect(result.diffPixels).toBeGreaterThan(0);
   expect(assessVisual(result, 0).ok).toBe(false);
+});
+
+test('negative control: a dialog whose scroll observer never reports fails the open rendering, naming the wait', async ({ openPair }) => {
+  // A capturing listener for open, before the dialog's own handling, pins the instance's isAtScrollTop to false, so the
+  // observer's report never lands.
+  const pages = await openPair(pair);
+  await pages.candidate.evaluate(() => document.addEventListener('open', event => {
+    Object.defineProperty(event.target, 'isAtScrollTop', { configurable: true, get: () => false, set: () => {} });
+  }, true));
+  await expect(captureOpen(pages.candidate, '<md-dialog><div slot="content">Text</div></md-dialog>')).rejects.toThrow(
+    'dialog visual: the scroll observer did not report within 60 frames: md-dialog 0 (isAtScrollTop false, isAtScrollBottom true, overflows false)');
 });
 
 test('negative control: a dialog left closed fails the visibility check of the open rendering', async ({ openPair }) => {
