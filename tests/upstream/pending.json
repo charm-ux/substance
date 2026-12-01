@@ -1,17 +1,6 @@
 {
   "description": "Vendored upstream test files whose modules Substance does not implement yet. They do not gate the Substance run; the list only shrinks (scripts/upstream-conformance.mjs).",
   "files": [
-    "chips/assist-chip_test.ts",
-    "chips/filter-chip_test.ts",
-    "chips/input-chip_test.ts",
-    "chips/internal/assist-chip_test.ts",
-    "chips/internal/chip-set_test.ts",
-    "chips/internal/chip_test.ts",
-    "chips/internal/filter-chip_test.ts",
-    "chips/internal/input-chip_test.ts",
-    "chips/internal/multi-action-chip_test.ts",
-    "chips/internal/suggestion-chip_test.ts",
-    "chips/suggestion-chip_test.ts",
     "fab/fab_test.ts",
     "icon/icon_test.ts",
     "iconbutton/filled-icon-button_test.ts",

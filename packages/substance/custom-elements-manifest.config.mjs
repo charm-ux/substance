@@ -80,6 +80,16 @@ function statusTags() {
  *   implementation in the class (an optional method with overloads) is a real member and is kept.
  * - A field initialized with a const assertion (`type = 'option' as const`): the analyzer records the asserted
  *   expression (`'option'`); gen-manifest records the initializer as written (`'option' as const`), which is restored.
+ * - A method rebound in the constructor (`this.handle = this.handle.bind(this);`): gen-manifest records the assignment
+ *   as a public field typed with the method's function type (`() => void`), ahead of the method itself, so the field
+ *   is the member it lists first under that name; the analyzer records the method only. The method's record is replaced
+ *   by that field. The type is `(<parameters as written>) => <return type>`, the return type being the method's
+ *   annotation, or `void` when it has none and no `return` with a value. Only a plain synchronous method is rewritten:
+ *   one that is not async and not a generator, has no overload signatures and no type parameters, and whose every
+ *   parameter has a type and no default. Any other method (an unannotated one returning a value, an async method or
+ *   generator, whose real return type is a Promise or an iterator, an overloaded one, whose callable signatures are its
+ *   overloads, one with an untyped or defaulted parameter) is left as the analyzer records it, and the gate then
+ *   reports it.
  */
 function genManifestAlignment() {
   const decoratorsOf = (ts, member) => (ts.canHaveDecorators?.(member) ? ts.getDecorators(member) ?? [] : member.decorators ?? []);
@@ -100,6 +110,30 @@ function genManifestAlignment() {
   const memberName = (ts, member) => member.name && (ts.isIdentifier(member.name) || ts.isPrivateIdentifier(member.name)) ? member.name.getText() : null;
   const isStatic = (ts, member) => (member.modifiers ?? []).some(m => m.kind === ts.SyntaxKind.StaticKeyword);
   const key = (ts, member) => `${isStatic(ts, member) ? 'static ' : ''}${memberName(ts, member)}`;
+  // `this.<name> = this.<name>.bind(this);`: the name, else null.
+  const reboundName = (ts, statement) => {
+    const e = ts.isExpressionStatement(statement) ? statement.expression : null;
+    if (!e || !ts.isBinaryExpression(e) || e.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return null;
+    const thisMember = x => x && ts.isPropertyAccessExpression(x) && x.expression.kind === ts.SyntaxKind.ThisKeyword
+      && ts.isIdentifier(x.name) ? x.name.text : null;
+    const name = thisMember(e.left);
+    const call = e.right;
+    if (!name || !ts.isCallExpression(call) || call.arguments.length !== 1) return null;
+    if (call.arguments[0].kind !== ts.SyntaxKind.ThisKeyword || !ts.isPropertyAccessExpression(call.expression)) return null;
+    if (call.expression.name.text !== 'bind' || thisMember(call.expression.expression) !== name) return null;
+    return name;
+  };
+  // A method's function type as gen-manifest writes it, or null when it is not a plain synchronous method (see the rule)
+  // or its return type is not declared and not void.
+  const functionType = (ts, method) => {
+    if ((method.modifiers ?? []).some(m => m.kind === ts.SyntaxKind.AsyncKeyword) || method.asteriskToken) return null;
+    if (method.typeParameters?.length || method.parameters.some(p => !p.type || p.initializer)) return null;
+    const returnsValue = node => (ts.isReturnStatement(node) && node.expression !== undefined)
+      || (!ts.isFunctionLike(node) && ts.forEachChild(node, returnsValue) === true);
+    if (!method.type && ts.forEachChild(method.body, returnsValue) === true) return null;
+    const params = method.parameters.map(p => p.getText().replace(/\s+/g, ' ')).join(', ');
+    return `(${params}) => ${method.type ? method.type.getText() : 'void'}`;
+  };
   // The initializer text of each field initialized with a module constant, by module path, class and field name, until
   // the package link phase restores it on that field and on the copies the analyzer's inheritance made of it.
   const constantNames = new Map();
@@ -123,6 +157,18 @@ function genManifestAlignment() {
       if (!decl) return;
       // Names with an implementation in this class: an optional method with overloads has body-less signatures and an
       // implementation, and is a real member (gen-manifest records it), so only a name with no body at all is dropped.
+      const ctor = node.members.find(m => ts.isConstructorDeclaration(m) && m.body);
+      for (const statement of ctor?.body.statements ?? []) {
+        const name = reboundName(ts, statement);
+        // The only instance member of that name must be the method's implementation: an overloaded method's callable
+        // signatures are its overloads, not the implementation's, so it is left to the gate.
+        const named = name ? node.members.filter(m => !isStatic(ts, m) && memberName(ts, m) === name) : [];
+        const method = named.length === 1 && ts.isMethodDeclaration(named[0]) && named[0].body ? named[0] : null;
+        const type = method && functionType(ts, method);
+        if (!type) continue;
+        decl.members = (decl.members ?? []).map(m => m.name === name && !m.static && m.kind === 'method'
+          ? { kind: 'field', name, privacy: 'public', type: { text: type } } : m);
+      }
       const implemented = new Set(node.members.filter(m => memberName(ts, m) && !(ts.isMethodDeclaration(m) && !m.body))
         .map(m => key(ts, m)));
       for (const member of node.members) {

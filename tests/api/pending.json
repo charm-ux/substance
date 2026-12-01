@@ -4,48 +4,22 @@
     "all.js": [
       "FabSize",
       "FabVariant",
-      "MdAssistChip",
       "MdBrandedFab",
-      "MdChipSet",
       "MdCircularProgress",
       "MdFab",
       "MdFilledIconButton",
       "MdFilledTonalIconButton",
-      "MdFilterChip",
       "MdIcon",
       "MdIconButton",
-      "MdInputChip",
       "MdLinearProgress",
       "MdOutlinedIconButton",
       "MdPrimaryTab",
       "MdSecondaryTab",
       "MdSlider",
-      "MdSuggestionChip",
       "MdTabs"
     ],
-    "chips/assist-chip.js": [
-      "MdAssistChip"
-    ],
-    "chips/chip-set.js": [
-      "MdChipSet"
-    ],
-    "chips/filter-chip.js": [
-      "MdFilterChip"
-    ],
-    "chips/harness.js": [
-      "ChipHarness"
-    ],
-    "chips/input-chip.js": [
-      "MdInputChip"
-    ],
-    "chips/suggestion-chip.js": [
-      "MdSuggestionChip"
-    ],
     "common.js": [
-      "MdAssistChip",
-      "MdChipSet",
       "MdCircularProgress",
-      "MdFilterChip",
       "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
@@ -120,64 +94,49 @@
     ]
   },
   "manifest": [
-    "md-assist-chip",
     "md-branded-fab",
-    "md-chip-set",
     "md-circular-progress",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
-    "md-filter-chip",
     "md-icon",
     "md-icon-button",
-    "md-input-chip",
     "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
     "md-slider",
-    "md-suggestion-chip",
     "md-tabs"
   ],
   "tokens": [
-    "md-assist-chip",
     "md-branded-fab",
-    "md-chip-set",
     "md-circular-progress",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
-    "md-filter-chip",
     "md-icon",
     "md-icon-button",
-    "md-input-chip",
     "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
     "md-slider",
-    "md-suggestion-chip",
     "md-tabs",
     "typography/md-typescale-styles.js"
   ],
   "docs": [
-    "md-assist-chip",
     "md-branded-fab",
-    "md-chip-set",
     "md-circular-progress",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
-    "md-filter-chip",
     "md-icon",
     "md-icon-button",
-    "md-input-chip",
     "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
     "md-slider",
-    "md-suggestion-chip",
     "md-tabs"
   ]
 }

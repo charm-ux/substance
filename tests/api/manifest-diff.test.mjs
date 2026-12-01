@@ -382,6 +382,113 @@ test('alignment rule 7, on an analyzer run: a const assertion default is kept as
   assert.deepEqual(differs.map(d => d.item), ['member kind default']);
 });
 
+test('alignment rule 8, on an analyzer run: a plain method rebound in the constructor is the public field gen-manifest records; any other, overloaded ones included, stays a method', () => {
+  const run = analyzeFixture({
+    'src/r.ts': [
+      "import { LitElement } from 'lit';",
+      '/** @tag md-r */',
+      'export class R extends LitElement {',
+      '  constructor() {',
+      '    super();',
+      '    this.onFocus = this.onFocus.bind(this);',
+      '    this.onKey = this.onKey.bind(this);',
+      '    this.onValue = this.onValue.bind(this);',
+      '    this.other = this.onLater.bind(this);',
+      '    this.onAsync = this.onAsync.bind(this);',
+      '    this.onGenerator = this.onGenerator.bind(this);',
+      '    this.onDefault = this.onDefault.bind(this);',
+      '    this.onUntyped = this.onUntyped.bind(this);',
+      '    this.onGeneric = this.onGeneric.bind(this);',
+      '    this.onOverload = this.onOverload.bind(this);',
+      '  }',
+      '  other?: () => void;',
+      '  private onFocus() {}',
+      '  private onKey(event: KeyboardEvent, extra?: number): boolean {',
+      '    return !!event && !extra;',
+      '  }',
+      '  private onValue() {',
+      '    return 1;',
+      '  }',
+      '  private onLater() {}',
+      '  private async onAsync() {}',
+      '  private *onGenerator() {',
+      '    yield 1;',
+      '  }',
+      '  private onDefault(count = 1) {',
+      '    void count;',
+      '  }',
+      '  private onUntyped(event) {',
+      '    void event;',
+      '  }',
+      '  private onGeneric<T>(value: T) {',
+      '    void value;',
+      '  }',
+      '  private onOverload(value: string): void;',
+      '  private onOverload(): void {}',
+      '}',
+      "customElements.define('md-r', R);",
+      '/** @tag md-s */',
+      'export class S extends R {}',
+      "customElements.define('md-s', S);",
+      '',
+    ].join('\n'),
+  });
+  const r = candidateTags(run).get('md-r')[0];
+  const s = candidateTags(run).get('md-s')[0];
+  const named = (decl, name) => decl.members.filter(m => m.name === name);
+  // As gen-manifest records it (multi-action-chip's handleTrailingActionFocus): one public field with the function type.
+  assert.deepEqual(named(r, 'onFocus').map(m => [m.kind, m.privacy, m.type?.text]), [['field', 'public', '() => void']]);
+  assert.deepEqual(named(r, 'onKey').map(m => [m.kind, m.privacy, m.type?.text]),
+    [['field', 'public', '(event: KeyboardEvent, extra?: number) => boolean']]);
+  // On a subclass too, through the inheritance plugin.
+  assert.deepEqual(named(s, 'onFocus').map(m => [m.kind, m.privacy, m.type?.text]), [['field', 'public', '() => void']]);
+  // Fail closed: an undeclared non-void return, a method only rebound under another name, an async method, a generator
+  // (whose real return types are a Promise and an iterator), a defaulted or untyped parameter and a type parameter all
+  // stay the analyzer's private methods.
+  for (const name of ['onValue', 'onLater', 'onAsync', 'onGenerator', 'onDefault', 'onUntyped', 'onGeneric']) {
+    assert.deepEqual(named(r, name).map(m => [m.kind, m.privacy]), [['method', 'private']], name);
+    assert.deepEqual(named(s, name).map(m => [m.kind, m.privacy]), [['method', 'private']], `md-s ${name}`);
+  }
+  // So does an overloaded method, whose callable signatures are its overloads, not the implementation's: its records stay
+  // as the analyzer makes them, the overload with its parameter (the subclass inherits one record per name).
+  const overload = decl => named(decl, 'onOverload').map(m => [m.kind, m.privacy, (m.parameters ?? []).map(p => p.type?.text)]);
+  assert.deepEqual(overload(r), [['method', 'private', ['string']], ['method', 'private', []]]);
+  assert.deepEqual(overload(s), [['method', 'private', ['string']]]);
+  const field = name => ({ kind: 'field', name, privacy: 'public', type: { text: '() => void' } });
+  const replace = (decl, name, record) => {
+    const out = structuredClone(decl);
+    out.members = out.members.map(m => (m.name === name ? record : m));
+    return out;
+  };
+  // A signature change is still reported: had the reference rebound a synchronous method (the `() => void` field) where
+  // the candidate's is async or a generator, the gate reports the member's kind and privacy.
+  for (const name of ['onAsync', 'onGenerator']) {
+    const items = diffDeclarations(replace(r, name, field(name)), r).diffs.map(d => d.item);
+    assert.ok(items.includes(`member ${name} kind`) && items.includes(`member ${name} privacy`), `${name}: ${items}`);
+  }
+  // And the other way round: a reference that keeps a private method where the candidate rebinds it is reported too.
+  const method = { kind: 'method', name: 'onFocus', privacy: 'private' };
+  const items = diffDeclarations(replace(r, 'onFocus', method), r).diffs.map(d => d.item);
+  assert.ok(items.includes('member onFocus kind') && items.includes('member onFocus privacy'), `onFocus: ${items}`);
+  // The field still differs from a different record: privacy and type are compared.
+  assert.deepEqual(diffDeclarations(replace(r, 'onFocus', { ...field('onFocus'), privacy: 'private' }), r).diffs.map(d => d.item),
+    ['member onFocus privacy']);
+  assert.deepEqual(diffDeclarations(replace(r, 'onFocus', { ...field('onFocus'), type: { text: '() => Promise<void>' } }), r).diffs
+    .map(d => d.item), ['member onFocus type']);
+  // On two analyzer runs: a rebound plain method in the reference and, in the candidate, the same implementation behind
+  // an overload that requires a parameter are reported (the implementation alone would have made the same field).
+  const rebound = body => candidateTags(analyzeFixture({
+    'src/t.ts': ["import { LitElement } from 'lit';", '/** @tag md-t */', 'export class T extends LitElement {', '  constructor() {',
+      '    super();', '    this.onFocus = this.onFocus.bind(this);', '  }', ...body, '}', "customElements.define('md-t', T);", '']
+      .join('\n'),
+  })).get('md-t')[0];
+  const plain = rebound(['  private onFocus(): void {}']);
+  const overloaded = rebound(['  private onFocus(value: string): void;', '  private onFocus(): void {}']);
+  assert.deepEqual(named(plain, 'onFocus').map(m => [m.kind, m.type?.text]), [['field', '() => void']]);
+  assert.deepEqual(diffDeclarations(plain, overloaded).diffs.map(d => d.item),
+    ['member onFocus kind', 'member onFocus type', 'member onFocus privacy', 'member onFocus return']);
+});
+
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {
   // The type, parameter and return text is compared for members Material's .d.ts does not declare: here, these.
   const textOnly = structuredClone(materialRun.declarations);
