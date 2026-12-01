@@ -92,6 +92,13 @@ workflow and its coverage gate are documented here as the remaining gates land.
     every matched quirk against both libraries.
   - Negative controls are permanent tests on fixtures (`tests/product/fixtures/`, plain browser modules that register a
     deliberately wrong subclass of the class-only entry), never edits to the component.
+- Document what the component's Material docs page documents (`inventory/docs-contract.json`, see "Docs contract"):
+  in the class JSDoc, `@fires {<type>} <name> - <description>` for every event with the page's type text exactly,
+  `@slot - <description>` for the default slot and `@slot <name> - ...` for each named slot, `@csspart <name> - ...`
+  and `@cssprop <name> - ...` for each listed CSS property (Material's own `@fires <name> {<type>}` form records no type,
+  so do not copy it). Back every event the manifest lists with a product test that proves the element dispatches it:
+  an entry `"<tag>": { "<event>": { "spec": "tests/product/<file>.spec.mjs", "test": "<literal test title>" } }` in
+  `tests/product/events.json`. Then remove the tag from `docs` in `tests/api/pending.json`.
 - While no component is registered by `src/all.ts` and `tests/product/` does not exist, the browser stages of
   `verify:product` check the built output and report "no product specs yet: 0 specs, 0 failures". Once a component
   exists, a missing `tests/product/` blocks; when `tests/product/` exists, Playwright runs it and the minimum test count
@@ -121,9 +128,58 @@ regenerates them. `tests/inventory/inventory.test.mjs` requires them to match by
 counts, and to agree with independent sources (the manifest, the modules' namespaces, the TypeScript checker, a plain
 scan of the styles). The files are derived Apache-2.0 data; their notice is in `THIRD_PARTY_NOTICES.md`.
 
+## Docs contract (D7)
+
+Substance's custom elements manifest documents what Material's docs pages document, so a wrapper generator can rely on
+it (spec D7; Material's own manifest records the events, which the manifest gate compares, but no slots, parts or CSS
+properties for the 43 tags).
+`inventory/docs-contract.json` is what Material's 20 docs pages (`docs/components/<page>.md` at the v2.5.0 commit, the
+`page` of `tags.json`) document for their 41 tags (the two field tags have no page): the Properties, Methods and Events
+tables of each page's generated API section (names, attributes, types, defaults, parameters, return types, bubbles and
+composed; never descriptions), the slots, the CSS parts, and the CSS properties of its Theming section.
+`scripts/inventory/material-web-docs.mjs` derives it. The pages are not vendored: the script reads them from the
+upstream source archive of the pinned commit (the archive the vendored tests come from, `scripts/vendor/material-web.mjs`),
+caches them in ignored `.airig/docs/<commit>/`, and checks every read against the SHA-256 of each page it pins, so a
+changed page fails closed. The committed file records the commit and, per page, its path, commit and SHA-256.
+
+No test touches the network. `node scripts/inventory/material-web-docs.mjs --check` compares the committed file with a
+fresh generation from the pinned pages (it downloads the archive on a cold cache); `--write` regenerates it. It is not
+part of `pnpm test` or verify: run `--check` by hand whenever the script, the pins or the inventories change, quote its
+output in the pull request, and reviewers run it too. `tests/inventory/docs-contract.test.mjs` checks the committed file
+offline: its canonical form, the pinned commit and page hashes, the 41 tags with their inventory class and page, every
+CSS property against `inventory/tokens.json`, and every event against `@material/web`'s own manifest. It tests each
+extraction rule, with negative controls, on small synthetic fixture pages, not on Material's text.
+
+Extraction is by rule, and any page a rule cannot read unambiguously fails generation (the script states each rule):
+
+- Slots: in the pages' `html` code examples, each direct child of one of the page's own elements fills a slot (its
+  `slot` attribute, or the default slot for an unnamed element or text). Prose such as `` `slot="icon"` `` or "the
+  `start` slot" must name a slot the examples document, except in a tag's API table, which documents it for that tag
+  (the filter chip's `selected-icon`). A slotted element nested below an element that is not its own fails.
+  Tags of one page whose Properties tables list the same, non-empty set of names are variants of one component (the
+  five buttons, the two text fields, ...): a slot the examples show on one variant is documented for all of them, so
+  `md-filled-button` has the `icon` slot the examples show on `md-text-button`. Slots named only in a tag's own API
+  table are not shared, and tags that are not variants (`md-chip-set` and its chips) share nothing.
+- CSS parts: `md-<tag>::part(<name>)`; a bare `::part(<name>)` must name a part the page attributes that way.
+- CSS properties: the `--md-*` rows of the page's `## Theming` tables, each recorded for the page's tags whose styles
+  read it (`inventory/tokens.json`). A listed name no tag of the page reads fails, with one exact exception: the list
+  page lists 11 `--md-list-item-*` tokens (avatar, image, icon size, container shape) that no 2.5.0 stylesheet reads;
+  they are only in the package's SCSS token files. They are kept as `documentedUnread` data on `md-list-item`, not as
+  CSS properties: Material's page documents them, but they do nothing in 2.5.0, and Substance does not document
+  properties that do nothing.
+
+The tables reproduce Material's quirks as written (the switch's events say they neither bubble nor compose; the radio's
+`input` does not compose). Events are the same in the docs tables and in Material's manifest for every tag; the docs
+gate below lists, as data, where the Properties and Methods tables disagree with the manifest (form API members the
+manifest does not record, defaults the generator writes as `undefined`).
+
+What is checked against it is the docs gate (`tests/api/docs-contract.test.mjs`, under "API gates"): per tag, every
+event with its type text, every slot, CSS part and CSS property, in Substance's manifest; and, in the manifest gate,
+that every event the manifest lists is backed by a product test (`tests/product/events.json`).
+
 ## API gates
 
-Three Node test files compare the built Substance package with the inventories and with `@material/web` 2.5.0's own
+Four Node test files compare the built Substance package with the inventories and with `@material/web` 2.5.0's own
 `custom-elements.json` (spec sections 3.1, 6.2 static and 6.3):
 
 - `tests/api/import-surface.test.mjs`: each of the 65 inventory modules exists as `dist/<same path>` with the same runtime
@@ -203,13 +259,34 @@ Three Node test files compare the built Substance package with the inventories a
     `hasChanged` and `noAccessor` (whether set, not what they do). These checks fail closed: a Material class that
     cannot be loaded or read stops the gate, and a Substance one is a difference.
   - Listed, not failed: items inherited from `@charm-ux/core`; members and attributes Material's manifest lacks but its
-    class has at run time; slots, parts and CSS properties Material's manifest does not record. Every normalisation
-    rule is documented in `tests/api/gates.mjs` and has a test.
+    class has at run time; events, slots, parts and CSS properties Material's manifest does not record. Every
+    normalisation rule is documented in `tests/api/gates.mjs` and has a test.
+  - Every event Substance's manifest lists, whether Material records it or not, on any declaration of the tag, needs a
+    product test that proves the element dispatches it: an entry in `tests/product/events.json` naming a spec under
+    `tests/product/` and the literal title of a test the spec registers. The rule is deliberately narrow and read from
+    the spec's syntax (TypeScript's parser), never its text:
+    - the spec imports `test` under that name, once, from `./support/fixtures.mjs` or `@playwright/test`, binds nothing
+      else named `test` (no local function, variable, parameter or other import) and uses `test` only as `test(...)` or
+      `test.<member>`, never as a value (`const t = test`);
+    - it names no `skip`, `fixme`, `fail` or `only` member of any expression, anywhere (conditional, in a hook or
+      aliased);
+    - its titles are the literal first arguments of `test('<title>', fn)` statements at the top level or directly in
+      `test.describe('<title>', fn)` bodies, never ones in comments, strings, conditionals, loops, hooks or other
+      functions.
+
+    A missing entry, a spec that breaks this rule, a spec or title that does not exist, and an entry for an event the
+    manifest does not list fail, whether or not the tag is pending.
 - `tests/api/tokens-static.test.mjs`: each element's finalized styles read the same `--md-*` tokens with the same
   fallbacks as `inventory/tokens.json`, by the inventory's own rule.
+- `tests/api/docs-contract.test.mjs` (spec D7): for each of the 41 tags of `inventory/docs-contract.json`, Substance's
+  manifest documents every event its page documents (name and type text), every slot (`""` is the default slot),
+  CSS part and CSS property. More is allowed; `documentedUnread` names are not required. Properties and methods are the
+  manifest gate's, compared with Material's manifest.
 
-Each gate also runs on `@material/web` itself, which must pass with nothing pending. `tests/api/pending.json` lists what
-is not built yet: modules with their export names, tags for the manifest, tags and style modules for tokens. It only
+Each gate also runs on `@material/web` itself (the docs gate on Material's declarations plus what the contract records,
+since Material's manifest records no slots, parts or CSS properties), which must pass with nothing pending.
+`tests/api/pending.json` lists what is not built yet: modules with their export names, tags for the manifest, tags and
+style modules for tokens, tags for docs. It only
 shrinks: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names
 something outside the inventory. A component lane removes exactly its own entries (including its names under `all.js`
 and `common.js`) in the same change as the component. Removing any one pending entry must fail its gate (a permanent
@@ -219,7 +296,7 @@ every gate passing, is the finished state. A difference that genuinely cannot ma
 entry that no longer matches a difference fails.
 
 The gates build the library themselves, with the package's TypeScript and analyzer configs, into ignored scratch
-(`.airig/api/<hash of the build inputs>/`), so they never touch `packages/substance/dist`; the three files share one build
+(`.airig/api/<hash of the build inputs>/`), so they never touch `packages/substance/dist`; the gate files share one build
 per source state. They run in `pnpm test` and therefore in `verify:source` (CI's verify job).
 
 ## Licence and provenance

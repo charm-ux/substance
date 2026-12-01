@@ -1,4 +1,4 @@
-// The three API gates as pure functions over already-read data, so each test file can run a gate against the built Substance
+// The API gates as pure functions over already-read data, so each test file can run a gate against the built Substance
 // package, against @material/web itself (every pending entry must then count as satisfied) and against edited copies.
 //
 // Every gate returns { problems, extensions, notes, ledgered }. `problems` must be empty for the gate to pass. A gate compares
@@ -6,6 +6,7 @@
 // problem, so the list only shrinks); one not listed must match, apart from differences an entry of tests/api/ledger.json
 // names (a ledger entry that no longer matches a difference is a problem too). The pending list and the ledger may only name
 // what the inventory holds.
+import { createRequire } from 'node:module';
 import { varReads } from '../../scripts/inventory/material-web.mjs';
 import { GATES, byCodePoint } from './support.mjs';
 
@@ -16,7 +17,10 @@ const result = () => ({ problems: [], extensions: [], notes: [], ledgered: [] })
 // ---------------------------------------------------------------------------------------------------------------------
 // Pending list and ledger.
 
-/** The inventory keys of each gate: import-surface -> {module: [names]}, manifest -> [tags], tokens -> [tags + style modules]. */
+/**
+ * The inventory keys of each gate: import-surface -> {module: [names]}, manifest -> [tags], tokens -> [tags + style modules],
+ * docs -> [the tags inventory/docs-contract.json documents].
+ */
 export function gateKeys(inv) {
   const surface = {};
   for (const [rel, entry] of Object.entries(inv.importSurface.modules)) {
@@ -26,6 +30,7 @@ export function gateKeys(inv) {
     'import-surface': surface,
     manifest: inv.tags.tags.map(t => t.tag),
     tokens: [...Object.values(inv.tokens.components).map(c => c.tag), ...Object.keys(inv.tokens.styleModules)],
+    docs: Object.keys(inv.docsContract?.tags ?? {}),
   };
 }
 
@@ -52,7 +57,7 @@ export function pendingProblems(pending, inv) {
       }
     }
   }
-  for (const gate of ['manifest', 'tokens']) {
+  for (const gate of ['manifest', 'tokens', 'docs']) {
     const list = pending[gate];
     if (!Array.isArray(list) || !list.every(n => typeof n === 'string') || !isSortedUnique(list)) {
       problems.push(`pending: ${gate} must be a sorted list of unique names`);
@@ -209,7 +214,15 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 // FilledButton). Private members are not compared, on either side, and their number per tag is reported; a member that is
 // private on one side only is a `privacy` difference. Slots, CSS parts and CSS properties are compared where Material's
 // manifest records them (2.5.0 records none for the 43 tags); ones Substance documents beyond that are listed, not failed
-// (their behaviour is gated by the product and visual tests).
+// (their behaviour is gated by the product and visual tests; which ones must be documented is the docs gate's, below).
+// Events are compared where Material's manifest records them (name and type text); an event Substance documents beyond
+// that is listed too. Every event Substance's manifest lists for a tag, compared or listed, must be backed by a product
+// test that proves the element dispatches it: an entry of tests/product/events.json (tag -> event -> {spec, test}) naming
+// a spec under tests/product/ and the literal title of a test the spec registers (`specTitles`, read from its syntax;
+// a spec that aliases or shadows `test`, or names a skip, fixme, fail or only, backs nothing: `specRefusals`;
+// `eventTestProblems`). The events of every declaration of the tag are checked, however many there are. An
+// event without a backing entry, an entry whose spec or test does not exist, and an entry for an event the manifest does
+// not list are problems, whatever is pending.
 //
 // Normalisation, all of it representation:
 // - Module paths and order: Substance's manifest names `src/<path>.ts` and the sorter plugin orders members by name; items
@@ -338,7 +351,8 @@ export function requiredChainNames(chain, flatMaterial) {
 // The manifest's type text fields of a member, not compared for members whose types are compared on the `.d.ts`.
 const TYPE_TEXT = ['type', 'parameters', 'return'];
 const CATEGORIES = ['member', 'attribute', 'event', 'slot', 'css-part', 'css-property'];
-const DOCUMENTED = new Set(['slot', 'css-part', 'css-property']);
+// Listed when Substance documents them beyond Material's manifest. An event is backed by a product test (see above).
+const DOCUMENTED = new Set(['event', 'slot', 'css-part', 'css-property']);
 const FIELDS = {
   member: ['kind', 'type', 'default', 'static', 'privacy', 'readonly', 'attribute', 'reflects', 'parameters', 'return'],
   attribute: ['fieldName', 'type', 'default'],
@@ -490,9 +504,12 @@ const runtimeShaped = r => Array.isArray(r?.observed) && Array.isArray(r.chain)
  * Substance and Material; `declarations`: Substance's `.d.ts` comparison, tag -> member key -> null or the difference
  * (declarationChecks in tests/api/support.mjs).
  */
-export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration, declarations }) {
+export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration, declarations, eventTests }) {
   if (declarations === null || typeof declarations !== 'object') throw new Error('api: no .d.ts comparison for the manifest gate');
   const out = result();
+  const backed = eventTestProblems(eventTests, inv);
+  out.problems.push(...backed.problems);
+  const unused = new Set(backed.entries.keys());
   const tags = inv.tags.tags;
   if (tags.length !== 43) out.problems.push('manifest: the inventory does not hold the 43 tags');
   const waiting = new Set(pending.manifest ?? []);
@@ -544,6 +561,12 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
         else if (!waiting.has(t.tag)) out.extensions.push(`${t.tag} reactive property ${name} (inherited from ${CORE})`);
       }
     }
+    // Every event of every declaration of the tag needs backing, before (and whatever) the declaration count.
+    for (const name of new Set(found.flatMap(decl => [...itemsOf(decl).event.keys()]))) {
+      const id = JSON.stringify([t.tag, name]);
+      if (!backed.entries.has(id)) out.problems.push(`manifest ${t.tag}: event ${name} has no backing product test in ${EVENT_TESTS}`);
+      unused.delete(id);
+    }
     if (found.length !== 1) { list.push({ item: found.length ? 'declared more than once' : 'declaration missing' }); continue; }
     const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime, new Set(Object.keys(checks ?? {})));
     list.push(...d);
@@ -556,7 +579,223 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
   for (const tag of byTag.keys()) {
     if (!tags.some(t => t.tag === tag)) out.problems.push(`manifest ${tag}: a tag @material/web 2.5.0 does not define`);
   }
+  for (const id of unused) {
+    const [tag, name] = JSON.parse(id);
+    out.problems.push(`${EVENT_TESTS} ${tag} ${name}: Substance's manifest lists no such event; remove the entry`);
+  }
   return settle('manifest', diffs, k => waiting.has(k), ledger, out);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Product tests backing documented events (the manifest gate, above).
+
+export const EVENT_TESTS = 'tests/product/events.json';
+export const SPEC_PATH = /^tests\/product\/[a-z0-9][a-z0-9.-]*\.spec\.mjs$/;
+
+const ts = createRequire(import.meta.url)('typescript');
+
+/** Where a spec that backs an event may import `test` from: the product fixtures, or Playwright itself. */
+export const TEST_SOURCES = ['./support/fixtures.mjs', '@playwright/test'];
+const DISABLING = new Set(['skip', 'fixme', 'fail', 'only']);
+
+/**
+ * Why a Playwright spec cannot back an event, from its syntax (TypeScript's parser); [] when it can. A deliberately
+ * narrow rule, so nothing has to be evaluated:
+ * - the spec imports `test` under that name, exactly once, from one of TEST_SOURCES (`import { test } from ...`);
+ * - no other binding is named `test` anywhere (a local function, variable, parameter, class or other import), and `test`
+ *   is used only as a callee (`test(...)`) or as the object of a member access (`test.describe(...)`), so it has no alias
+ *   (`const t = test`, `run(test)`, `test['describe']`);
+ * - nothing anywhere names `skip`, `fixme`, `fail` or `only` as a member of any expression (`x.skip`, `x['skip']`): the
+ *   product rules forbid skips, and a spec that backs an event may not contain one, conditional, in a hook or aliased.
+ */
+export function specRefusals(source) {
+  const file = ts.createSourceFile('spec.mjs', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const refusals = new Set();
+  let imports = 0;
+  const visit = node => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && TEST_SOURCES.includes(node.moduleSpecifier.text)) {
+      for (const el of node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)
+        ? node.importClause.namedBindings.elements : []) {
+        if (el.name.text === 'test' && !el.propertyName && !el.isTypeOnly) imports += 1;
+      }
+    }
+    if ((ts.isPropertyAccessExpression(node) && DISABLING.has(node.name.text))
+      || (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+        && DISABLING.has(node.argumentExpression.text))) {
+      refusals.add(`uses .${node.name?.text ?? node.argumentExpression.text}`);
+    }
+    if (ts.isIdentifier(node) && node.text === 'test') {
+      const parent = node.parent;
+      const trusted = ts.isImportSpecifier(parent) && !parent.propertyName && ts.isStringLiteral(parent.parent.parent.parent.moduleSpecifier)
+        && TEST_SOURCES.includes(parent.parent.parent.parent.moduleSpecifier.text);
+      const memberName = (ts.isPropertyAccessExpression(parent) && parent.name === node)
+        || ((ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isPropertyDeclaration(parent)) && parent.name === node);
+      const used = (ts.isCallExpression(parent) && parent.expression === node)
+        || (ts.isPropertyAccessExpression(parent) && parent.expression === node);
+      if (!trusted && !memberName && !used) refusals.add('binds or aliases test other than by importing it');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  if (imports !== 1) refusals.add(`does not import test exactly once from ${TEST_SOURCES.join(' or ')}`);
+  return [...refusals].sort(byCodePoint);
+}
+
+/**
+ * The titles of the tests a Playwright spec registers, read from its syntax, never from its text, so comments and
+ * strings name nothing; none when the spec has a specRefusals reason. A title is the first argument, a string literal or
+ * a template without substitutions (a title built at run time is never found), of a `test(<title>, [options,]
+ * <function>)` statement at the top level of the module or directly in the function body of a `test.describe(<title>,
+ * <function>)` (or `.serial` / `.parallel`) statement that is itself read. Every other statement is not read: tests
+ * inside `if`, loops, blocks, other functions or hooks are not found.
+ */
+export function specTitles(source) {
+  const titles = new Set();
+  if (specRefusals(source).length) return titles;
+  const file = ts.createSourceFile('spec.mjs', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  const isTestRef = (node, ...names) => {
+    let n = node;
+    for (const name of [...names].reverse()) {
+      if (!ts.isPropertyAccessExpression(n) || n.name.text !== name) return false;
+      n = n.expression;
+    }
+    return ts.isIdentifier(n) && n.text === 'test';
+  };
+  const literal = node => (node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null);
+  const isFunction = node => node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
+  const readScope = statements => {
+    for (const st of statements) {
+      if (!ts.isExpressionStatement(st) || !ts.isCallExpression(st.expression)) continue;
+      const call = st.expression;
+      const args = call.arguments;
+      const title = literal(args[0]);
+      const fn = args[args.length - 1];
+      if (title === null || !isFunction(fn)) continue;
+      if (isTestRef(call.expression) && args.length >= 2 && args.length <= 3) titles.add(title);
+      else if (args.length === 2 && ts.isBlock(fn.body) && (isTestRef(call.expression, 'describe')
+        || isTestRef(call.expression, 'describe', 'serial') || isTestRef(call.expression, 'describe', 'parallel'))) {
+        readScope(fn.body.statements);
+      }
+    }
+  };
+  readScope(file.statements);
+  return titles;
+}
+
+/**
+ * Checks tests/product/events.json (`events`: { description, events: { tag: { event: { spec, test } } } }, tags and events
+ * sorted) against the inventory and the specs: `titles` maps a spec path to its specTitles, or to null when the file does
+ * not exist; `refusals` (optional) maps a spec path to its specRefusals, and a spec with one backs nothing. Returns { problems, entries: Map(JSON [tag, event] -> {spec, test}) } (only well-formed, existing entries).
+ */
+export function eventTestProblems(eventTests, inv) {
+  const problems = [];
+  const entries = new Map();
+  const { events, titles, refusals } = eventTests ?? {};
+  if (!events || typeof events !== 'object' || Array.isArray(events)
+    || JSON.stringify(Object.keys(events).sort()) !== '["description","events"]' || typeof events.description !== 'string'
+    || !events.description.trim() || !events.events || typeof events.events !== 'object' || Array.isArray(events.events)) {
+    return { problems: [`${EVENT_TESTS}: expected a description and an events object`], entries };
+  }
+  const tags = new Set(inv.tags.tags.map(t => t.tag));
+  if (!isSortedUnique(Object.keys(events.events))) problems.push(`${EVENT_TESTS}: tags not sorted`);
+  for (const [tag, byEvent] of Object.entries(events.events)) {
+    if (!tags.has(tag)) { problems.push(`${EVENT_TESTS} ${tag}: not a tag of the inventory`); continue; }
+    if (!byEvent || typeof byEvent !== 'object' || Array.isArray(byEvent) || !Object.keys(byEvent).length) {
+      problems.push(`${EVENT_TESTS} ${tag}: expected a non-empty object of event -> {spec, test}`);
+      continue;
+    }
+    if (!isSortedUnique(Object.keys(byEvent))) problems.push(`${EVENT_TESTS} ${tag}: events not sorted`);
+    for (const [name, entry] of Object.entries(byEvent)) {
+      const where = `${EVENT_TESTS} ${tag} ${name}`;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) || JSON.stringify(Object.keys(entry).sort()) !== '["spec","test"]'
+        || typeof entry.spec !== 'string' || typeof entry.test !== 'string' || !entry.test.trim()) {
+        problems.push(`${where}: expected {spec, test}`);
+        continue;
+      }
+      if (!SPEC_PATH.test(entry.spec)) { problems.push(`${where}: ${entry.spec} is not a spec under tests/product/`); continue; }
+      const found = titles?.get(entry.spec);
+      if (!found) { problems.push(`${where}: ${entry.spec} does not exist`); continue; }
+      const refused = refusals?.get(entry.spec) ?? [];
+      if (refused.length) { problems.push(...refused.map(r => `${where}: ${entry.spec} cannot back an event: it ${r}`)); continue; }
+      if (!found.has(entry.test)) { problems.push(`${where}: ${entry.spec} has no test titled ${JSON.stringify(entry.test)}`); continue; }
+      entries.set(JSON.stringify([tag, name]), entry);
+    }
+  }
+  return { problems, entries };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Docs contract (spec D7).
+//
+// For each tag inventory/docs-contract.json documents (the 41 tags with a Material docs page) Substance's manifest must
+// list every event the page documents, by name with the same type text (JSDoc `@fires`/`@event <name> {<type>}`), every
+// slot (`@slot`, the default slot as the empty name), every CSS part (`@csspart`) and every CSS property (`@cssprop`).
+// More is allowed (the manifest gate lists it). A tag's `documentedUnread` names are not required (see the inventory).
+// The pages' Properties and Methods tables are not gated here: the manifest gate compares those members with Material's
+// manifest; where Material's docs tables and its manifest disagree, the disagreement is reported as a note (data).
+
+const slotLabel = name => (name === '' ? '(default)' : name);
+
+/** Where the docs tables (properties, methods) disagree with Material's flattened manifest declaration: [text]. */
+export function docsTableNotes(tag, want, flat) {
+  const notes = [];
+  const members = new Map(flat.members.filter(m => !m.static).map(m => [m.name, m]));
+  for (const p of want.properties) {
+    const m = members.get(p.name);
+    if (!m) { notes.push(`${tag} property ${p.name}: in the docs table, not in Material's manifest`); continue; }
+    const pairs = [['kind', 'field', m.kind], ['attribute', p.attribute, m.attribute ?? null], ['type', p.type, m.type?.text ?? null],
+      ['default', p.default, m.default ?? null]];
+    for (const [field, docs, manifest] of pairs) {
+      if (docs !== manifest) notes.push(`${tag} property ${p.name} ${field}: docs ${JSON.stringify(docs)}, manifest ${JSON.stringify(manifest)}`);
+    }
+  }
+  for (const f of want.methods) {
+    const m = members.get(f.name);
+    if (!m || m.kind !== 'method') { notes.push(`${tag} method ${f.name}: in the docs table, not a method in Material's manifest`); continue; }
+    const params = (m.parameters ?? []).map(x => x.name);
+    if (JSON.stringify(params) !== JSON.stringify(f.parameters)) {
+      notes.push(`${tag} method ${f.name} parameters: docs ${JSON.stringify(f.parameters)}, manifest ${JSON.stringify(params)}`);
+    }
+    const ret = m.return?.type?.text ?? null;
+    if (ret !== f.returns) notes.push(`${tag} method ${f.name} return: docs ${JSON.stringify(f.returns)}, manifest ${JSON.stringify(ret)}`);
+  }
+  return notes;
+}
+
+/** The differences between the docs contract for one tag and Substance's declaration: [{item, detail}]. */
+export function diffDocs(want, decl) {
+  const diffs = [];
+  const have = itemsOf(decl);
+  for (const e of want.events) {
+    const got = have.event.get(e.name);
+    if (!got) diffs.push({ item: `event ${e.name} missing` });
+    else if (got.fields.type !== e.type) diffs.push({ item: `event ${e.name} type`, detail: `${JSON.stringify(got.fields.type)} != ${JSON.stringify(e.type)}` });
+  }
+  for (const s of want.slots) if (!have.slot.has(s)) diffs.push({ item: `slot ${slotLabel(s)} missing` });
+  for (const p of want.cssParts) if (!have['css-part'].has(p)) diffs.push({ item: `css-part ${p} missing` });
+  for (const p of want.cssProperties) if (!have['css-property'].has(p)) diffs.push({ item: `css-property ${p} missing` });
+  return diffs;
+}
+
+/** `manifest`: Substance's custom-elements.json (or null); `material`: prepareMaterial(...), for the table notes. */
+export function docsGate({ inv, pending, ledger, manifest, material }) {
+  const out = result();
+  const contract = inv.docsContract;
+  const pages = inv.tags.tags.filter(t => t.page).map(t => t.tag).sort(byCodePoint);
+  if (JSON.stringify(Object.keys(contract?.tags ?? {}).sort(byCodePoint)) !== JSON.stringify(pages) || contract.count !== 41) {
+    out.problems.push('docs: the contract does not hold the 41 tags with a docs page');
+    return out;
+  }
+  const waiting = new Set(pending.docs ?? []);
+  const byTag = candidateTags(manifest);
+  const diffs = new Map();
+  for (const [tag, want] of Object.entries(contract.tags)) {
+    if (material) out.notes.push(...docsTableNotes(tag, want, flattenMaterial(material, tag)));
+    const found = byTag.get(tag) ?? [];
+    diffs.set(tag, found.length === 1 ? diffDocs(want, found[0])
+      : [{ item: found.length ? 'declared more than once' : 'declaration missing' }]);
+  }
+  return settle('docs', diffs, k => waiting.has(k), ledger, out);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
