@@ -4,8 +4,7 @@
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the text of docs/components/list.md, abridged (no images, interactive demo or catalog markup) and written as
  * a Litro page; each HTML example renders live in its own frame with Substance, and the token tables list the defaults
- * Substance's styles (and Material's) actually use. A note says the site does not load the icon font the examples'
- * <md-icon>s use.
+ * Substance's styles (and Material's) actually use.
  */
 import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
@@ -130,10 +129,6 @@ export class ListPage extends LitElement {
           <li><a href="https://m3.material.io/components/lists">Design article</a></li>
           <li><a href="#api">API Documentation</a></li>
         </ul>
-        <p>
-          The examples use <code>&lt;md-icon&gt;</code> with ligature names. This site does not load the Material
-          Symbols font, so the icons below show their names as plain text (see <a href=${withBase('/components/icon')}>Icon</a>).
-        </p>
 
         <h2 id="usage">Usage</h2>
         <p><code>&lt;md-list&gt;</code> is a container composed of <code>&lt;md-list-item&gt;</code>s of different types.</p>

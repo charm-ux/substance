@@ -4,8 +4,8 @@
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the text of docs/components/menu.md, abridged (no images, interactive demo or catalog markup) and written as
  * a Litro page; each HTML example renders live in its own frame with Substance, and the token table lists the defaults
- * Substance's styles (and Material's) actually use. A note says the site does not load the icon font the examples'
- * <md-icon>s use, and that their <md-filled-text-field> has not landed in Substance yet.
+ * Substance's styles (and Material's) actually use. A note says the examples' <md-filled-text-field> has not landed in
+ * Substance yet.
  */
 import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
@@ -216,10 +216,8 @@ export class MenuPage extends LitElement {
           <li><a href="#api">API Documentation</a></li>
         </ul>
         <p>
-          The examples use <code>&lt;md-icon&gt;</code> with ligature names. This site does not load the Material
-          Symbols font, so the icons below show their names as plain text (see <a href=${withBase('/components/icon')}>Icon</a>).
-          They also use <code>&lt;md-filled-text-field&gt;</code>, which Substance does not have yet: until it lands, the
-          text field is not rendered.
+          The examples use <code>&lt;md-filled-text-field&gt;</code>, which Substance does not have yet: until it lands,
+          the text field is not rendered.
         </p>
 
         <h2 id="usage">Usage</h2>

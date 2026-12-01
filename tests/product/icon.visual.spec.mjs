@@ -26,8 +26,8 @@ for (const example of examples) {
   });
 }
 
-// In the page, after a capture of one md-icon holding `text`: the font family md-icon computes, the laid-out width of its
-// text, and the width of the same text in a font without ligatures.
+// In the page, after a capture of one md-icon holding `text`: the font family and font features md-icon computes (and its
+// parent's features), the laid-out width of its text, and the width of the same text in a font without ligatures.
 function measureIcon(text) {
   const stage = document.querySelector('#stage');
   const icon = stage.querySelector('md-icon');
@@ -39,7 +39,8 @@ function measureIcon(text) {
   stage.append(plain);
   const fallback = plain.getBoundingClientRect().width;
   plain.remove();
-  return { family: getComputedStyle(icon).fontFamily, text: range.getBoundingClientRect().width, fallback };
+  return { family: getComputedStyle(icon).fontFamily, features: getComputedStyle(icon).fontFeatureSettings,
+    parentFeatures: getComputedStyle(icon.parentElement).fontFeatureSettings, text: range.getBoundingClientRect().width, fallback };
 }
 
 test('md-icon draws a ligature name as one glyph of the icon font, in both libraries', async ({ openPair }) => {
@@ -53,6 +54,50 @@ test('md-icon draws a ligature name as one glyph of the icon font, in both libra
     expect(text).toBeLessThan(fallback / 2);
     expect(text).toBeCloseTo(24, 1);
   }
+});
+
+// Font features inherit into md-icon, as in Material (neither library's styles set them), and an author rule on md-icon
+// overrides them. The font draws its icons through required ligatures ('rlig'), so the ancestor turns both 'liga' and
+// 'rlig' off. Whether the name is then laid out as letters is the engine's: Chromium does so, WebKit on macOS applies
+// required ligatures regardless. So what is asserted in every engine is what holds in every engine: md-icon computes its
+// ancestor's setting, the author rule wins and the name is one 24px glyph again, and Substance lays out exactly what
+// Material does in both cases.
+const FEATURES_OFF = "'liga' 0, 'rlig' 0";
+const LIGATURES_OFF = `<div style="font-feature-settings: ${FEATURES_OFF}"><md-icon>settings</md-icon></div>`;
+const LIGATURES_RESTORED = "<style>md-icon.liga { font-feature-settings: 'liga' 1, 'rlig' 1; }</style>"
+  + `<div style="font-feature-settings: ${FEATURES_OFF}"><md-icon class="liga">settings</md-icon></div>`;
+
+// Both cases in one page: the measurements with the ancestor's setting inherited, and with the author rule restoring it.
+async function featureCases(page) {
+  await captureStage(page, LIGATURES_OFF);
+  const inherited = await page.evaluate(measureIcon, 'settings');
+  await captureStage(page, LIGATURES_RESTORED);
+  const restored = await page.evaluate(measureIcon, 'settings');
+  return { inherited, restored };
+}
+
+test('md-icon inherits font-feature-settings, and an author rule on md-icon overrides them, as in @material/web', async ({ openPair }) => {
+  const pages = await openPair(pair);
+  const reference = await featureCases(pages.reference);
+  const { inherited, restored } = reference;
+  // Material: md-icon computes its ancestor's setting.
+  expect(inherited.parentFeatures).not.toBe('normal');
+  expect(inherited.features).toBe(inherited.parentFeatures);
+  // Material: the author rule on md-icon wins over the inherited setting, and the name is one 24px glyph.
+  expect(restored.features).not.toBe(restored.parentFeatures);
+  expect(restored.features).not.toBe('normal');
+  expect(restored.text).toBeLessThan(restored.fallback / 2);
+  expect(restored.text).toBeCloseTo(24, 1);
+  // Substance: the same, value for value, including how the inherited setting lays the name out.
+  expect(await featureCases(pages.candidate)).toEqual(reference);
+});
+
+test('negative control: an md-icon that resets font-feature-settings fails the inheritance comparison', async ({ openPair }) => {
+  const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/icon-reset-font-features.js'] });
+  const reference = await featureCases(pages.reference);
+  const candidate = await featureCases(pages.candidate);
+  expect(candidate.inherited.features).toBe('normal');
+  expect(candidate).not.toEqual(reference);
 });
 
 test('negative control: an svg filled one colour step off fails the visual diff', async ({ openPair }) => {
