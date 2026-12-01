@@ -222,19 +222,39 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   Material's `.d.ts` declares with a type on the tag class (inherited ones, mixin members, and the custom element and Lit
 //   callbacks the deny-lists drop from the manifests included; private members have no type there),
 //   `declarationChecks` (tests/api/support.mjs) reads Substance's built `.d.ts` and Material's in one TypeScript program
-//   (strict, strictNullChecks, strictFunctionTypes) and requires the same member on the same side (instance or static),
-//   the same kind (method or property), optional and readonly alike, and equivalent types: for a property its type and
-//   any setter's type; for a method each overload's every parameter (type, optional, rest) and its return type
-//   separately, since method parameters are bivariant even under strictFunctionTypes. Types are equivalent when mutually
-//   assignable, or, where they name a declaration of their own package that the other package declares again at the
-//   same module path (the class in `PropertyValues<FocusRing>`, a module's private unique symbol), the same structure over
-//   those corresponding declarations. Two such classes are never accepted on assignability: the class of a tag that is
-//   not pending in this gate is taken as itself (it is gated in its own right); any other (a controller, an internal base
-//   such as FocusRing, a pending tag's class) must match on every member Material's `.d.ts` declares on it, by this same
-//   member rule. A corresponding interface has the same members, each equivalent. There is no escape: any, unknown and never must occur alike on both
-//   sides, and a member missing from Substance's `.d.ts`, or a `.d.ts` comparison missing for a tag, is a difference. For
-//   those members the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does not
-//   declare keep the manifest text comparison.
+//   (strict, strictNullChecks, strictFunctionTypes). The member rule: the same member on the same side (instance or
+//   static); the same kind (method, accessor or field); optional, readonly, public or protected, and abstract alike; for
+//   a property its type and any setter's type; for a method each overload's this parameter, every parameter (type,
+//   optional, rest), type predicate and return type, each separately. The class itself (key `new`): abstract alike and
+//   the same constructors. A difference anywhere, a member missing from Substance's `.d.ts`, or a `.d.ts` comparison
+//   missing for a tag, is a difference.
+//   Types are compared form by form, an explicit list; mutual assignability is used only between primitives and
+//   literals (it lets any match everything and compares method parameters bivariantly), and every position of both
+//   types is walked: any, unknown and never are counted at every occurrence and must occur alike (there is no escape),
+//   and a form not on the list is a difference that names it (fail closed). The handled forms:
+//   - any, unknown, never: only themselves;
+//   - primitives (string, number, bigint, symbol, void, undefined, null, object) and literals (string, number, bigint,
+//     boolean, enum): mutually assignable;
+//   - unique symbol: each package's own at the same module path;
+//   - union, intersection: each member matches one on the other side;
+//   - type parameter, indexed access, template literal: only the same type (each package's generic signatures have
+//     their own type parameters, so a generic method fails);
+//   - alias instantiation: the same alias with equivalent arguments, else compared as the type it stands for;
+//   - generic reference (Array, Promise, lit's PropertyValueMap) and tuple: the same declaration (for a tuple: arity,
+//     optional and rest elements, readonly), each type argument or element equivalent;
+//   - class: each package's class of one tag, or a class each package declares at the same module path. The class of a
+//     tag that is not pending in this gate is taken as itself (it is gated in its own right); any other (a controller,
+//     an internal base such as the FocusRing in `PropertyValues<FocusRing>`, a pending tag's class) must match on every
+//     member Material's `.d.ts` declares on it, by the member rule;
+//   - interface: one from outside both packages (HTMLElement) only itself; one each package declares at the same module
+//     path, by structure;
+//   - object type (type literal, function type, object literal) and mapped type (Record, Partial): by structure.
+//   By structure: the same properties, each by the member rule; the same call and construct signatures; the same index
+//   signatures (key type, readonly, type). A pair of types already being compared further up is taken as equivalent
+//   (the comparison in progress inspects all of it); past the depth bound, types are not equivalent.
+//   For these members the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does
+//   not declare keep the manifest text comparison. Out of scope: generic methods (they fail, see above) and the
+//   variance of a class's own type parameters.
 // - `readonly` is compared only where Material's manifest records it (its generator writes no `readonly` at 2.5.0).
 // - An attribute's `default` is the analyzer's copy of its field's default (compared on the member); it is checked to equal
 //   that field's default instead of being compared with Material, which records none on attributes.

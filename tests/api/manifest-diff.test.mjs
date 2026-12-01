@@ -513,12 +513,21 @@ test('rule, proven on an analyzer run: the analyzer drops custom element callbac
 // A small pair of packages for the .d.ts comparison, written for this test: Material's side and a candidate made from it
 // by text edits. Both import lit (one copy), as both real packages do.
 const DTS_MATERIAL = [
-  "import type { PropertyValues } from 'lit';",
+  "import type { PropertyValues, TemplateResult } from 'lit';",
   'declare const MARK: unique symbol;',
   'interface MarkEvent extends Event {',
   '    [MARK]: true;',
+  '    mark(by: string): void;',
   '}',
   'export declare class MdX extends HTMLElement {',
+  '    constructor(host?: HTMLElement);',
+  '    pair: [any, string];',
+  '    options: { readonly a: string };',
+  '    table: Record<string, string>;',
+  '    handlers: { f(a: string): void };',
+  '    slug: `${string}-x`;',
+  '    isMark(v: unknown): v is MarkEvent;',
+  '    protected render(): TemplateResult<1>;',
   '    get htmlFor(): string | null;',
   '    set htmlFor(htmlFor: string | null);',
   "    target: '_blank' | '_top' | '';",
@@ -559,20 +568,29 @@ const DTS_TAGS = [...X_TAGS, { tag: 'md-y', module: 'y/y.js', class: 'MdY' }, { 
 
 /**
  * The .d.ts differences of `tag` in a candidate made from DTS_FILES by `edits` ([from, to] text replacements, each in the
- * one file that has `from`; null: no files), with the tags in `gated` not pending.
+ * one file that has `from`; null: no files), with the tags in `gated` not pending; `both`: edits made to both sides first.
  */
-function dtsDiffs(edits, tag = 'md-x', gated = new Set(DTS_TAGS.map(t => t.tag))) {
+function dtsDiffs(edits, tag = 'md-x', gated = new Set(DTS_TAGS.map(t => t.tag)), both = []) {
   const dir = scratchDir('dts-');
   try {
     writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n');
     symlinkSync(path.join(root, PACKAGE, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
-    const files = { ...DTS_FILES };
+    const apply = (files, list) => {
+      for (const [from, to] of list) {
+        const hits = Object.keys(files).filter(rel => files[rel].includes(from));
+        assert.equal(hits.length, 1, from);
+        files[hits[0]] = files[hits[0]].replace(from, to);
+      }
+      return files;
+    };
+    const material = apply({ ...DTS_FILES }, both);
+    const files = { ...material };
     for (const [from, to] of edits ?? []) {
       const hits = Object.keys(files).filter(rel => files[rel].includes(from));
       assert.equal(hits.length, 1, from);
       files[hits[0]] = files[hits[0]].replace(from, to);
     }
-    for (const [rel, text] of Object.entries(DTS_FILES)) {
+    for (const [rel, text] of Object.entries(material)) {
       mkdirSync(path.dirname(path.join(dir, 'material', rel)), { recursive: true });
       writeFileSync(path.join(dir, 'material', rel), text);
       if (edits === null) continue;
@@ -602,8 +620,8 @@ test('rule, proven with TypeScript\'s checker: members are compared on the .d.ts
       rmSync(dir, { recursive: true, force: true });
     }
   })();
-  assert.deepEqual(Object.keys(all).sort(), ['attach', 'connectedCallback', 'count', 'handleEvent', 'hint', 'htmlFor', 'label',
-    'pick', 'static shadow', 'target', 'update', 'value']);
+  assert.deepEqual(Object.keys(all).sort(), ['attach', 'connectedCallback', 'count', 'handleEvent', 'handlers', 'hint', 'htmlFor',
+    'isMark', 'label', 'new', 'options', 'pair', 'pick', 'render', 'slug', 'static shadow', 'table', 'target', 'update', 'value']);
   assert.ok(Object.values(all).every(d => d === null));
   // Passes: quote style and union order; an extra member; the class itself in PropertyValues<MdX> and the module's own
   // unique symbol, each declared again by the candidate.
@@ -628,14 +646,39 @@ test('rule, proven with TypeScript\'s checker: members are compared on the .d.ts
   assert.deepEqual(dtsDiffs([['pick(a: string, b?: number, ...rest: string[])', 'pick(a: string, b: number, ...rest: string[])']]),
     { pick: 'parameter 2 optional false != true' });
   assert.deepEqual(dtsDiffs([['pick(a: string, b?: number, ...rest: string[])', 'pick(a: string, b?: number)']]), { pick: 'parameters 2 != 3' });
-  assert.deepEqual(dtsDiffs([['interface MarkEvent extends Event {\n    [MARK]: true;', 'interface MarkEvent extends Event {\n    [MARK]: false;']]),
-    { handleEvent: 'parameter 1 MarkEvent != MarkEvent' });
+  const markEvent = { handleEvent: 'parameter 1 MarkEvent != MarkEvent', isMark: 'type predicate MarkEvent != MarkEvent' };
+  assert.deepEqual(dtsDiffs([['    [MARK]: true;', '    [MARK]: false;']]), markEvent);
+  // No escape and no assignability at any depth: in a corresponding interface (a member set to any, a narrowed method
+  // parameter), an alias's arguments, a tuple, an object type (a member set to any, readonly dropped, a narrowed method
+  // parameter), a mapped type's index signature, a template literal type.
+  assert.deepEqual(dtsDiffs([['    [MARK]: true;', '    [MARK]: any;']]), markEvent);
+  assert.deepEqual(dtsDiffs([['    mark(by: string): void;', "    mark(by: 'a'): void;"]]), markEvent);
+  assert.deepEqual(dtsDiffs([['render(): TemplateResult<1>;', 'render(): TemplateResult<any>;']]), { render: 'return TemplateResult<any> != TemplateResult<1>' });
+  assert.deepEqual(dtsDiffs([['pair: [any, string];', 'pair: [any, any];']]), { pair: 'type [any, any] != [any, string]' });
+  assert.deepEqual(dtsDiffs([['options: { readonly a: string };', 'options: { readonly a: any };']]),
+    { options: 'type { readonly a: any; } != { readonly a: string; }' });
+  assert.deepEqual(dtsDiffs([['options: { readonly a: string };', 'options: { a: string };']]), { options: 'type { a: string; } != { readonly a: string; }' });
+  assert.deepEqual(dtsDiffs([['handlers: { f(a: string): void };', "handlers: { f(a: 'a'): void };"]]),
+    { handlers: 'type { f(a: "a"): void; } != { f(a: string): void; }' });
+  assert.deepEqual(dtsDiffs([['table: Record<string, string>;', 'table: Record<string, any>;']]), { table: 'type Record<string, any> != Record<string, string>' });
+  assert.deepEqual(dtsDiffs([['slug: `${string}-x`;', 'slug: `${string}-y`;']]), { slug: 'type `${string}-y` != `${string}-x`' });
+  // Public and protected are compared, both ways.
+  assert.deepEqual(dtsDiffs([['    connectedCallback(): void;', '    protected connectedCallback(): void;']]), { connectedCallback: 'protected != public' });
+  assert.deepEqual(dtsDiffs([['    protected update(', '    update(']]), { update: 'public != protected' });
+  // A getter and a readonly field, a dropped type predicate, the constructor and abstract.
+  assert.deepEqual(dtsDiffs([['readonly label: string;', 'get label(): string;']]), { label: 'kind accessor != field' });
+  assert.deepEqual(dtsDiffs([['isMark(v: unknown): v is MarkEvent;', 'isMark(v: unknown): boolean;']]), { isMark: 'type predicate none != v is MarkEvent' });
+  assert.deepEqual(dtsDiffs([['    constructor(host?: HTMLElement);\n', '']]), { new: 'parameters 0 != 1' });
+  assert.deepEqual(dtsDiffs([['export declare class MdX', 'export declare abstract class MdX']]), { new: 'abstract true != false' });
+  // Fail closed on a type form the comparison does not handle, even when both sides are the same.
+  const shout = [['    count: number;', '    count: number;\n    shout: Uppercase<string>;']];
+  assert.deepEqual(dtsDiffs(shout, 'md-x', undefined, shout), { shout: 'type unhandled type form StringMapping' });
   // The custom element callbacks the deny-lists drop from the manifests: a changed parameter list or return type fails.
   assert.deepEqual(dtsDiffs([['connectedCallback(): void;', 'connectedCallback(force: boolean): void;']]), { connectedCallback: 'parameters 1 != 0' });
   assert.deepEqual(dtsDiffs([['connectedCallback(): void;', 'connectedCallback(): number;']]), { connectedCallback: 'return number != void' });
   // Fail closed: no candidate .d.ts at all.
   assert.ok(Object.values(dtsDiffs(null)).every(d => d === 'x/x.d.ts does not export MdX'));
-  assert.equal(Object.keys(dtsDiffs(null)).length, 12);
+  assert.equal(Object.keys(dtsDiffs(null)).length, 20);
   assert.throws(() => declarationChecks(root, root, X_TAGS), /set of gated tags/);
 });
 

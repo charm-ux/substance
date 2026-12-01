@@ -133,15 +133,33 @@ Three Node test files compare the built Substance package with the inventories a
   - `.d.ts`: TypeScript consumers compile against the `.d.ts`, so every member Material's `.d.ts` declares with a type
     on the tag class (inherited ones, mixin members, and the custom element and Lit callbacks the analyzer's deny-lists
     drop from the manifests included) is compared with Substance's built `.d.ts` by TypeScript's checker (strict,
-    strictNullChecks, strictFunctionTypes): the same member on the same side (instance or static), the same kind,
-    optional and readonly alike, and equivalent types (mutually assignable, or the same structure over declarations
-    each package declares at the same module path, such as the class in `PropertyValues<FocusRing>`; such a class is
-    taken as itself only when it is the class of a tag not pending in this gate, and any other is compared member by
-    member by this rule). A property's type and any setter's type are compared; a method's every overload, each
-    parameter (type, optional, rest) and its return type separately. There is no escape: `any`, `unknown` and `never`
-    must occur alike on both sides, and a member missing from Substance's `.d.ts` is a difference. For these members
-    the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does not declare keep
-    that comparison.
+    strictNullChecks, strictFunctionTypes). Member rule: the same member on the same side (instance or static), the
+    same kind (method, accessor or field), optional, readonly, public or protected and abstract alike; a property's
+    type and any setter's type; a method's every overload, with its this parameter, each parameter (type, optional,
+    rest), its type predicate and its return type compared separately. The class itself must be abstract alike and
+    have the same constructors. A member missing from Substance's `.d.ts` is a difference.
+  - Types are compared form by form from an explicit list, walking every position of both types. `any`, `unknown` and
+    `never` must occur alike at every occurrence (no escape), mutual assignability is used only between primitives
+    and literals, and a form not on the list is a difference that names it (fail closed). The forms handled:
+    - `any`, `unknown`, `never`: only themselves.
+    - Primitives and literals (string, number, bigint, boolean and enum).
+    - Unique symbols: each package's own at the same module path.
+    - Unions and intersections: matched member by member.
+    - Type parameters, indexed access and template literal types: only the same type, so a generic method fails.
+    - Alias instantiations: the same alias with equivalent arguments, or else what the alias stands for.
+    - Generic references (`Array`, `Promise`, lit's `PropertyValueMap`) and tuples: the same declaration with each
+      argument or element equivalent.
+    - Classes: the class of a tag not pending in this gate is taken as itself, because it is gated in its own right.
+      Any other class matches on every member Material's `.d.ts` declares, by the member rule: a controller, an
+      internal base such as `FocusRing` in `PropertyValues<FocusRing>`, or a pending tag's class.
+    - Interfaces from outside both packages, such as `HTMLElement`: only themselves.
+    - Interfaces each package declares at the same module path, and object types (type literals, function types,
+      object literals, and mapped types such as `Record` and `Partial`): compared by structure. That means the same
+      properties, each by the member rule, plus the same call, construct and index signatures.
+
+    For these members the manifest's type, parameter and return text is not compared. Members Material's `.d.ts` does
+    not declare keep that comparison. Out of scope: generic methods, which fail, and the variance of a class's own
+    type parameters.
   - Material's manifest records no members of mixins (the form API from `labs/behaviors`: `disabled`, `form`, `labels`,
     `checkValidity`, `static formAssociated`, ...). For those, presence only is checked at run time: every name on
     Material's class (prototype chain and statics below LitElement) must be on Substance's class or in its manifest,
