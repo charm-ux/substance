@@ -11,6 +11,11 @@
 // Every standard property the engine enumerates is compared; custom properties (`--*`) are not, since they name tokens and
 // private variables rather than rendering. The component description and the token list are inputs; the token list comes
 // from the generated token inventory, inventory/tokens.json (`tokensFromInventory`).
+//
+// A part is the host (`{}`), an element in the host's shadow root (`shadow: '.x'`), one in a nested shadow root
+// (`shadow: ['md-ripple', '.surface']`) or one in the host's light DOM (`light: '[slot=icon]'`), optionally a pseudo-element
+// of it. A state is markup, optionally a direction and an interaction (`hover`, `focus`, `press`, done with real input).
+// Styles are read once every animation and transition in the component has been finished.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,38 +105,38 @@ export function checkComponent(component) {
   for (const lib of ['reference', 'candidate']) if (typeof component.entries?.[lib] !== 'string') fail(`entries.${lib}`);
   const parts = Object.entries(component.parts ?? {});
   if (!parts.length) fail('parts');
+  const selector = v => typeof v === 'string' && v.length > 0;
   for (const [name, p] of parts) {
-    if (Object.keys(p).some(k => !['shadow', 'pseudo'].includes(k))) fail(`part ${name}`);
+    if (Object.keys(p).some(k => !['shadow', 'light', 'pseudo'].includes(k))) fail(`part ${name}`);
+    if (p.shadow !== undefined && p.light !== undefined) fail(`part ${name}: shadow or light, not both`);
+    if (p.shadow !== undefined && !(selector(p.shadow) || (Array.isArray(p.shadow) && p.shadow.length && p.shadow.every(selector)))) {
+      fail(`part ${name} shadow`);
+    }
+    if (p.light !== undefined && !selector(p.light)) fail(`part ${name} light`);
     if (p.pseudo !== undefined && !/^::(?:before|after|placeholder|marker)$/.test(p.pseudo)) fail(`part ${name} pseudo`);
   }
   const states = Object.keys(component.states ?? {});
   if (!states.length) fail('states');
   for (const [name, s] of Object.entries(component.states)) {
+    if (Object.keys(s).some(k => !['markup', 'dir', 'interact'].includes(k))) fail(`state ${name}`);
     if (typeof s.markup !== 'string' || (s.dir !== undefined && !['ltr', 'rtl'].includes(s.dir))) fail(`state ${name}`);
+    if (s.interact !== undefined && !INTERACTIONS.includes(s.interact)) fail(`state ${name} interact`);
   }
   return states;
 }
 
-// In the page: renders `markup` in a fresh stage, then snapshots every part's computed style without and (when given)
-// with `token: value` set inline on the first `tag` element.
-async function snapshot(page, { tag, parts, markup, dir, token, value }) {
-  return page.evaluate(async ({ tag, parts, markup, dir, token, value }) => {
+// The interactions a state may hold, performed with Playwright's real input on the component's host after it renders
+// (synthetic events would not match :hover, :focus-visible or :active): `hover` moves the pointer over its centre,
+// `focus` presses a key and then focuses the host (keyboard focus, so :focus-visible matches), `press` holds the
+// primary button down over its centre until both snapshots are taken.
+export const INTERACTIONS = Object.freeze(['hover', 'focus', 'press']);
+
+// In the page: renders `markup` in a fresh stage and waits until the first `tag` element has rendered.
+async function render(page, { tag, markup, dir }) {
+  await page.mouse.move(0, 0);
+  await page.evaluate(async ({ tag, markup, dir }) => {
     await window.harnessReady;
-    const read = host => {
-      const out = {};
-      for (const [name, p] of Object.entries(parts)) {
-        const el = p.shadow ? host.shadowRoot?.querySelector(p.shadow) : host;
-        if (!el) { out[name] = null; continue; }
-        const cs = getComputedStyle(el, p.pseudo ?? null);
-        const style = {};
-        for (let i = 0; i < cs.length; i++) {
-          const property = cs[i];
-          if (!property.startsWith('--')) style[property] = cs.getPropertyValue(property);
-        }
-        out[name] = style;
-      }
-      return out;
-    };
+    document.activeElement?.blur?.();
     const stage = document.createElement('div');
     stage.id = 'stage';
     if (dir) stage.dir = dir;
@@ -141,12 +146,98 @@ async function snapshot(page, { tag, parts, markup, dir, token, value }) {
     const host = stage.querySelector(tag);
     if (!host) throw new Error('host not found');
     await host.updateComplete;
-    const base = read(host);
+  }, { tag, markup, dir: dir ?? null });
+}
+
+// In the page: reads every part's computed style once the host's updates are done and every animation and transition in
+// it (its light DOM and every shadow root below it) is at its end. Finite ones are finished rather than awaited, so a
+// token that starts a transition, and an interaction that starts an animation, are read at their end state at once.
+// With `token`, sets it inline on the host first. A part's `shadow` is a selector in the host's shadow root, or a list of
+// selectors each looked up in the shadow root of the element before it; `light` is a selector in the host's light DOM.
+async function read(page, { tag, parts, token, value }) {
+  return page.evaluate(async ({ tag, parts, token, value }) => {
+    const host = document.querySelector(`#stage ${tag}`);
+    if (!host) throw new Error('host not found');
+    if (token !== null) host.style.setProperty(token, value);
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+    const elements = root => [...root.querySelectorAll('*')];
+    const roots = () => {
+      const out = [];
+      const walk = root => {
+        out.push(root);
+        for (const el of elements(root)) if (el.shadowRoot) walk(el.shadowRoot);
+      };
+      if (host.shadowRoot) walk(host.shadowRoot);
+      return out;
+    };
+    for (let round = 0; round < 10; round++) {
+      const updating = [host, ...roots().flatMap(elements)].filter(el => el.updateComplete).map(el => el.updateComplete);
+      await Promise.all(updating);
+      await frame();
+      const animations = new Set([...host.getAnimations({ subtree: true }), ...roots().flatMap(root => root.getAnimations())]);
+      const running = [...animations].filter(a => a.playState !== 'finished' && Number.isFinite(a.effect?.getComputedTiming().endTime));
+      if (!running.length) break;
+      for (const a of running) a.finish();
+    }
+    const find = p => {
+      if (p.light) return host.querySelector(p.light);
+      if (!p.shadow) return host;
+      let el = host;
+      for (const selector of Array.isArray(p.shadow) ? p.shadow : [p.shadow]) {
+        el = el?.shadowRoot?.querySelector(selector) ?? null;
+      }
+      return el;
+    };
+    const out = {};
+    for (const [name, p] of Object.entries(parts)) {
+      const el = find(p);
+      if (!el) { out[name] = null; continue; }
+      const cs = getComputedStyle(el, p.pseudo ?? null);
+      const style = {};
+      for (let i = 0; i < cs.length; i++) {
+        const property = cs[i];
+        if (!property.startsWith('--')) style[property] = cs.getPropertyValue(property);
+      }
+      out[name] = style;
+    }
+    return out;
+  }, { tag, parts, token, value });
+}
+
+// Performs a state's interaction on the host; returns the function that ends it.
+async function interact(page, tag, interaction) {
+  if (!interaction) return async () => {};
+  const host = page.locator(`#stage ${tag}`).first();
+  const box = await host.boundingBox();
+  if (!box) throw new Error('host has no box');
+  const centre = [box.x + box.width / 2, box.y + box.height / 2];
+  if (interaction === 'hover') {
+    await page.mouse.move(...centre);
+    return async () => { await page.mouse.move(0, 0); };
+  }
+  if (interaction === 'focus') {
+    // A key press first, so the focus that follows is keyboard focus (:focus-visible) in every engine; Tab itself does
+    // not reach buttons in WebKit on macOS.
+    await page.keyboard.press('Shift');
+    await host.evaluate(el => el.focus());
+    return async () => { await page.evaluate(() => document.activeElement?.blur?.()); };
+  }
+  await page.mouse.move(...centre);
+  await page.mouse.down();
+  return async () => { await page.mouse.up(); await page.mouse.move(0, 0); };
+}
+
+// Renders the state, performs its interaction, and snapshots every part without and (when given) with `token: value`.
+async function snapshot(page, { tag, parts, markup, dir, interaction, token, value }) {
+  await render(page, { tag, markup, dir });
+  const end = await interact(page, tag, interaction);
+  try {
+    const base = await read(page, { tag, parts, token: null, value: null });
     if (token === null) return { base, withToken: null };
-    host.style.setProperty(token, value);
-    await host.updateComplete;
-    return { base, withToken: read(host) };
-  }, { tag, parts, markup, dir: dir ?? null, token, value });
+    return { base, withToken: await read(page, { tag, parts, token, value }) };
+  } finally {
+    await end();
+  }
 }
 
 // Runs one token (or, with token null, only the defaults) in one state on both pages. `pages` holds a reference and a
@@ -156,7 +247,7 @@ export async function tokenDiff(pages, component, { state, token = null, value =
   const s = component.states[state];
   if (!s) throw new Error(`unknown state ${state}`);
   if (token !== null && (typeof value !== 'string' || !value)) throw new Error(`no probe value for ${token}`);
-  const args = { tag: component.tag, parts: component.parts, markup: s.markup, dir: s.dir, token, value };
+  const args = { tag: component.tag, parts: component.parts, markup: s.markup, dir: s.dir, interaction: s.interact, token, value };
   const reference = await snapshot(pages.reference, args);
   const candidate = await snapshot(pages.candidate, args);
   return {

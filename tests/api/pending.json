@@ -16,14 +16,11 @@
       "MdChipSet",
       "MdCircularProgress",
       "MdDialog",
-      "MdElevatedButton",
       "MdFab",
-      "MdFilledButton",
       "MdFilledField",
       "MdFilledIconButton",
       "MdFilledSelect",
       "MdFilledTextField",
-      "MdFilledTonalButton",
       "MdFilledTonalIconButton",
       "MdFilterChip",
       "MdIcon",
@@ -34,7 +31,6 @@
       "MdListItem",
       "MdMenu",
       "MdMenuItem",
-      "MdOutlinedButton",
       "MdOutlinedField",
       "MdOutlinedIconButton",
       "MdOutlinedSelect",
@@ -48,29 +44,10 @@
       "MdSuggestionChip",
       "MdSwitch",
       "MdTabs",
-      "MdTextButton",
       "Menu",
       "MenuItem",
       "SelectOption",
       "TextFieldType"
-    ],
-    "button/elevated-button.js": [
-      "MdElevatedButton"
-    ],
-    "button/filled-button.js": [
-      "MdFilledButton"
-    ],
-    "button/filled-tonal-button.js": [
-      "MdFilledTonalButton"
-    ],
-    "button/harness.js": [
-      "ButtonHarness"
-    ],
-    "button/outlined-button.js": [
-      "MdOutlinedButton"
-    ],
-    "button/text-button.js": [
-      "MdTextButton"
     ],
     "checkbox/checkbox.js": [
       "MdCheckbox"
@@ -108,7 +85,6 @@
       "MdChipSet",
       "MdCircularProgress",
       "MdDialog",
-      "MdFilledButton",
       "MdFilterChip",
       "MdIcon",
       "MdIconButton",
@@ -117,7 +93,6 @@
       "MdListItem",
       "MdMenu",
       "MdMenuItem",
-      "MdOutlinedButton",
       "MdOutlinedSelect",
       "MdOutlinedTextField",
       "MdPrimaryTab",
@@ -125,7 +100,6 @@
       "MdSelectOption",
       "MdSubMenu",
       "MdTabs",
-      "MdTextButton",
       "Menu",
       "MenuItem",
       "SelectOption",
@@ -264,17 +238,6 @@
     "tabs/tabs.js": [
       "MdTabs"
     ],
-    "testing/harness.js": [
-      "ElementWithHarness",
-      "Harness",
-      "HarnessElement",
-      "isElementWithHarness"
-    ],
-    "testing/transform-pseudo-classes.js": [
-      "defaultTransformPseudoClasses",
-      "getTransformedPseudoClass",
-      "transformPseudoClasses"
-    ],
     "textfield/filled-text-field.js": [
       "MdFilledTextField",
       "TextFieldType"
@@ -301,14 +264,11 @@
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
-    "md-elevated-button",
     "md-fab",
-    "md-filled-button",
     "md-filled-field",
     "md-filled-icon-button",
     "md-filled-select",
     "md-filled-text-field",
-    "md-filled-tonal-button",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -319,7 +279,6 @@
     "md-list-item",
     "md-menu",
     "md-menu-item",
-    "md-outlined-button",
     "md-outlined-field",
     "md-outlined-icon-button",
     "md-outlined-select",
@@ -332,8 +291,7 @@
     "md-sub-menu",
     "md-suggestion-chip",
     "md-switch",
-    "md-tabs",
-    "md-text-button"
+    "md-tabs"
   ],
   "tokens": [
     "md-assist-chip",
@@ -342,14 +300,11 @@
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
-    "md-elevated-button",
     "md-fab",
-    "md-filled-button",
     "md-filled-field",
     "md-filled-icon-button",
     "md-filled-select",
     "md-filled-text-field",
-    "md-filled-tonal-button",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -360,7 +315,6 @@
     "md-list-item",
     "md-menu",
     "md-menu-item",
-    "md-outlined-button",
     "md-outlined-field",
     "md-outlined-icon-button",
     "md-outlined-select",
@@ -374,7 +328,6 @@
     "md-suggestion-chip",
     "md-switch",
     "md-tabs",
-    "md-text-button",
     "typography/md-typescale-styles.js"
   ],
   "docs": [
@@ -384,13 +337,10 @@
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
-    "md-elevated-button",
     "md-fab",
-    "md-filled-button",
     "md-filled-icon-button",
     "md-filled-select",
     "md-filled-text-field",
-    "md-filled-tonal-button",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -401,7 +351,6 @@
     "md-list-item",
     "md-menu",
     "md-menu-item",
-    "md-outlined-button",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
@@ -413,7 +362,6 @@
     "md-sub-menu",
     "md-suggestion-chip",
     "md-switch",
-    "md-tabs",
-    "md-text-button"
+    "md-tabs"
   ]
 }

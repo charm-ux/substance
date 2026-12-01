@@ -1,12 +1,6 @@
 {
   "description": "Vendored upstream test files whose modules Substance does not implement yet. They do not gate the Substance run; the list only shrinks (scripts/upstream-conformance.mjs).",
   "files": [
-    "button/elevated-button_test.ts",
-    "button/filled-button_test.ts",
-    "button/filled-tonal-button_test.ts",
-    "button/internal/button_test.ts",
-    "button/outlined-button_test.ts",
-    "button/text-button_test.ts",
     "checkbox/checkbox_test.ts",
     "checkbox/internal/checkbox_test.ts",
     "chips/assist-chip_test.ts",
