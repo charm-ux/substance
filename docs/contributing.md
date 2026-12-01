@@ -73,8 +73,9 @@ workflow and its coverage gate are documented here as the remaining gates land.
   them from `tests/upstream/pending.json` (the upstream gate requires it).
 - Product specs (`tests/product/`, Playwright, Chromium, Firefox and WebKit) are differential: each renders the same
   markup with `@material/web` 2.5.0 and with Substance's built output in two pages of the same browser context. The
-  helpers serve both libraries unbundled from a loopback server on an ephemeral port (`support/serve.mjs`, through the
-  worker fixture in `support/fixtures.mjs`), so build the library before running them:
+  helpers serve both libraries unbundled: Playwright routes a reserved `.test` origin to the request handler in
+  `support/serve.mjs` (set up by the fixtures in `support/fixtures.mjs`), so no server listens and no port is used.
+  Build the library before running them:
   - `<component>.diff.mjs` describes the component: entries, the parts whose computed styles are compared, the states
     its styles distinguish (including RTL where the inline direction matters), its tokens from
     `inventory/tokens.json`, tokens with no visible effect in a state (each with the state that shows it), and the

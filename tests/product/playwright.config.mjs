@@ -6,8 +6,8 @@ const outputDir = process.env.SUBSTANCE_PRODUCT_OUT
   : fileURLToPath(new URL('../../.airig/product/test-results', import.meta.url));
 
 // Build the library first (`pnpm --filter @charm-ux/substance run build`), or run `pnpm verify:product`, which builds
-// everything. The differential specs serve @material/web and Substance's built output themselves (support/serve.mjs, one
-// loopback server per worker on an ephemeral port), so they need no preview server. When the first docs-site spec lands it
+// everything. The differential specs serve @material/web and Substance's built output themselves: Playwright routes a
+// reserved origin to support/serve.mjs, so no server listens and no port is used. When the first docs-site spec lands it
 // adds the docs preview here as the webServer, on SUBSTANCE_PRODUCT_PORT.
 export default defineConfig({
   testDir: fileURLToPath(new URL('.', import.meta.url)),

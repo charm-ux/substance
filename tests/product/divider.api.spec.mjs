@@ -141,21 +141,32 @@ test('MdDivider.styles is one stylesheet with @material/web\'s rules', async ({ 
   expect(candidate).toEqual(reference);
 });
 
-test('in forced-colors mode md-divider draws its line as @material/web does', async ({ openPair, page }) => {
-  // Emulation applies to the whole context, so both pages of the pair.
-  await page.emulateMedia({ forcedColors: 'active' });
-  const pages = await openPair(pair);
-  const read = p => p.evaluate(async () => {
-    await window.harnessReady;
-    const matches = matchMedia('(forced-colors: active)').matches;
-    document.body.innerHTML = '<md-divider style="--md-divider-color: rgb(1, 2, 3)"></md-divider>';
-    const el = document.body.firstElementChild;
-    await el.updateComplete;
-    return { matches, line: getComputedStyle(el, '::before').backgroundColor };
+test.describe('forced colours', () => {
+  // A context option, so every page of the pair (both libraries) renders with forced colours. The test asserts the media
+  // query matches in both pages, so an engine that cannot emulate forced colours fails here instead of comparing two
+  // ordinary renderings.
+  test.use({ forcedColors: 'active' });
+
+  test('in forced-colors mode md-divider draws its line in CanvasText, not its colour token, as @material/web does', async ({ openPair }) => {
+    const pages = await openPair(pair);
+    const read = p => p.evaluate(async () => {
+      await window.harnessReady;
+      document.body.innerHTML = '<md-divider style="--md-divider-color: rgb(1, 2, 3)"></md-divider><span>x</span>';
+      const el = document.body.firstElementChild;
+      await el.updateComplete;
+      const probe = document.createElement('div');
+      probe.style.backgroundColor = 'CanvasText';
+      document.body.append(probe);
+      return { matches: matchMedia('(forced-colors: active)').matches, line: getComputedStyle(el, '::before').backgroundColor,
+        canvasText: getComputedStyle(probe).backgroundColor };
+    });
+    const reference = await read(pages.reference);
+    const candidate = await read(pages.candidate);
+    expect(reference.matches, 'forced colours are emulated').toBe(true);
+    expect(reference.line).not.toBe('rgb(1, 2, 3)');
+    expect(reference.line).toBe(reference.canvasText);
+    expect(candidate).toEqual(reference);
   });
-  const reference = await read(pages.reference);
-  const candidate = await read(pages.candidate);
-  expect(candidate).toEqual(reference);
 });
 
 // Substance rules: registration never throws (an earlier definition of md-divider wins), and divider/class.js defines
