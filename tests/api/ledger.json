@@ -1,0 +1,4 @@
+{
+  "description": "Differences from @material/web 2.5.0 that the owner has accepted because they genuinely cannot match: one entry per difference, naming the gate, the inventory key, the difference exactly as the gate reports it, and the reason. Entries are added only with the owner's approval and removed when the difference goes; a gate fails on an entry that no longer matches a difference.",
+  "entries": []
+}

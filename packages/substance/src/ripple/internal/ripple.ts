@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
- * Changes: extends Substance's element base (core's CharmElement) instead of LitElement.
+ * Changes: extends Substance's element base (core's CharmElement) instead of LitElement; `htmlFor`, `control`, `attach`
+ * and `detach` carry the return types of @material/web's declarations, so the manifest records them.
  */
 
 import {html, isServer, PropertyValues} from 'lit';
@@ -108,7 +109,7 @@ export class Ripple extends SubstanceElement implements Attachable {
    */
   @property({type: Boolean, reflect: true}) disabled = false;
 
-  get htmlFor() {
+  get htmlFor(): string | null {
     return this.attachableController.htmlFor;
   }
 
@@ -116,7 +117,7 @@ export class Ripple extends SubstanceElement implements Attachable {
     this.attachableController.htmlFor = htmlFor;
   }
 
-  get control() {
+  get control(): HTMLElement | null {
     return this.attachableController.control;
   }
   set control(control: HTMLElement | null) {
@@ -138,11 +139,11 @@ export class Ripple extends SubstanceElement implements Attachable {
     this.onControlChange.bind(this),
   );
 
-  attach(control: HTMLElement) {
+  attach(control: HTMLElement): void {
     this.attachableController.attach(control);
   }
 
-  detach() {
+  detach(): void {
     this.attachableController.detach();
   }
 
