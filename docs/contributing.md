@@ -40,6 +40,15 @@ locked by hand instead, and only then:
 
 Every other dependency change is made with the package manager (or a wrapper around it), never by editing the lockfile.
 
+### Dependency note: inflation override
+
+The test runner's dev server pulls in `inflation` through `co-body` (range `^2.0.0`). The root `package.json`
+pins it to 2.0.0 with a pnpm override because the published integrity hash of 2.1.0 is falsely reported by
+the repository privacy scanner (an opaque base64 hash, not workstation data). This is an interim workaround: it
+affects development and test tooling only, not Substance's package dependencies, but it holds back normal updates
+of that package. The intended fix is a narrow scanner change that recognizes validated lockfile integrity fields,
+which needs separate human review as a protected change; remove the override once that lands.
+
 ## Adding a component
 
 The packages are `packages/substance` (the library, `@charm-ux/substance`) and `packages/docs` (the Litro documentation
@@ -127,6 +136,26 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   `verify:product` without arguments. The browser and upstream jobs run in the
   official Playwright container image (see "Playwright container image" below),
   so CI installs no system packages and downloads no engine at run time.
+- Upstream conformance (`scripts/upstream-conformance.mjs`). `@material/web` 2.5.0's own
+  test files are vendored unmodified under `tests/upstream/material-web-2.5.0/`.
+  `node scripts/vendor/material-web.mjs verify` checks them offline against their lock;
+  `fetch --check` re-downloads the pinned commit by its SHA and compares. Upstream's Jasmine runs them
+  through `tests/upstream/web-test-runner.config.mjs`, with `UPSTREAM_TARGET=material|substance`.
+  The runner first verifies the lock and refuses anything unexpected under `tests/upstream/`. It
+  never edits, skips, retries or engine-conditions a test.
+  - `node scripts/upstream-conformance.mjs --target material` runs them against
+    `@material/web` itself in all three engines. The outcomes must equal
+    `tests/upstream/baseline-material-web.json` byte for byte, and Chromium must pass every spec.
+    The CI job `upstream (material baseline)` runs this check. `--write-baseline` rewrites the file.
+    Firefox and WebKit failures in it are upstream environment limits, each recorded with its failure line.
+  - `pnpm test:upstream`, the product `upstream` stage, is the Substance gate. Every file not
+    listed in `tests/upstream/pending.json` runs against Substance's built output, and each spec
+    that passes in the baseline must pass. The pending list only shrinks: a pending file that now
+    passes in full, or a listed file that is not vendored, blocks the gate. While every file is
+    pending, nothing runs.
+  - The one disclosed harness normalisation: upstream ran Jasmine 4, but the plugin bundles
+    Jasmine 6, so `forbidDuplicateNames` is turned off to restore Jasmine 4's acceptance of
+    repeated spec names. Two vendored files repeat a spec name.
 - `pnpm verify:source`: pinned tools, complete executable hook files, real scanner,
   meaningful tests with zero skips, and the actual proposed index. Raw test output
   stays under ignored `.airig/verify/`; summaries contain no raw tool errors.

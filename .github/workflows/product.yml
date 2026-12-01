@@ -219,3 +219,54 @@ jobs:
           mkdir -p .airig/ci
           pnpm verify:product --stage upstream --expect-digest "$DIGEST" > .airig/ci/upstream.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/upstream.log; echo 'upstream: blocked; private evidence retained'; exit 1; }
           echo 'upstream: passed'
+
+  # The upstream baseline: @material/web 2.5.0's own tests against @material/web 2.5.0 itself, in all three engines. The
+  # outcomes must equal tests/upstream/baseline-material-web.json; it needs no build output.
+  upstream-baseline:
+    name: upstream (material baseline)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The same pinned image and options as the browser jobs (see there).
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --init --user 1001 --shm-size=2g
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - uses: pnpm/action-setup@fe02b34f77f8bc703788d5817da081398fad5dd2
+        with:
+          version: 9.15.9
+          run_install: false
+      - name: Locate the pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Cache the pnpm store
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - name: Public frozen dependency install
+        run: |
+          mkdir -p .airig/ci
+          pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
+          echo 'install: passed'
+      - name: Check the image against the lockfile's Playwright
+        env:
+          ENGINES: chromium firefox webkit
+        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done
+      - name: Upstream baseline (the upstream library's own tests against the upstream library)
+        timeout-minutes: 15
+        run: |
+          mkdir -p .airig/ci
+          node scripts/upstream-conformance.mjs --target material > .airig/ci/upstream-baseline.log 2>&1 || { awk '/^test:upstream: / && n++ < 400 { print substr($0, 1, 600) }' .airig/ci/upstream-baseline.log; echo 'upstream baseline: blocked; private evidence retained'; exit 1; }
+          awk '/^test:upstream: / && n++ < 20 { print substr($0, 1, 300) }' .airig/ci/upstream-baseline.log
+          echo 'upstream baseline: passed'
