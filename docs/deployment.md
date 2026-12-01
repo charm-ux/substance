@@ -1,9 +1,7 @@
 # Deploying the documentation site to GitHub Pages
 
-Status: not yet active. The Pages workflow (`.github/workflows/pages.yml`) arrives together with `packages/docs`; this
-document describes it as it will run then. Once it lands, deployment is automatic on push to `main` and manual dispatch
-is the fallback. Pages must be enabled with the `github-pages` environment restricted to `main` (repository settings, not
-part of this change). Until the packages exist, site preparation passes with nothing to prepare ("no packages yet").
+Status: automatic on push to `main`; manual dispatch is the fallback. Pages must be
+enabled with the `github-pages` environment restricted to `main` (repository settings, not part of this change).
 
 ## Workflow
 
@@ -15,7 +13,7 @@ has read-only permissions, checks out the exact pushed or dispatched SHA and ins
 public registry. `checks` runs the history scan and `verify:source`. `product` calls `.github/workflows/product.yml`, which
 CI uses too: its build job builds the library and the docs once (the project-site output with `LITRO_BASE_PATH=/substance`),
 scans that output and shares exactly the scanned bytes with the later jobs as a one-day workflow artifact; each engine then runs in four
-Playwright shards (WebKit in five), and the upstream gate runs in its own job, all on that same output and without rebuilding it (those jobs
+Playwright shards (WebKit in five; until the first product spec lands each shard checks the shared output and reports 0 specs), and the upstream gate runs in its own job, all on that same output and without rebuilding it (those jobs
 run in the official Playwright container image pinned by digest; `docs/contributing.md`, "Playwright container image"). `build`
 needs both, records the tested-bytes evidence (below) and runs the site preparation on that same output. Only then does it
 upload the Pages artifact. The `deploy` job is the only one with `pages: write` and `id-token: write`; it runs just the
@@ -38,15 +36,12 @@ pinned `actions/deploy-pages` and executes no repository scripts. Deployments ar
    `_litro/THIRD_PARTY_NOTICES.md` are omitted (the docs build no longer emits that duplicate: Vite's public directory
    copy is disabled, so `public/` ships once, at the site root). `404.html`, the runtime notices and an empty
    `.nojekyll` are added. Shipped bundle files must match the closure hashes exactly. A product spec that runs the real
-   prefixed build through this walk arrives with the packages.
+   prefixed build through this walk arrives with the first product specs.
 4. The exact staged bytes and every outbound name are scanned with the repository's privacy rules (logical `site/<path>`
    labels) and the pinned Gitleaks engine, with no exclusions (Gitleaks scans a private mirror of the staged bytes in which
    `.svg` names get a `.txt` suffix, because its stock path allowlist would skip SVG files). Any finding, missing scanner or incomplete scan blocks, and
    the staged tree is re-hashed afterwards. `manifest.json` records per-file and aggregate hashes, the source SHA (clean
    tracked tree required) and the closure hash. A failure removes all partial output.
-
-While no package exists yet (neither `packages/substance` nor `packages/docs`), the preparation runs its source checks
-(HEAD SHA, expected SHA, clean tracked tree) and then stops: there is no built site, so nothing is staged or scanned.
 
 `@charm-ux/core` 0.5.2 ships no license file. Its notice is a **curated fallback**: standard MIT text credited to
 `charm-ux`, as its official tagged README does, with the owner's explicit approval; no year or other holder is asserted.

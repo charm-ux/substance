@@ -1,12 +1,11 @@
 // scripts/verify-product.mjs and scripts/product-summary.mjs, run against a throwaway fixture root with a fake pnpm. The
-// fixture creates packages/substance first, so the package path runs as it will once the packages exist; the stages with no
-// package yet (the path CI runs today) have their own cases at the end.
+// fixture creates tests/product/ first, so the browser path runs Playwright as it will once product specs exist; the stages
+// with no product spec yet (the path CI runs until the first spec lands) have their own cases at the end.
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildDigest } from '../../scripts/ci/build-output.mjs';
 import { evaluateReport, parseArgs } from '../../scripts/verify-product.mjs';
 import { MAX_FAILURES, MAX_LINE, redactLine, summarizeReport } from '../../scripts/product-summary.mjs';
 import { spawnAsync, TEST_CONCURRENCY } from '../support/spawn.mjs';
@@ -94,10 +93,13 @@ esac
     mkdirSync(path.join(dir, 'security'));
     copyFileSync(path.join(realRoot, 'security/policy.json'), path.join(dir, 'security/policy.json'));
     writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ packageManager: 'pnpm@9.15.9' }));
-    writeFileSync(path.join(dir, '.gitignore'), '.airig/\nnode_modules/\ncalls.log\n*.marker\npackages/docs/dist/\npackages/substance/dist/\npackages/substance/src/index.ts\npackages/substance/custom-elements.json\npackages/substance/THIRD_PARTY_NOTICES.md\npackages/docs/public/THIRD_PARTY_NOTICES.md\npackages/.no-packages-yet\n');
+    writeFileSync(path.join(dir, '.gitignore'), '.airig/\nnode_modules/\ncalls.log\n*.marker\npackages/docs/dist/\npackages/substance/dist/\npackages/substance/src/index.ts\npackages/substance/custom-elements.json\npackages/substance/THIRD_PARTY_NOTICES.md\npackages/docs/public/THIRD_PARTY_NOTICES.md\n');
     await spawnAsync('git', ['init', '-q'], { cwd: dir });
-    // The package path: a package directory exists before the run (as it will once the packages exist).
-    if (!setup?.empty) mkdirSync(path.join(dir, 'packages/substance'), { recursive: true });
+    // The product-spec path: tests/product/ exists before the run (as it will once product specs exist).
+    if (!setup?.noSpecs) {
+      mkdirSync(path.join(dir, 'tests/product'), { recursive: true });
+      writeFileSync(path.join(dir, 'tests/product/example.spec.mjs'), '// a product spec\n');
+    }
     // Fake pnpm: reports the pinned version; other behavior is supplied per case.
     writeFileSync(path.join(dir, 'bin/pnpm'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 9.15.9; fi\n' + PREFIXED_BUILD + (setup?.shim ?? ''), { mode: 0o755 });
     await setup?.prepare?.(dir);
@@ -567,166 +569,114 @@ esac
     const spec = timedOut([pending(inRoot('tests', 'product', 'tabs.spec.mjs'), 210)]);
     assert.deepEqual(lines(spec), ['chromium tabs.spec.mjs:203 renders | test timeout, line 210']);
   });
-  // --- no packages yet (the path CI runs until packages/substance or packages/docs exists) ---------------------------------
-  // Fake pnpm for these stages: nothing may be built or launched; the upstream gate is the real stub.
-  const emptyShim = `[ "$1" = --version ] && exit 0
-case "$*" in
-  *"run test:upstream --no-build"*) echo upstream >> calls.log; node scripts/upstream-conformance.mjs --no-build || exit 1 ;;
-  *) echo "unexpected $*" >> calls.log ;;
-esac
-`;
-  const emptyFixture = (prepare, commit = true) => fixture({ empty: true, shim: emptyShim,
-    prepare: async d => { if (commit) await gitInit(d); await prepare?.(d); } });
-  const headOf = async dir => (await spawnAsync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' })).stdout.trim();
-  const noCalls = dir => assert.equal(existsSync(path.join(dir, 'calls.log')), false, 'nothing built or launched');
-  const noEvidence = dir => assert.equal(existsSync(path.join(dir, EVIDENCE)), false, 'no evidence');
+  // --- no product specs yet (the path CI runs until tests/product/ exists) ---------------------------------------------------
+  // The packages are built and the built site is checked as on the product-spec path; only Playwright is not launched.
+  const noSpecs = (prepare, shim = orderShim) => fixture({ noSpecs: true, shim, prepare: async d => { await prepare?.(d); await gitInit(d); } });
+  const BUILT = ['library', 'prefixed LITRO_BASE_PATH=[/substance]', 'build LITRO_BASE_PATH=[]', 'typecheck LITRO_BASE_PATH=[]'];
   const browser = digest => ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/5', '--expect-digest', digest];
   const upstream = digest => ['--stage', 'upstream', '--expect-digest', digest];
   const evidence = digest => ['--stage', 'evidence', '--expect-digest', digest];
+  const builtDigest = async dir => DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
 
-  test('no packages: build builds nothing and prints the digest of the empty output bound to the commit', async () => {
-    const dir = await emptyFixture();
+  test('no product specs: build runs every build step and prints the digest of the real output', async () => {
+    const dir = await noSpecs();
     try {
       const out = await runCli(dir, false, {}, true, ['--stage', 'build']);
-      assert.equal(out, `verify:product: no packages yet: nothing to build\nverify:product: build digest ${buildDigest([], await headOf(dir))}\n`);
-      noCalls(dir);
-      noEvidence(dir);
+      assert.match(out, /^(verify:product: (library-build|docs-build-prefixed|docs-build|docs-typecheck) passed\n){4}verify:product: build digest [0-9a-f]{64}\n$/);
+      assert.deepEqual(calls(dir), BUILT);
     } finally { cleanup(dir); }
   });
 
-  test('no packages: build refuses a dirty or uncommitted source and prints no digest', async () => {
-    for (const [name, dirty, commit] of [
-      ['tracked file changed', d => writeFileSync(path.join(d, 'tracked.txt'), 'changed\n'), true],
-      ['untracked source present', d => writeFileSync(path.join(d, 'extra-source.ts'), 'x\n'), true],
-      ['no commit', () => {}, false],
-    ]) {
-      const dir = await emptyFixture(dirty, commit);
-      try {
-        const out = await runCli(dir, true, {}, true, ['--stage', 'build']);
-        assert.match(out, /blocked \(source not clean and unchanged across the build\)/, name);
-        assert.doesNotMatch(out, DIGEST, name);
-        noCalls(dir);
-      } finally { cleanup(dir); }
-    }
-  });
-
-  test('no packages: browser and upstream pass on the build digest, with the downloaded marker in place, and run nothing else', async () => {
-    const dir = await emptyFixture();
+  test('no product specs: browser and upstream pass on the build digest and launch no browser', async () => {
+    const dir = await noSpecs();
     try {
-      const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
-      // CI downloads the shared artifact (the marker alone) into packages/; that is not a package.
-      mkdirSync(path.join(dir, 'packages'));
-      writeFileSync(path.join(dir, 'packages/.no-packages-yet'), 'No package exists yet: the build output is empty.\n');
+      const digest = await builtDigest(dir);
       assert.equal(await runCli(dir, false, {}, true, browser(digest)),
-        'verify:product: no packages yet: 0 specs, 0 failures (webkit, shard 2/5)\nverify:product: passed (webkit, shard 2/5)\n');
-      noCalls(dir);
+        'verify:product: no product specs yet: 0 specs, 0 failures (webkit, shard 2/5)\nverify:product: passed (webkit, shard 2/5)\n');
+      assert.deepEqual(calls(dir), BUILT, 'nothing launched');
       assert.equal(await runCli(dir, false, {}, true, upstream(digest)),
         'verify:product: upstream-conformance passed\nverify:product: passed (upstream conformance)\n');
-      assert.deepEqual(calls(dir), ['upstream'], 'only the upstream gate ran');
-      noEvidence(dir);
+      assert.deepEqual(calls(dir), [...BUILT, 'upstream']);
     } finally { cleanup(dir); }
   });
 
-  test('no packages: browser, upstream and evidence block on a wrong digest, a dirty source, or a package directory', async () => {
+  test('no product specs: the browser stage still blocks on a wrong digest, a dirty source or changed build output', async () => {
     const cases = {
       'wrong digest': { digest: () => 'b'.repeat(64), expected: /blocked \(build output differs from the build stage output\)/ },
-      'another commit': {
-        change: async d => {
-          writeFileSync(path.join(d, 'tracked.txt'), 'next\n');
-          await spawnAsync('git', ['-C', d, '-c', 'user.name=t', '-c', `user.email=${['t', 'users.noreply.github.com'].join('@')}`, 'commit', '-qam', 'y']);
-        },
-        expected: /blocked \(build output differs from the build stage output\)/,
-      },
       'tracked file changed': { change: d => writeFileSync(path.join(d, 'tracked.txt'), 'changed\n'), expected: /blocked \(source not clean\)/ },
       'untracked source present': { change: d => writeFileSync(path.join(d, 'extra-source.ts'), 'x\n'), expected: /blocked \(source not clean\)/ },
-      'packages/substance exists': { change: d => mkdirSync(path.join(d, 'packages/substance'), { recursive: true }), expected: /blocked \(build output differs from the build stage output\)/ },
-      'packages/docs exists': { change: d => mkdirSync(path.join(d, 'packages/docs'), { recursive: true }), expected: /blocked \(build output differs from the build stage output\)/ },
-      'packages/substance is a dangling symlink': {
-        // An untracked symlink also makes the source dirty, which is checked first.
-        change: d => { mkdirSync(path.join(d, 'packages')); symlinkSync(path.join(d, 'gone'), path.join(d, 'packages/substance')); },
-        expected: /blocked \(source not clean\)/,
+      'tested site changed': {
+        change: d => writeFileSync(path.join(d, 'packages/docs/dist/static-prefixed/index.html'), 'changed\n'),
+        expected: /blocked \(build output differs from the build stage output\)/,
       },
-      'packages is a file (lookup failure)': { change: d => writeFileSync(path.join(d, 'packages'), 'x'), expected: /blocked \(package directories could not be inspected\)/ },
+      'build output missing': {
+        change: d => rmSync(path.join(d, 'packages/substance/dist'), { recursive: true }),
+        expected: /blocked \(build output differs from the build stage output\)/,
+      },
     };
     for (const [name, c] of Object.entries(cases)) {
-      const dir = await emptyFixture();
+      const dir = await noSpecs();
       try {
-        const built = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
+        const built = await builtDigest(dir);
         await c.change?.(dir);
-        const digest = c.digest?.() ?? built;
-        for (const argv of [browser(digest), upstream(digest), evidence(digest)]) {
-          const out = await runCli(dir, true, {}, true, argv);
-          assert.match(out, c.expected, `${name}: ${argv[1]}`);
-          assert.doesNotMatch(out, /passed|0 specs/, `${name}: ${argv[1]}`);
-        }
-        noCalls(dir);
-        noEvidence(dir);
+        const out = await runCli(dir, true, {}, true, browser(c.digest?.() ?? built));
+        assert.match(out, c.expected, name);
+        assert.doesNotMatch(out, /passed \(|0 specs/, name);
+        assert.deepEqual(calls(dir), BUILT, name);
       } finally { cleanup(dir); }
     }
   });
 
-  test('no packages: product tests that exist cannot be reported as 0 specs; the browser stage and the local run block', async () => {
+  test('no product specs: tests/product/ in any form runs Playwright, and an uninspectable path blocks', async () => {
     for (const [name, make] of [
-      ['a spec file', d => { mkdirSync(path.join(d, 'tests/product'), { recursive: true }); writeFileSync(path.join(d, 'tests/product/button.spec.mjs'), 'x\n'); }],
+      ['an empty directory with a placeholder', d => { mkdirSync(path.join(d, 'tests/product'), { recursive: true }); writeFileSync(path.join(d, 'tests/product/.keep'), ''); }],
       ['tests/product as a file', d => { mkdirSync(path.join(d, 'tests')); writeFileSync(path.join(d, 'tests/product'), 'x\n'); }],
       ['tests/product as a dangling symlink', d => { mkdirSync(path.join(d, 'tests')); symlinkSync(path.join(d, 'gone'), path.join(d, 'tests/product')); }],
     ]) {
-      // Committed, so the source is clean and only the product test input decides.
-      const dir = await emptyFixture(async d => { make(d); await gitInit(d); });
+      // Committed, so the source is clean and only the product test input decides. No browser is installed here, so the
+      // run blocks at the browser check, which proves Playwright was going to run.
+      const dir = await noSpecs(make);
       try {
-        const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
-        for (const argv of [browser(digest), []]) {
-          const out = await runCli(dir, true, {}, true, argv);
-          assert.match(out, /blocked \(tests\/product\/ exists but there is no package to run it against\)/, name);
-          assert.doesNotMatch(out, /0 specs|passed \(/, name);
-        }
-        noCalls(dir);
+        const out = await runCli(dir, true, {}, true, browser(await builtDigest(dir)));
+        assert.match(out, /webkit is not installed/, name);
+        assert.doesNotMatch(out, /0 specs|passed \(/, name);
       } finally { cleanup(dir); }
     }
-  });
-
-  test('no packages: the upstream stage runs the real stub, which blocks on any upstream test input', async () => {
-    for (const [name, make] of [
-      ['a suite directory', d => { mkdirSync(path.join(d, 'tests/upstream/suite'), { recursive: true }); writeFileSync(path.join(d, 'tests/upstream/suite/a_test.ts'), 'x\n'); }],
-      ['a test file', d => { mkdirSync(path.join(d, 'tests/upstream'), { recursive: true }); writeFileSync(path.join(d, 'tests/upstream/a_test.ts'), 'x\n'); }],
-    ]) {
-      const dir = await emptyFixture(async d => { make(d); await gitInit(d); });
-      try {
-        const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
-        const out = await runCli(dir, true, {}, true, upstream(digest));
-        assert.match(out, /upstream-conformance failed; evidence retained in ignored scratch\nverify:product: blocked \(upstream conformance\)\n$/, name);
-        assert.deepEqual(calls(dir), ['upstream'], name);
-      } finally { cleanup(dir); }
-    }
-  });
-
-  test('no packages: the evidence stage records none, and refuses a dirty source', async () => {
-    const dir = await emptyFixture(d => { mkdirSync(path.join(d, '.airig/product'), { recursive: true }); writeFileSync(path.join(d, EVIDENCE), '{"stale":true}'); });
+    const dir = await noSpecs(d => writeFileSync(path.join(d, 'tests'), 'x\n'));
     try {
-      const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
-      noEvidence(dir);
-      assert.equal(await runCli(dir, false, {}, true, evidence(digest)), 'verify:product: no packages yet: no tested site, no evidence recorded\n');
-      noEvidence(dir);
-      writeFileSync(path.join(dir, 'tracked.txt'), 'changed\n');
-      assert.match(await runCli(dir, true, {}, true, evidence(digest)), /blocked \(source not clean\)/);
-      noEvidence(dir);
-      noCalls(dir);
+      const out = await runCli(dir, true, {}, true, browser(await builtDigest(dir)));
+      assert.match(out, /blocked \(product tests could not be inspected\)/);
+      assert.doesNotMatch(out, /0 specs|passed \(/);
     } finally { cleanup(dir); }
   });
 
-  test('no packages: a whole local run passes and says no packages yet', async () => {
-    const dir = await emptyFixture();
+  test('no product specs: the evidence stage records evidence for the tested site', async () => {
+    const dir = await noSpecs();
+    try {
+      const digest = await builtDigest(dir);
+      assert.equal(await runCli(dir, false, {}, true, evidence(digest)), 'verify:product: evidence recorded for the tested site\n');
+      const ev = JSON.parse(readFileSync(path.join(dir, EVIDENCE), 'utf8'));
+      assert.equal(ev.status, 'passed');
+      assert.equal(ev.base, '/substance');
+      assert.deepEqual(ev.files.map(f => f.rel), ['_litro/app.js', 'index.html']);
+    } finally { cleanup(dir); }
+  });
+
+  test('no product specs: a whole local run builds, reports 0 specs, runs the upstream gate and records evidence', async () => {
+    const dir = await noSpecs();
     try {
       assert.equal(await runCli(dir, false), [
-        'verify:product: no packages yet: nothing to build',
-        'verify:product: no packages yet: 0 specs, 0 failures (chromium, firefox, webkit)',
+        'verify:product: library-build passed',
+        'verify:product: docs-build-prefixed passed',
+        'verify:product: docs-build passed',
+        'verify:product: docs-typecheck passed',
+        'verify:product: no product specs yet: 0 specs, 0 failures (chromium, firefox, webkit)',
         'verify:product: upstream-conformance passed',
-        'verify:product: no packages yet: no tested site, no evidence recorded',
-        'verify:product: passed (no packages yet)',
+        'verify:product: passed (no product specs yet)',
         '',
       ].join('\n'));
-      assert.deepEqual(calls(dir), ['upstream']);
-      noEvidence(dir);
+      assert.deepEqual(calls(dir), [...BUILT, 'upstream']);
+      assert.equal(JSON.parse(readFileSync(path.join(dir, EVIDENCE), 'utf8')).status, 'passed');
     } finally { cleanup(dir); }
   });
 });

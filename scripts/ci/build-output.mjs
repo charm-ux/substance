@@ -18,10 +18,6 @@ export const SHARED = Object.freeze([['packages/substance/dist', 'substance'], [
   ['packages/substance/src/index.ts', 'substance-derived/src/index.ts'],
   ['packages/substance/THIRD_PARTY_NOTICES.md', 'substance-derived/THIRD_PARTY_NOTICES.md'],
   ['packages/docs/public/THIRD_PARTY_NOTICES.md', 'docs-derived/public/THIRD_PARTY_NOTICES.md']]);
-// The packages are not in the repository yet. While neither package directory exists there is no build output: the
-// output is the empty set (its digest is still bound to the commit) and every later stage has nothing to check. As soon as
-// either directory exists, every shared tree and file is required again and a missing one blocks.
-export const PACKAGE_DIRS = Object.freeze(['packages/substance', 'packages/docs']);
 // Checked absence: the entry's lstat, or null only when it does not exist (ENOENT). Any entry counts as present (also a
 // dangling symlink or a special file), and any other lookup failure blocks (probe-failed), so a path that cannot be
 // inspected never reads as absent.
@@ -30,13 +26,6 @@ export function probe(p) {
     if (e?.code === 'ENOENT') return null;
     return fail('probe-failed');
   }
-}
-// No packages: packages/ is absent, or is a real directory (not a symlink) in which neither package entry exists.
-export function noPackages(root) {
-  const parent = probe(path.join(root, 'packages'));
-  if (!parent) return true;
-  if (!parent.isDirectory()) fail('malformed-packages');
-  return PACKAGE_DIRS.map(dir => probe(path.join(root, dir))).every(st => st === null);
 }
 export const LIMITS = Object.freeze({ maxEntries: 12000, maxFileBytes: 4 * 1024 * 1024, maxTotalBytes: 96 * 1024 * 1024, maxDepth: 10 });
 
@@ -51,7 +40,6 @@ const fail = code => { throw new BuildOutputError(code); };
 // Every regular file under the shared trees of `root` (and each shared single file), in a fixed order, with its bytes.
 // `trees` maps a directory or file under `root` to its label; the staged upload uses the same labels under a different root.
 export function collect(root, trees = SHARED) {
-  if (trees === SHARED && noPackages(root)) return [];
   const files = [];
   let entries = 0;
   let total = 0;

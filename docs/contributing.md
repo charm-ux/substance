@@ -42,10 +42,21 @@ Every other dependency change is made with the package manager (or a wrapper aro
 
 ## Adding a component
 
-The packages (`packages/substance` and `packages/docs`) are not in the repository yet; the component workflow, its
-coverage gate and its generated files arrive with them and are documented here then. Until then every package stage of
-`verify:product`, the build-output scan and site preparation run their source checks and report that there is nothing to
-build or test ("no packages yet", "0 specs, 0 failures").
+The packages are `packages/substance` (the library, `@charm-ux/substance`) and `packages/docs` (the Litro documentation
+site, `@substance/docs`). No component has landed yet; the component workflow and its coverage gate arrive with the first
+component and are documented here then.
+
+- Modules follow `@material/web` 2.5.0's layout: `src/<path>.ts` builds to `dist/<path>.js`, importable as
+  `@charm-ux/substance/<path>.js` (the package's `./*.js` export, because `@material/web` publishes every module by path).
+  `src/all.ts` and `src/common.ts` are the counterparts of `@material/web/all.js` and `common.js`; each component adds
+  its modules there when it lands.
+- Derived at build time and ignored by git, so parallel branches never edit them (`scripts/sync.mjs`):
+  `packages/substance/src/index.ts`, the package root, which only re-exports `all.js`; it is a Substance extension
+  (`@material/web` has no root entry), so it is never listed as a Material import path. Also the custom elements manifest
+  (`packages/substance/custom-elements.json`) and the two shipped copies of `THIRD_PARTY_NOTICES.md`.
+- Until the first product spec lands (`tests/product/` does not exist), the browser stages of `verify:product` check the
+  built output and report "no product specs yet: 0 specs, 0 failures"; as soon as `tests/product/` exists, Playwright runs
+  it and the minimum test count below applies.
 Set `SUBSTANCE_PRODUCT_PORT` (integer, 1024-65535, default 4321) to run the product tests on another port, so worktrees can
 verify in parallel.
 

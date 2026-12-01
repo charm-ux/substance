@@ -1,0 +1,35 @@
+{
+  "name": "@charm-ux/substance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Substance: a drop-in replacement for @material/web 2.5.0 built on @charm-ux/core (in development).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "customElements": "custom-elements.json",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./*.js": { "types": "./dist/*.d.ts", "import": "./dist/*.js" },
+    "./custom-elements.json": "./custom-elements.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "custom-elements.json",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/sync.mjs barrel && tsc -p tsconfig.json && pnpm run analyze && node ../../scripts/sync.mjs notices packages/substance/THIRD_PARTY_NOTICES.md",
+    "analyze": "cem analyze"
+  },
+  "dependencies": {
+    "@charm-ux/core": "0.5.2"
+  },
+  "devDependencies": {
+    "@custom-elements-manifest/analyzer": "0.10.10",
+    "@wc-toolkit/cem-sorter": "1.0.1",
+    "@wc-toolkit/type-parser": "1.2.0",
+    "custom-elements-manifest-inheritance": "1.1.1"
+  }
+}

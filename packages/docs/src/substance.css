@@ -1,0 +1,5 @@
+/* Site-wide styles loaded with the Substance runtime (emitted as _litro/substance.css). */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
