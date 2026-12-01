@@ -8,7 +8,7 @@
 // what the inventory holds.
 import { createRequire } from 'node:module';
 import { varReads } from '../../scripts/inventory/material-web.mjs';
-import { GATES, byCodePoint } from './support.mjs';
+import { EXTRA, GATES, byCodePoint } from './support.mjs';
 
 const sorted = list => [...list].sort(byCodePoint);
 const isSortedUnique = list => list.every((v, i) => i === 0 || byCodePoint(list[i - 1], v) < 0);
@@ -240,8 +240,10 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 // - Member types are compared on the `.d.ts`, not on the manifest's type text (Material's generator writes some types
 //   other than its own `.d.ts` declares them, `string` for a getter declared `string | null`, and type text differs in
 //   quotes, union order and inferred forms). TypeScript consumers compile against the `.d.ts`, so for every member
-//   Material's `.d.ts` declares with a type on the tag class (inherited ones, mixin members, and the custom element and Lit
-//   callbacks the deny-lists drop from the manifests included; private members have no type there),
+//   Material's tag class has with a type, an annotation or a literal initializer (its own, inherited ones, mixin members,
+//   the custom element and Lit callbacks the deny-lists drop from the manifests, and the members it inherits from outside
+//   Material's package, lit's LitElement's and HTMLElement's, such as firstUpdated and dir; private members have no type
+//   there),
 //   `declarationChecks` (tests/api/support.mjs) reads Substance's built `.d.ts` and Material's in one TypeScript program
 //   (strict, strictNullChecks, strictFunctionTypes). A member missing from Substance's `.d.ts`, or a `.d.ts` comparison
 //   missing for a tag, is a difference. The declaration properties compared (the member rule):
@@ -281,7 +283,7 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   - class: each package's class of one tag, or a class each package declares at the same module path. The class of a
 //     tag that is not pending in this gate is taken as itself (it is gated in its own right); any other (a controller,
 //     an internal base such as the FocusRing in `PropertyValues<FocusRing>`, a pending tag's class) must match on every
-//     member Material's `.d.ts` declares on it, by the member rule;
+//     member Material's has with a type (inherited from outside Material's package included), by the member rule;
 //   - interface: one from outside both packages (HTMLElement) only itself; one each package declares at the same module
 //     path, by structure;
 //   - object type (type literal, function type, object literal) and mapped type (Record, Partial): by structure.
@@ -291,11 +293,15 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   types are not equivalent.
 //   For these members the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does
 //   not declare keep the manifest text comparison. Not compared: parameter and type parameter names, documentation;
-//   members inherited from outside Material's package (LitElement's, HTMLElement's) and global augmentations other than
-//   the tag map; the types of exports no tag class member reaches (the import surface gate compares their names); the
-//   variance annotations of a generic interface's own type parameters. These fail: a generic tag class, a member
-//   inherited through a generic base and declared with `this`, a class or unique symbol declared at another module path
-//   than Material's.
+//   global augmentations other than the tag map; the types of exports no tag class member reaches (the import surface
+//   gate compares their names); the variance annotations of a generic interface's own type parameters. These fail: a
+//   generic tag class, a member inherited through a generic base and declared with `this`, a class or unique symbol
+//   declared at another module path than Material's.
+//   The other direction: every public or protected member of Substance's tag class in its `.d.ts` (its own, inherited
+//   ones wherever declared, statics included) must be one Material's class has with a type, compared as above. Any other,
+//   also one Material has only as private, is a difference (`EXTRA`), except the members SubstanceElement keeps from
+//   @charm-ux/core (`DTS_EXTENSIONS`, an explicit list), which are listed as Substance extensions. Private members, ES
+//   private names and a class's static `prototype` are not members here.
 // - `readonly` is compared only where Material's manifest records it (its generator writes no `readonly` at 2.5.0).
 // - An attribute's `default` is the analyzer's copy of its field's default (compared on the member); it is checked to equal
 //   that field's default instead of being compared with Material, which records none on attributes.
@@ -333,6 +339,9 @@ const CORE = '@charm-ux/core';
 // The names the analyzer's Lit deny-list plugins drop (checked against the installed analyzer's plugins by a test).
 export const DENIED = Object.freeze(['properties', 'styles', 'requestUpdate', 'createRenderRoot', 'scheduleUpdate',
   'performUpdate', 'shouldUpdate', 'update', 'render', 'firstUpdated', 'updated', 'willUpdate']);
+// The members of Substance's tag classes, in its built .d.ts, that Material's classes lack and the manifest gate allows:
+// those SubstanceElement keeps from @charm-ux/core's CharmElement (an owner decision; any other needs the owner's OK).
+export const DTS_EXTENSIONS = Object.freeze(['customTag', 'emit', 'findRootNode', 'scope', 'static baseName', 'static dependencies']);
 // The names the analyzer's core method deny-list drops from the manifest (checked against the installed analyzer's plugin by
 // a test). Not excluded from the run-time presence rule.
 export const CORE_DENIED = Object.freeze(['connectedCallback', 'disconnectedCallback', 'attributeChangedCallback',
@@ -537,7 +546,11 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
     const found = byTag.get(t.tag) ?? [];
     const checks = declarations[t.tag];
     if (checks === null || typeof checks !== 'object') list.push({ item: '.d.ts comparison missing' });
-    for (const [key, diff] of Object.entries(checks ?? {})) if (diff !== null) list.push({ item: `member ${key} .d.ts`, detail: diff });
+    const dtsExtensions = [];
+    for (const [key, diff] of Object.entries(checks ?? {})) {
+      if (diff === EXTRA && DTS_EXTENSIONS.includes(key)) dtsExtensions.push(key);
+      else if (diff !== null) list.push({ item: `member ${key} .d.ts`, detail: diff });
+    }
     if (runtimeShaped(reg) && JSON.stringify(reg.observed) !== JSON.stringify(runtime.observed)) {
       list.push({ item: 'observed attributes', detail: `${reg.observed.join(' ')} != ${runtime.observed.join(' ')}` });
     }
@@ -572,8 +585,9 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
     list.push(...d);
     if (!waiting.has(t.tag)) {
       out.extensions.push(...extensions.map(e => `${t.tag} ${e}`));
+      out.extensions.push(...dtsExtensions.map(k => `${t.tag} .d.ts member ${k} (kept from ${CORE}'s CharmElement)`));
       out.notes.push(`${t.tag}: private members not compared: ${privateExcluded.material} in material, ${privateExcluded.substance} in substance;`
-        + ` ${Object.keys(checks ?? {}).length} members compared on the .d.ts`);
+        + ` ${Object.keys(checks ?? {}).length - dtsExtensions.length} members compared on the .d.ts`);
     }
   }
   for (const tag of byTag.keys()) {

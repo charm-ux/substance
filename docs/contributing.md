@@ -65,8 +65,10 @@ workflow and its coverage gate are documented here as the remaining gates land.
   path. Also the custom elements manifest (`packages/substance/custom-elements.json`, written by `cem analyze`) and the
   two shipped copies of `THIRD_PARTY_NOTICES.md` (written by `scripts/sync.mjs notices`).
 - Elements extend `SubstanceElement` (`src/internal/substance-element.ts`: core's `CharmElement` with the platform `dir`
-  property and without core's `ready` event, as on `@material/web`'s elements) and register through `defineElement`
-  (`src/internal/registration.ts`: native and idempotent; an existing definition of the tag wins and nothing throws).
+  property and without core's `ready` event, as on `@material/web`'s elements, and typed as they are: `styles`, `dir`
+  and `firstUpdated` as `LitElement` declares them, with the members kept from core) and register through
+  `defineElement` (`src/internal/registration.ts`: native and idempotent; an existing definition of the tag wins and
+  nothing throws).
   Each component has a class-only entry, `src/<component>/class.ts` (a Substance extension), which the registering
   module re-exports. Adapted files carry the licence header and a `provenance.json` entry (see "Licence and provenance").
 - When a component's vendored upstream tests pass against Substance in every engine where the baseline passes, remove
@@ -193,10 +195,11 @@ Four Node test files compare the built Substance package with the inventories an
     default, static, privacy, attribute, reflection, parameters, return type), attributes and events that Material's
     manifest records, flattened along its superclasses. Private members are not compared (the count is printed).
   - `.d.ts`: TypeScript consumers compile against the `.d.ts`, so Substance's built `.d.ts` is compared with Material's
-    by TypeScript's checker (strict, strictNullChecks, strictFunctionTypes). The comparison covers every member
-    Material's `.d.ts` declares with a type on the tag class: inherited ones, mixin members, and the custom element and
-    Lit callbacks that the analyzer's deny-lists drop from the manifests. A member missing from Substance's `.d.ts` is
-    a difference. The declaration properties compared:
+    by TypeScript's checker (strict, strictNullChecks, strictFunctionTypes). The comparison covers every member the
+    tag class has with a type (an annotation, or a literal initializer such as `readonly isTab = true`): its own and
+    inherited ones, mixin members, the custom element and Lit callbacks that the analyzer's deny-lists drop from the
+    manifests, and the members it inherits from outside Material's package (lit's `LitElement`'s and `HTMLElement`'s,
+    such as `firstUpdated` and `dir`). A member missing from Substance's `.d.ts` is a difference. The declaration properties compared:
     - Key: the same member name on the same side (instance or static), with the key resolved. A unique symbol key is
       that symbol: each package's own at the same module path, or the same lib symbol, such as `Symbol.iterator`. A
       string key is not a symbol key with the same text (`"[MARK]"` is not `[MARK]`), and a constant of a literal
@@ -230,7 +233,7 @@ Four Node test files compare the built Substance package with the inventories an
     - Generic references (`Array`, `Promise`, lit's `PropertyValueMap`) and tuples: the same declaration with each
       argument or element equivalent.
     - Classes: the class of a tag not pending in this gate is taken as itself, because it is gated in its own right.
-      Any other class matches on every member Material's `.d.ts` declares, by the member rule: a controller, an
+      Any other class matches on every member Material's has with a type, by the member rule: a controller, an
       internal base such as `FocusRing` in `PropertyValues<FocusRing>`, or a pending tag's class.
     - Interfaces from outside both packages, such as `HTMLElement`: only themselves.
     - Interfaces each package declares at the same module path, and object types (type literals, function types,
@@ -241,13 +244,20 @@ Four Node test files compare the built Substance package with the inventories an
     For these members the manifest's type, parameter and return text is not compared. Members Material's `.d.ts` does
     not declare keep that comparison. Not compared:
     - parameter and type parameter names, and documentation;
-    - members a tag class inherits from outside Material's package (LitElement's and `HTMLElement`'s), and global
-      augmentations other than the tag map (Material's menu adds popover members to `HTMLElement`);
+    - global augmentations other than the tag map (Material's menu adds popover members to `HTMLElement`);
     - the types of exports reached through no tag class member (the import surface gate compares their names);
     - the variance annotations of a generic interface's own type parameters.
 
     These fail: a generic tag class, a member inherited through a generic base and declared with `this`, and a class
     or a unique symbol declared at another module path than Material's.
+
+    The other direction: every public or protected member of Substance's tag class in its built `.d.ts` (its own and
+    inherited ones, statics included) must be one Material's class has with a type, compared as above. Any other is a
+    difference ("not a public or protected member of Material's class"), including a type-only optional method and a
+    member Material has only as private. The exceptions are an explicit list, `DTS_EXTENSIONS` in `tests/api/gates.mjs`:
+    the members `SubstanceElement` keeps from core (`scope`, `customTag`, `emit`, `findRootNode`, `static baseName`,
+    `static dependencies`), which the gate prints as Substance extensions. Adding to the list needs the owner's
+    approval. Private members, ES private names and a class's static `prototype` are not compared.
   - Material's manifest records no members of mixins (the form API from `labs/behaviors`: `disabled`, `form`, `labels`,
     `checkValidity`, `static formAssociated`, ...). For those, presence only is checked at run time: every name on
     Material's class (prototype chain and statics below LitElement) must be on Substance's class or in its manifest,
