@@ -22,6 +22,16 @@
         "spec": "tests/product/list.api.spec.mjs",
         "test": "md-list-item dispatches request-activation when it is focused while inactive, and the list activates it"
       }
+    },
+    "md-radio": {
+      "change": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      },
+      "input": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      }
     }
   }
 }

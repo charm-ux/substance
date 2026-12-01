@@ -23,7 +23,6 @@
     "migrations/v2/query-selector-aria_test.ts",
     "progress/circular-progress_test.ts",
     "progress/linear-progress_test.ts",
-    "radio/radio_test.ts",
     "select/select_test.ts",
     "slider/slider_test.ts",
     "switch/internal/switch_test.ts",
