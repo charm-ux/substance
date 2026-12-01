@@ -153,8 +153,9 @@ Three Node test files compare the built Substance package with the inventories a
     - The class itself (key `new`): abstract, and its constructors, each with its accessibility (an implicit
       constructor has its base class's) and the signature parts above. Call signatures merged into the class, and the
       index signatures of its instances and of its static side.
-    - The tag map (key `tag map`): the tag module's `declare global` maps the tag to its class in
-      `HTMLElementTagNameMap`, the same way as Material's (not optional, not readonly).
+    - The tag map (key `tag map`): the package's `.d.ts` files hold exactly one `HTMLElementTagNameMap` entry for the
+      tag, in the tag module's `declare global`, as Material's do. It is not optional and not readonly, and its type
+      is the class's instance type (not `typeof` the class, nor another type).
   - Types are compared form by form from an explicit list, walking every position of both types. `any`, `unknown` and
     `never` must occur alike at every occurrence (no escape), mutual assignability is used only between primitives
     and literals, and a form not on the list is a difference that names it (fail closed). The forms handled:

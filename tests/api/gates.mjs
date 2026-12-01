@@ -247,8 +247,9 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   - the class itself (key `new`): abstract; its constructors, each with its accessibility (an implicit one has its
 //     base class's) and the signature parts above; call signatures merged into it; the index signatures of its instances
 //     and of its static side;
-//   - the tag map (key `tag map`): the tag module's `declare global` maps the tag to its class in HTMLElementTagNameMap
-//     (not optional, not readonly), as Material's does.
+//   - the tag map (key `tag map`): the package's `.d.ts` files hold exactly one HTMLElementTagNameMap entry for the tag
+//     (in a `declare global` block or a global declaration file), in the tag module, not optional, not readonly, typed
+//     as the class's instance type (not `typeof` the class), as Material's do.
 //   Types are compared form by form, an explicit list; mutual assignability is used only between primitives and
 //   literals (it lets any match everything and compares method parameters bivariantly), and every position of both
 //   types is walked: any, unknown and never are counted at every occurrence and must occur alike (there is no escape),

@@ -42,12 +42,13 @@ export const inventory = Object.freeze({
 export const materialDir = () => packageDir(root);
 
 /** Every regular file under `dir`, as sorted posix paths relative to it. */
-export function walk(dir, rel = '') {
+export function walk(dir, rel = '', skip = () => false) {
   const out = [];
   for (const entry of readdirSync(path.join(dir, rel), { withFileTypes: true })) {
     const child = rel ? `${rel}/${entry.name}` : entry.name;
+    if (skip(child)) continue;
     const stat = lstatSync(path.join(dir, child));
-    if (stat.isDirectory()) out.push(...walk(dir, child));
+    if (stat.isDirectory()) out.push(...walk(dir, child, skip));
     else if (stat.isFile()) out.push(child);
     else throw new Error(`api: unexpected file type ${child}`);
   }
@@ -664,20 +665,48 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
       ?? prefixed('static', indexDiff(checker.getIndexInfosOfType(sw), checker.getIndexInfosOfType(sg), 0));
   };
   const prefixed = (what, d) => (d === null ? null : `${what} ${d}`);
-  // The tag's entry in `HTMLElementTagNameMap` (what `document.createElement(tag)` returns), as the tag module's own
-  // `declare global` declares it: the class it names, or null; a duplicate or a modified entry is `undefined`.
-  const tagMapEntry = (base, t) => {
+  // The `HTMLElementTagNameMap` entries (what `document.createElement(tag)` returns) in every `.d.ts` of a package, read
+  // syntactically: tag -> [{ rel, node }], from `declare global` blocks and from global (non-module) declaration files.
+  const tagMaps = new Map();
+  const tagMapsOf = base => {
+    if (tagMaps.has(base)) return tagMaps.get(base);
+    const entries = new Map();
+    for (const rel of walk(base, '', r => path.posix.basename(r) === 'node_modules').filter(r => r.endsWith('.d.ts'))) {
+      const sf = ts.createSourceFile(rel, readFileSync(path.join(base, rel), 'utf8'), ts.ScriptTarget.Latest, true);
+      const visit = n => {
+        if (ts.isPropertySignature(n) && ts.isInterfaceDeclaration(n.parent) && n.parent.name.text === 'HTMLElementTagNameMap'
+          && (global(n.parent) || (n.parent.parent === sf && !ts.isExternalModule(sf))) && n.name) {
+          const key = ts.isStringLiteral(n.name) || ts.isIdentifier(n.name) || ts.isNoSubstitutionTemplateLiteral(n.name) ? n.name.text : null;
+          if (key !== null) entries.set(key, [...(entries.get(key) ?? []), { rel, node: n }]);
+        }
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+    }
+    tagMaps.set(base, entries);
+    return entries;
+  };
+  // The tag's entry: exactly one in the whole package, in the tag module, neither optional nor readonly, whose type is the
+  // instance type of the class the tag module declares for the tag (not its static side, `typeof MdX`, nor any other
+  // type). Returns null when it is, else the difference.
+  const tagMapDiff = (base, t) => {
+    const module = t.module.replace(/\.js$/, '.d.ts');
+    const found = tagMapsOf(base).get(t.tag) ?? [];
+    const where = `HTMLElementTagNameMap['${t.tag}']`;
+    if (!found.length) return `${where} missing`;
+    if (found.length > 1) return `${where} declared ${found.length} times (${found.map(f => f.rel).join(', ')})`;
+    const [{ rel, node }] = found;
+    if (rel !== module) return `${where} in ${rel}, not in ${module}`;
+    if (node.questionToken || node.modifiers?.length || !node.type) return `${where} in ${module} is not its class`;
     const sf = program.getSourceFile(dts(base, t.module));
-    const found = [];
-    const visit = n => {
-      if (ts.isPropertySignature(n) && ts.isInterfaceDeclaration(n.parent) && n.parent.name.text === 'HTMLElementTagNameMap'
-        && global(n.parent) && n.name && ts.isStringLiteral(n.name) && n.name.text === t.tag) found.push(n);
-      ts.forEachChild(n, visit);
-    };
-    if (sf) visit(sf);
-    if (!found.length) return null;
-    if (found.length > 1 || found[0].questionToken || found[0].modifiers?.length || !found[0].type) return undefined;
-    return checker.getTypeFromTypeNode(found[0].type).symbol ?? undefined;
+    const inProgram = sf && (function find(n) {
+      if (ts.isPropertySignature(n) && n.pos === node.pos && n.end === node.end) return n;
+      return ts.forEachChild(n, find);
+    })(sf);
+    const type = inProgram?.type && checker.getTypeFromTypeNode(inProgram.type);
+    const cls = type?.symbol;
+    const instance = !!cls && cls.flags & ts.SymbolFlags.Class && checker.getDeclaredTypeOfSymbol(cls) === type;
+    return instance && tagOf.get(cls) === t.tag ? null : `${where} in ${module} is not its class`;
   };
   const out = {};
   for (const t of tags) {
@@ -691,10 +720,9 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
       if (key !== 'new' && !declares(symbol)) continue;
       checks[key] = !got ? missing : key === 'new' ? construction(symbol, got.get('new')) : compare(symbol, got.get(key));
     }
-    const [mapWant, mapGot] = [tagMapEntry(materialBase, t), tagMapEntry(candidateBase, t)];
-    if (!mapWant || tagOf.get(mapWant) !== t.tag) throw new Error(`api: material's ${t.module} does not map ${t.tag} to its class`);
-    checks['tag map'] = mapGot && tagOf.get(mapGot) === t.tag ? null : !got ? missing
-      : `HTMLElementTagNameMap['${t.tag}'] in ${t.module.replace(/\.js$/, '.d.ts')} ${mapGot === null ? 'missing' : 'is not its class'}`;
+    const mapWant = tagMapDiff(materialBase, t);
+    if (mapWant) throw new Error(`api: material's .d.ts: ${mapWant}`);
+    checks['tag map'] = !got ? missing : tagMapDiff(candidateBase, t);
     out[t.tag] = checks;
   }
   return out;

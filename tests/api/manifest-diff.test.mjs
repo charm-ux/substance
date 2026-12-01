@@ -721,11 +721,17 @@ test('rule, proven with TypeScript\'s checker: members are compared on the .d.ts
     { convert: 'type parameter 1 modifiers const != none' });
   assert.deepEqual(dtsDiffs([["convert<T extends string = 'a'>(v: T): T;", "convert<T extends string = 'a'>(v: string): T;"]]),
     { convert: 'parameter 1 string != T' });
-  // The tag's entry in HTMLElementTagNameMap, in the tag module: missing, another class, optional.
+  // The tag's entry in HTMLElementTagNameMap, one in the package, in the tag module, the class's instance type: missing,
+  // another class, optional, the class's static side, a second entry in another module, the only entry in another module.
   const tagMap = "        'md-x': MdX;";
-  assert.deepEqual(dtsDiffs([[tagMap, '']]), { 'tag map': "HTMLElementTagNameMap['md-x'] in x/x.d.ts missing" });
+  assert.deepEqual(dtsDiffs([[tagMap, '']]), { 'tag map': "HTMLElementTagNameMap['md-x'] missing" });
   assert.deepEqual(dtsDiffs([[tagMap, "        'md-x': HTMLElement;"]]), { 'tag map': "HTMLElementTagNameMap['md-x'] in x/x.d.ts is not its class" });
   assert.deepEqual(dtsDiffs([[tagMap, "        'md-x'?: MdX;"]]), { 'tag map': "HTMLElementTagNameMap['md-x'] in x/x.d.ts is not its class" });
+  assert.deepEqual(dtsDiffs([[tagMap, "        'md-x': typeof MdX;"]]), { 'tag map': "HTMLElementTagNameMap['md-x'] in x/x.d.ts is not its class" });
+  assert.deepEqual(dtsDiffs([["        'md-z': MdZ;", "        'md-z': MdZ;\n        'md-x': HTMLElement;"]]),
+    { 'tag map': "HTMLElementTagNameMap['md-x'] declared 2 times (x/x.d.ts, z/z.d.ts)" });
+  assert.deepEqual(dtsDiffs([[tagMap, ''], ["        'md-z': MdZ;", "        'md-z': MdZ;\n        'md-x': HTMLElement;"]]),
+    { 'tag map': "HTMLElementTagNameMap['md-x'] in z/z.d.ts, not in x/x.d.ts" });
   // Keys are resolved: a string key with a symbol key's text, a constant of a literal type or of a well-known symbol's
   // type, and another module's symbol of the same name, are not the module's own unique symbol.
   assert.deepEqual(dtsDiffs([['    [MARK]: string;', '    "[MARK]": string;']]), { '[MARK]': 'missing from the .d.ts' });
@@ -807,6 +813,12 @@ test('rule, proven on Material\'s own .d.ts: a copy of it matches on every tag; 
       'md-focus-ring update: parameter 1 PropertyValueMap<FocusRing> != PropertyValueMap<FocusRing>']);
   assert.deepEqual(materialCopyDiffs([['ripple/ripple.d.ts', 'export declare class MdRipple extends Ripple {',
     'export declare class MdRipple extends Ripple {\n    protected constructor();']]).diffs, ['md-ripple new: access protected != public']);
+  // The tag map entry naming the class's static side, and a second entry in a module the tag module imports.
+  assert.deepEqual(materialCopyDiffs([['ripple/ripple.d.ts', "'md-ripple': MdRipple;", "'md-ripple': typeof MdRipple;"]]).diffs,
+    ["md-ripple tag map: HTMLElementTagNameMap['md-ripple'] in ripple/ripple.d.ts is not its class"]);
+  assert.deepEqual(materialCopyDiffs([['ripple/internal/ripple.d.ts', 'export declare class Ripple ',
+    "declare global {\n    interface HTMLElementTagNameMap {\n        'md-ripple': HTMLElement;\n    }\n}\nexport declare class Ripple "]]).diffs,
+  ["md-ripple tag map: HTMLElementTagNameMap['md-ripple'] declared 2 times (ripple/internal/ripple.d.ts, ripple/ripple.d.ts)"]);
   assert.deepEqual(materialCopyDiffs([['elevation/internal/elevation.d.ts', 'TemplateResult<1>', 'TemplateResult<any>']]).diffs,
     ['md-elevation render: return TemplateResult<any> != TemplateResult<1>']);
 });
