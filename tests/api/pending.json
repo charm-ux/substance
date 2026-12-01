@@ -11,12 +11,10 @@
       "ListItem",
       "MdAssistChip",
       "MdBrandedFab",
-      "MdCheckbox",
       "MdChipSet",
       "MdCircularProgress",
       "MdDialog",
       "MdFab",
-      "MdFilledField",
       "MdFilledIconButton",
       "MdFilledSelect",
       "MdFilledTextField",
@@ -28,7 +26,6 @@
       "MdLinearProgress",
       "MdMenu",
       "MdMenuItem",
-      "MdOutlinedField",
       "MdOutlinedIconButton",
       "MdOutlinedSelect",
       "MdOutlinedTextField",
@@ -45,12 +42,6 @@
       "MenuItem",
       "SelectOption",
       "TextFieldType"
-    ],
-    "checkbox/checkbox.js": [
-      "MdCheckbox"
-    ],
-    "checkbox/harness.js": [
-      "CheckboxHarness"
     ],
     "chips/assist-chip.js": [
       "MdAssistChip"
@@ -77,7 +68,6 @@
       "FocusState",
       "ListItem",
       "MdAssistChip",
-      "MdCheckbox",
       "MdChipSet",
       "MdCircularProgress",
       "MdDialog",
@@ -116,15 +106,6 @@
     ],
     "fab/harness.js": [
       "FabHarness"
-    ],
-    "field/filled-field.js": [
-      "MdFilledField"
-    ],
-    "field/harness.js": [
-      "FieldHarness"
-    ],
-    "field/outlined-field.js": [
-      "MdOutlinedField"
     ],
     "icon/icon.js": [
       "MdIcon"
@@ -242,12 +223,10 @@
   "manifest": [
     "md-assist-chip",
     "md-branded-fab",
-    "md-checkbox",
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
     "md-fab",
-    "md-filled-field",
     "md-filled-icon-button",
     "md-filled-select",
     "md-filled-text-field",
@@ -259,7 +238,6 @@
     "md-linear-progress",
     "md-menu",
     "md-menu-item",
-    "md-outlined-field",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
@@ -276,12 +254,10 @@
   "tokens": [
     "md-assist-chip",
     "md-branded-fab",
-    "md-checkbox",
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
     "md-fab",
-    "md-filled-field",
     "md-filled-icon-button",
     "md-filled-select",
     "md-filled-text-field",
@@ -293,7 +269,6 @@
     "md-linear-progress",
     "md-menu",
     "md-menu-item",
-    "md-outlined-field",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
@@ -311,7 +286,6 @@
   "docs": [
     "md-assist-chip",
     "md-branded-fab",
-    "md-checkbox",
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",

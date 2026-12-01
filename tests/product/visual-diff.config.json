@@ -1,7 +1,9 @@
 {
   "pages": {
     "button": { "maxDiffPixels": 0 },
+    "checkbox": { "maxDiffPixels": 0 },
     "divider": { "maxDiffPixels": 0 },
+    "field": { "maxDiffPixels": 0 },
     "list": { "maxDiffPixels": 0 }
   }
 }
