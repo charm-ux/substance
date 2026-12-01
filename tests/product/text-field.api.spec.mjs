@@ -112,9 +112,11 @@ for (const [i, variant] of VARIANTS.entries()) {
         'noSpinner', 'pattern', 'placeholder', 'readOnly', 'multiple', 'step', 'type', 'autocomplete', 'name', 'disabled',
         'selectionDirection', 'selectionEnd', 'selectionStart', 'valueAsNumber', 'valueAsDate', 'form', 'validationMessage',
         'willValidate'];
-      // The validation message is the engine's own text, so only whether there is one is compared.
+      // The validation message is the engine's own text, so only whether there is one is compared; an input's default
+      // selection direction is the platform's ('none' on macOS, 'forward' elsewhere).
       const read = node => Object.fromEntries(props.map(p => [p, p === 'validationMessage' ? node[p] !== ''
-        : Number.isNaN(node[p]) ? 'NaN' : node[p] ?? null]));
+        : p === 'selectionDirection' && ['none', 'forward'].includes(node[p]) ? 'platform default'
+          : Number.isNaN(node[p]) ? 'NaN' : node[p] ?? null]));
       const defaults = read(el);
       defaults.labels = el.labels.length;
       defaults.validity = el.validity.valid;
@@ -151,7 +153,7 @@ for (const [i, variant] of VARIANTS.entries()) {
       defaults: { error: false, errorText: '', label: '', noAsterisk: false, required: false, value: '', prefixText: '', suffixText: '',
         hasLeadingIcon: false, hasTrailingIcon: false, supportingText: '', textDirection: '', rows: 2, cols: 20, inputMode: '',
         max: '', maxLength: -1, min: '', minLength: -1, noSpinner: false, pattern: '', placeholder: '', readOnly: false,
-        multiple: false, step: '', type: 'text', autocomplete: '', name: '', disabled: false, selectionDirection: 'none',
+        multiple: false, step: '', type: 'text', autocomplete: '', name: '', disabled: false, selectionDirection: 'platform default',
         selectionEnd: 0, selectionStart: 0, valueAsNumber: 'NaN', valueAsDate: null, form: null, validationMessage: false,
         willValidate: true, labels: 0, validity: true },
       attributes: ['inputmode=', 'type=text', 'autocomplete='],
@@ -556,7 +558,9 @@ test('select(), setSelectionRange() and setRangeText() act on the inner input', 
     stage.innerHTML = '<md-filled-text-field value="hello world"></md-filled-text-field>';
     const el = stage.firstElementChild;
     await el.updateComplete;
-    const sel = () => [el.selectionStart, el.selectionEnd, el.selectionDirection];
+    // The direction of a selection made without one is the platform's ('none' on macOS, 'forward' elsewhere).
+    const sel = () => [el.selectionStart, el.selectionEnd,
+      ['none', 'forward'].includes(el.selectionDirection) ? 'platform default' : el.selectionDirection];
     el.select();
     const all = sel();
     el.setSelectionRange(1, 3, 'backward');
@@ -566,7 +570,7 @@ test('select(), setSelectionRange() and setRangeText() act on the inner input', 
     const immediate = [el.value, el.shadowRoot.querySelector('.input').value];
     await el.updateComplete;
     return { all, range, immediate, after: el.value };
-  }, { all: [0, 11, 'none'], range: [1, 3, 'backward'], immediate: ['HElo world', 'HElo world'], after: 'HElo world' });
+  }, { all: [0, 11, 'platform default'], range: [1, 3, 'backward'], immediate: ['HElo world', 'HElo world'], after: 'HElo world' });
 });
 
 test('icons: slotting an icon sets has-leading-icon or has-trailing-icon and lays out the field ends', async ({ openPair }) => {
