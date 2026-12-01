@@ -9,19 +9,15 @@
       "MdDialog",
       "MdFab",
       "MdFilledIconButton",
-      "MdFilledSelect",
       "MdFilledTonalIconButton",
       "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
       "MdOutlinedIconButton",
-      "MdOutlinedSelect",
       "MdPrimaryTab",
       "MdSecondaryTab",
-      "MdSelectOption",
       "MdSlider",
-      "MdTabs",
-      "SelectOption"
+      "MdTabs"
     ],
     "common.js": [
       "MdCircularProgress",
@@ -29,11 +25,8 @@
       "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
-      "MdOutlinedSelect",
       "MdPrimaryTab",
-      "MdSelectOption",
-      "MdTabs",
-      "SelectOption"
+      "MdTabs"
     ],
     "dialog/dialog.js": [
       "MdDialog"
@@ -81,19 +74,6 @@
     "progress/linear-progress.js": [
       "MdLinearProgress"
     ],
-    "select/filled-select.js": [
-      "MdFilledSelect"
-    ],
-    "select/harness.js": [
-      "SelectHarness"
-    ],
-    "select/outlined-select.js": [
-      "MdOutlinedSelect"
-    ],
-    "select/select-option.js": [
-      "MdSelectOption",
-      "SelectOption"
-    ],
     "slider/harness.js": [
       "SliderHarness"
     ],
@@ -127,16 +107,13 @@
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
-    "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-icon",
     "md-icon-button",
     "md-linear-progress",
     "md-outlined-icon-button",
-    "md-outlined-select",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-select-option",
     "md-slider",
     "md-tabs"
   ],
@@ -146,16 +123,13 @@
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
-    "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-icon",
     "md-icon-button",
     "md-linear-progress",
     "md-outlined-icon-button",
-    "md-outlined-select",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-select-option",
     "md-slider",
     "md-tabs",
     "typography/md-typescale-styles.js"
@@ -166,16 +140,13 @@
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
-    "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-icon",
     "md-icon-button",
     "md-linear-progress",
     "md-outlined-icon-button",
-    "md-outlined-select",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-select-option",
     "md-slider",
     "md-tabs"
   ]

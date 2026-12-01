@@ -299,6 +299,8 @@ const ALIGNED = analyzeFixture({
     '    return false;',
     '  }',
     '  set on2(_value: boolean) {}',
+    "  kind = 'option' as const;",
+    "  label = 'x' as string;",
     '}',
     "customElements.define('md-g', G);",
     '/** @tag md-h */',
@@ -373,7 +375,14 @@ test('alignment rule 6, on an analyzer run: a decorated setter records no attrib
   assert.deepEqual(differs.map(d => d.item), ['member text attribute']);
 });
 
-test('alignment rule 7, on an analyzer run: a plain method rebound in the constructor is the public field gen-manifest records; any other stays a method', () => {
+test('alignment rule 7, on an analyzer run: a const assertion default is kept as written, any other assertion is not', () => {
+  assert.equal(alignedMember('kind').default, "'option' as const");
+  assert.equal(alignedMember('label').default, "'x'");
+  const differs = alignedDiffs(w => { w.members.find(m => m.name === 'kind').default = "'option'"; });
+  assert.deepEqual(differs.map(d => d.item), ['member kind default']);
+});
+
+test('alignment rule 8, on an analyzer run: a plain method rebound in the constructor is the public field gen-manifest records; any other stays a method', () => {
   const run = analyzeFixture({
     'src/r.ts': [
       "import { LitElement } from 'lit';",

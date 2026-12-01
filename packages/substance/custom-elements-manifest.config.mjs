@@ -61,7 +61,7 @@ function statusTags() {
  *
  * - A field default is the initializer as written. The analyzer collapses its whitespace (`{ mode: 'open', ... }`);
  *   gen-manifest keeps the line breaks. Only whitespace is restored: the analyzer still decides which text is a default,
- *   apart from the next two cases.
+ *   apart from the next two cases and the last.
  * - A field initialized with a property access (`Corner.END_START`) or an arrow function: the analyzer records no
  *   default; gen-manifest records the initializer as written, which is restored (on the field and on its attribute, as
  *   the analyzer copies a field's default to its attribute).
@@ -78,6 +78,8 @@ function statusTags() {
  * - An optional method declared without a body (`protected renderElevationOrOutline?(): unknown;`) exists only in the
  *   types, not at run time. gen-manifest records no member for it; the analyzer records one. A name that also has an
  *   implementation in the class (an optional method with overloads) is a real member and is kept.
+ * - A field initialized with a const assertion (`type = 'option' as const`): the analyzer records the asserted
+ *   expression (`'option'`); gen-manifest records the initializer as written (`'option' as const`), which is restored.
  * - A method rebound in the constructor (`this.handle = this.handle.bind(this);`): gen-manifest records the assignment
  *   as a public field typed with the method's function type (`() => void`), ahead of the method itself, so the field
  *   is the member it lists first under that name; the analyzer records the method only. The method's record is replaced
@@ -187,7 +189,13 @@ function genManifestAlignment() {
         const init = member.initializer;
         const raw = init && (init.kind === ts.SyntaxKind.AsExpression ? init.expression : init).getText().trim();
         const dropped = init && (ts.isPropertyAccessExpression(init) || ts.isArrowFunction(init));
+        const asConst = init && ts.isAsExpression(init) && init.type.getText() === 'const';
         for (const m of own) {
+          if (asConst && m.default === raw) {
+            m.default = init.getText().trim();
+            for (const a of decl.attributes ?? []) if (a.fieldName === name && a.default === raw) a.default = m.default;
+            continue;
+          }
           if (dropped && m.default === undefined) {
             m.default = raw;
             for (const a of decl.attributes ?? []) if (a.fieldName === name && a.default === undefined) a.default = raw;
