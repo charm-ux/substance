@@ -88,7 +88,10 @@ workflow and its coverage gate are documented here as the remaining gates land.
     the same markup.
   - `<component>.tokens.spec.mjs` runs the token differential (`support/token-diff.mjs`, spec 6.2): for every token in
     every state, the computed styles equal `@material/web`'s with the token unset and set, and the token changes the
-    rendering. `<component>.visual.spec.mjs` runs the visual differential (`support/visual-diff.mjs`, spec 6.5): a
+    rendering. Each test covers one token in one chunk of states from `stateChunks(component)`, at most
+    `PART_READS_PER_TEST` (120) / the component's part count states, so tests stay close in time and CI's shards,
+    equal runs of tests by count, stay equal in time; `tokenDiff` fails a test that diffs more.
+    `<component>.visual.spec.mjs` runs the visual differential (`support/visual-diff.mjs`, spec 6.5): a
     pixel diff of every docs example, within the page's tolerance in `tests/product/visual-diff.config.json` (0 unless
     the page has an entry; a non-zero tolerance needs a reason). `<component>.api.spec.mjs` checks the public API and
     every matched quirk against both libraries.
@@ -367,9 +370,9 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   clipboard permissions, link Tab stops on macOS WebKit); where an engine
   genuinely differs, branch on `browserName` in the test and say why.
   Tests run fully parallel, so none may depend on another test's order or state.
-  CI builds once and runs each engine in Playwright shards (four for Chromium
-  and Firefox, five for WebKit, whose run is the longest) plus the
-  upstream gate as separate jobs (`.github/workflows/product.yml`), through
+  CI builds once and runs each engine in Playwright shards (fifteen for
+  Firefox, whose run is the longest, eleven for Chromium and WebKit, sized for
+  all 43 tags) plus the upstream gate as separate jobs (`.github/workflows/product.yml`), through
   `verify:product --stage build|browser|upstream|evidence`; locally, run
   `verify:product` without arguments. The browser and upstream jobs run in the
   official Playwright container image (see "Playwright container image" below),

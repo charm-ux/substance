@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  assessTokenDiff, changedProperties, checkComponent, diffStyles, innermostFallback, probeFor, tokensFromInventory,
+  assessTokenDiff, changedProperties, checkComponent, countDiff, diffStyles, innermostFallback, PART_READS_PER_TEST, probeFor,
+  stateChunks, statesPerTest, tokensFromInventory,
 } from './token-diff.mjs';
 
 test('tokensFromInventory reads the divider entry of inventory/tokens.json', () => {
@@ -110,4 +111,45 @@ test('checkComponent accepts nested shadow and light-DOM parts and interaction s
     { ...good, states: { default: { markup: '<md-x></md-x>', interact: 'drag' } } },
     { ...good, states: { default: { markup: '<md-x></md-x>', other: 1 } } },
   ]) assert.throws(() => checkComponent(bad), /token-diff component/);
+});
+
+// A component with `parts` parts and `states` states named s1, s2, ...
+const sized = (parts, states) => ({ tag: 'md-x', entries: { reference: '/a', candidate: '/b' },
+  parts: Object.fromEntries(Array.from({ length: parts }, (_, i) => [`p${i + 1}`, i ? { shadow: `.p${i + 1}` } : {}])),
+  states: Object.fromEntries(Array.from({ length: states }, (_, i) => [`s${i + 1}`, { markup: '<md-x></md-x>' }])) });
+
+test('statesPerTest fits floor(budget / parts) states in a test, at least one, and refuses a bad budget', () => {
+  assert.equal(PART_READS_PER_TEST, 120);
+  assert.equal(statesPerTest(sized(10, 12)), 12);
+  assert.equal(statesPerTest(sized(26, 15)), 4);
+  assert.equal(statesPerTest(sized(35, 15)), 3);
+  assert.equal(statesPerTest(sized(200, 3)), 1);
+  assert.equal(statesPerTest(sized(10, 12), 25), 2);
+  for (const bad of [0, -1, 1.5, '120']) assert.throws(() => statesPerTest(sized(10, 12), bad), /budget/);
+  assert.throws(() => statesPerTest({ ...sized(10, 12), states: {} }), /token-diff component/);
+});
+
+test('stateChunks splits the states in order into the fewest, most even chunks that fit, each labelled', () => {
+  // 10 parts: 12 states fit in one test.
+  assert.deepEqual(stateChunks(sized(10, 12)).map(c => c.label), ['every state']);
+  assert.deepEqual(stateChunks(sized(10, 12))[0].states, Object.keys(sized(10, 12).states));
+  // 26 parts: at most 4 states, so 15 states in 4 chunks of 4, 4, 4, 3.
+  const chunks = stateChunks(sized(26, 15));
+  assert.deepEqual(chunks.map(c => c.states.length), [4, 4, 4, 3]);
+  assert.deepEqual(chunks.flatMap(c => c.states), Object.keys(sized(26, 15).states));
+  assert.deepEqual(chunks.map(c => c.label), ['states s1, s2, s3, s4', 'states s5, s6, s7, s8', 'states s9, s10, s11, s12', 'states s13, s14, s15']);
+  // 15 parts: at most 8, so 25 states in 4 chunks of 7, 6, 6, 6 (not 8, 8, 8, 1).
+  assert.deepEqual(stateChunks(sized(15, 25)).map(c => c.states.length), [7, 6, 6, 6]);
+  // More parts than the budget: one state per test.
+  assert.deepEqual(stateChunks(sized(200, 3)).map(c => c.label), ['states s1', 'states s2', 'states s3']);
+  assert.throws(() => stateChunks(sized(10, 12), 0), /budget/);
+});
+
+test('countDiff allows one chunk of diffs per page pair and refuses the next, per pair', () => {
+  const component = sized(26, 15);
+  const pages = { reference: {}, candidate: {} };
+  for (let i = 1; i <= 4; i++) assert.equal(countDiff(pages, component), i);
+  assert.throws(() => countDiff(pages, component), /one test runs at most 4 diffs of md-x .*stateChunks/);
+  // Another test's pair starts again.
+  assert.equal(countDiff({ reference: {}, candidate: {} }, component), 1);
 });

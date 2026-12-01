@@ -89,7 +89,7 @@ jobs:
           retention-days: 1
 
   browser:
-    name: browser (${{ matrix.engine }}, shard ${{ matrix.shard }} of ${{ matrix.engine == 'webkit' && 5 || 4 }})
+    name: browser (${{ matrix.engine }}, shard ${{ matrix.shard }} of ${{ matrix.engine == 'firefox' && 15 || 11 }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -106,17 +106,32 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     strategy:
       fail-fast: false
-      # Chromium and Firefox run in four shards, WebKit in five: its test step takes about a fifth longer than Firefox's and
-      # varies most with the runner's CPU model, so with four it was the slowest leg of every run. The excluded legs are the
-      # shards past each engine's count, so every engine still runs shards 1..N of its own N.
+      # Firefox runs in fifteen shards, Chromium and WebKit in eleven, sized so that the slowest shard's test step stays
+      # within 15 minutes once all 43 tags have landed: each engine's measured step time, scaled by the inventory's token count
+      # for all tags over the landed ones' (about 2.1), with a third of a shard's time spare for uneven shards. Shards are equal
+      # runs of tests by count (see tests/product/playwright.config.mjs), so the token tests are kept close in time
+      # (tests/product/support/token-diff.mjs, stateChunks). The excluded legs are the shards past each engine's count, so
+      # every engine still runs shards 1..N of its own N.
       matrix:
         engine: [chromium, firefox, webkit]
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
         exclude:
           - engine: chromium
-            shard: 5
-          - engine: firefox
-            shard: 5
+            shard: 12
+          - engine: chromium
+            shard: 13
+          - engine: chromium
+            shard: 14
+          - engine: chromium
+            shard: 15
+          - engine: webkit
+            shard: 12
+          - engine: webkit
+            shard: 13
+          - engine: webkit
+            shard: 14
+          - engine: webkit
+            shard: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -157,7 +172,7 @@ jobs:
         timeout-minutes: 35
         env:
           ENGINE: ${{ matrix.engine }}
-          SHARD: ${{ matrix.shard }}/${{ matrix.engine == 'webkit' && 5 || 4 }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.engine == 'firefox' && 15 || 11 }}
           DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           mkdir -p .airig/ci

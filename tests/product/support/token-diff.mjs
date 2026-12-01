@@ -125,6 +125,50 @@ export function checkComponent(component) {
   return states;
 }
 
+// How many part styles one token-diff test reads per snapshot: a test covers as many of a component's states as fit, so
+// its time follows the work it does rather than the component's size. A test that covered every state took time in
+// proportion to states x parts (12 x 11 for a button, 15 x 35 for an outlined text field), and CI's shards, equal runs of
+// tests by count, were then equal in count but not in time.
+export const PART_READS_PER_TEST = 120;
+
+// The most states one test diffs: floor(budget / parts), at least one. Throws on a malformed component or budget.
+export function statesPerTest(component, budget = PART_READS_PER_TEST) {
+  checkComponent(component);
+  if (!Number.isInteger(budget) || budget < 1) throw new Error('token-diff: budget');
+  return Math.max(1, Math.floor(budget / Object.keys(component.parts).length));
+}
+
+// Counts the diffs run on one page pair (one test: support/fixtures.mjs opens a pair per test) and throws once a test runs
+// more than statesPerTest(component), so a spec that diffs every state in one test fails at once instead of unbalancing
+// the shards. tokenDiff calls it first.
+const diffsPerPair = new WeakMap();
+export function countDiff(pages, component, budget = PART_READS_PER_TEST) {
+  const limit = statesPerTest(component, budget);
+  const count = (diffsPerPair.get(pages) ?? 0) + 1;
+  diffsPerPair.set(pages, count);
+  if (count > limit) {
+    throw new Error(`token-diff: one test runs at most ${limit} diffs of ${component.tag} (PART_READS_PER_TEST / its parts); split the states with stateChunks`);
+  }
+  return count;
+}
+
+// The component's states in the fewest consecutive chunks of at most statesPerTest(component, budget) states, as even
+// as possible, one chunk per test. `label` names the chunk for the test title: 'every state' when one chunk covers them
+// all, else 'states a, b, c'. Throws on a malformed component or budget.
+export function stateChunks(component, budget = PART_READS_PER_TEST) {
+  const states = checkComponent(component);
+  const per = statesPerTest(component, budget);
+  const count = Math.ceil(states.length / per);
+  const chunks = [];
+  for (let i = 0, from = 0; i < count; i++) {
+    const size = Math.floor(states.length / count) + (i < states.length % count ? 1 : 0);
+    const chunk = states.slice(from, from + size);
+    from += size;
+    chunks.push({ states: chunk, label: count === 1 ? 'every state' : `states ${chunk.join(', ')}` });
+  }
+  return chunks;
+}
+
 // The interactions a state may hold, performed with Playwright's real input on the component's host after it renders
 // (synthetic events would not match :hover, :focus-visible or :active): `hover` moves the pointer over its centre,
 // `focus` presses a key and then focuses the host (keyboard focus, so :focus-visible matches), `press` holds the
@@ -243,7 +287,7 @@ async function snapshot(page, { tag, parts, markup, dir, interaction, token, val
 // Runs one token (or, with token null, only the defaults) in one state on both pages. `pages` holds a reference and a
 // candidate page already opened on the component's entries (see support/fixtures.mjs: openLibrary).
 export async function tokenDiff(pages, component, { state, token = null, value = null }) {
-  checkComponent(component);
+  countDiff(pages, component);
   const s = component.states[state];
   if (!s) throw new Error(`unknown state ${state}`);
   if (token !== null && (typeof value !== 'string' || !value)) throw new Error(`no probe value for ${token}`);
