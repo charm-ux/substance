@@ -30,7 +30,7 @@ still holds.
 
 CI keeps both artifacts for one day, so a manual redeploy works only within that retention, while the CI push run for
 `main`'s head still has its artifacts. Otherwise re-run CI on `main` (a re-run of that CI push run); when it succeeds, it
-starts Pages again. `ci.yml` runs the same product jobs and preparation (no upload) on every PR.
+starts Pages again. On every PR, `ci.yml` runs the same product jobs and site preparation without uploading anything.
 
 ## Site preparation (`node scripts/site/prepare.mjs`)
 
