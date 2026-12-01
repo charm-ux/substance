@@ -244,6 +244,63 @@ test('rule: a tagName that is not a custom element name is the analyzer reading 
   assert.ok(isTagName('md-divider') && !isTagName('tag') && !isTagName('Md-x'));
 });
 
+// The three gen-manifest alignment rules of packages/substance/custom-elements-manifest.config.mjs change the candidate
+// before the gate reads it; each is shown on an analyzer run, with the difference it must not hide.
+const ALIGNED = analyzeFixture({
+  'src/g.ts': [
+    "import { LitElement } from 'lit';",
+    "import { property } from 'lit/decorators.js';",
+    '/** @tag md-g */',
+    'export class G extends LitElement {',
+    '  config = {',
+    "    mode: 'open',",
+    '    delegatesFocus: true,',
+    '  };',
+    "  @property() target: '_blank' | '_self' | '' = '';",
+    '  @property({ type: Boolean }) on = false;',
+    '  @property({ type: Number }) count = 0;',
+    '  protected renderExtra?(): unknown;',
+    '  run?(a: string): void;',
+    '  run?(a: number): void;',
+    '  run?(a: unknown): void {}',
+    '}',
+    "customElements.define('md-g', G);",
+    '',
+  ].join('\n'),
+});
+const aligned = candidateTags(ALIGNED).get('md-g')[0];
+const alignedMember = name => aligned.members.find(m => m.name === name);
+const alignedDiffs = edit => { const want = structuredClone(aligned); edit(want); return diffDeclarations(want, aligned).diffs; };
+
+test('alignment rule 1, on an analyzer run: a multi-line default keeps its line breaks; any other difference is reported', () => {
+  assert.equal(alignedMember('config').default, "{\n    mode: 'open',\n    delegatesFocus: true,\n  }");
+  assert.deepEqual(alignedDiffs(() => {}), []);
+  const differs = alignedDiffs(w => { w.members.find(m => m.name === 'config').default = "{\n    mode: 'closed',\n    delegatesFocus: true,\n  }"; });
+  assert.deepEqual(differs.map(d => d.item), ['member config default']);
+  // Collapsed whitespace is a different text too: the gate compares the default exactly.
+  const collapsed = alignedDiffs(w => { w.members.find(m => m.name === 'config').default = "{ mode: 'open', delegatesFocus: true, }"; });
+  assert.deepEqual(collapsed.map(d => d.item), ['member config default']);
+});
+
+test('alignment rule 2, on an analyzer run: an attribute has its converter type; the member type is still compared', () => {
+  const type = name => aligned.attributes.find(a => a.fieldName === name).type.text;
+  assert.deepEqual([type('target'), type('on'), type('count')], ['string', 'boolean', 'number']);
+  assert.equal(alignedMember('target').type.text, "'_blank' | '_self' | ''");
+  const differs = alignedDiffs(w => { w.members.find(m => m.name === 'target').type = { text: 'string' }; });
+  assert.deepEqual(differs.map(d => d.item), ['member target type']);
+  const attr = alignedDiffs(w => { w.attributes.find(a => a.fieldName === 'on').type = { text: 'string' }; });
+  assert.deepEqual(attr.map(d => d.item), ['attribute on type']);
+});
+
+test('alignment rule 3, on an analyzer run: a body-less optional method is dropped; one with an implementation is kept', () => {
+  assert.equal(alignedMember('renderExtra'), undefined);
+  assert.ok(alignedMember('run'), 'an optional method with overloads and an implementation is a real member');
+  assert.equal(alignedMember('run').kind, 'method');
+  // So the gate reports it as an extra when Material's class lacks it.
+  const extra = alignedDiffs(w => { w.members = w.members.filter(m => m.name !== 'run'); });
+  assert.deepEqual(extra.map(d => d.item), ['member run extra']);
+});
+
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {
   // The type, parameter and return text is compared for members Material's .d.ts does not declare: here, these.
   const textOnly = structuredClone(materialRun.declarations);

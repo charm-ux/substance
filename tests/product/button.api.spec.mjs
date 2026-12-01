@@ -267,6 +267,67 @@ test('a label activates the button', async ({ openPair }) => {
   }, { seen: ['md-filled-button'], labels: ['Name'], focused: true });
 });
 
+test('the form attribute associates a button outside the form: it submits and resets that form; an unknown id, none', async ({ openPair }) => {
+  await same(openPair, async stage => {
+    const out = [];
+    for (const [type, id] of [['submit', 'f'], ['reset', 'f'], ['submit', 'nope']]) {
+      stage.innerHTML = `<form id="f"><input name="field" value="v"></form><md-filled-button form="${id}" type="${type}" name="b" value="bv">Go</md-filled-button>`;
+      const form = stage.querySelector('form');
+      const input = form.querySelector('input');
+      const el = stage.querySelector('md-filled-button');
+      await el.updateComplete;
+      input.value = 'changed';
+      const events = [];
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        events.push(['submit', e.submitter === el, [...new FormData(form)].map(p => p.join('='))]);
+      });
+      form.addEventListener('reset', () => events.push(['reset']));
+      el.click();
+      out.push({ type, id, events, input: input.value, form: el.form === form, none: el.form === null });
+    }
+    return out;
+  }, [
+    { type: 'submit', id: 'f', events: [['submit', true, ['field=changed', 'b=bv']]], input: 'changed', form: true, none: false },
+    { type: 'reset', id: 'f', events: [['reset']], input: 'v', form: true, none: false },
+    { type: 'submit', id: 'nope', events: [], input: 'changed', form: false, none: true },
+  ]);
+});
+
+// Enter and Space with real key input on the focused button, in both pages: what the host and its form see. The
+// soft-disabled quirk of click() holds for keys too: the host's own click listener stops the click before a listener
+// added later sees it, but the form submitter's after-dispatch hook has already run, and the form submits.
+test('Enter and Space activate a focused button and submit its form; quirk: a soft-disabled one submits without a click', async ({ openPair }) => {
+  const pages = await openPair(pair);
+  const submits = ['click', 'submit true b=bv'];
+  const softSubmits = ['submit true b=bv'];
+  const cases = [['Enter', 'type="submit"', submits], ['Space', 'type="submit"', submits], ['Enter', 'type="button"', ['click']],
+    ['Space', 'type="button"', ['click']], ['Enter', 'type="submit" soft-disabled', softSubmits],
+    ['Space', 'type="submit" soft-disabled', softSubmits]];
+  for (const [label, page] of [['@material/web', pages.reference], ['Substance', pages.candidate]]) {
+    for (const [key, attrs, expected] of cases) {
+      await page.evaluate(async attrs => {
+        await window.harnessReady;
+        const stage = document.createElement('div');
+        document.body.replaceChildren(stage);
+        stage.innerHTML = `<form><md-filled-button ${attrs} name="b" value="bv">Go</md-filled-button></form>`;
+        const form = stage.firstElementChild;
+        const el = form.querySelector('md-filled-button');
+        await el.updateComplete;
+        window.seen = [];
+        el.addEventListener('click', () => window.seen.push('click'));
+        form.addEventListener('submit', e => {
+          e.preventDefault();
+          window.seen.push(`submit ${e.submitter === el} ${[...new FormData(form)].map(p => p.join('=')).join('&')}`);
+        });
+        el.focus();
+      }, attrs);
+      await page.keyboard.press(key);
+      await expect.poll(() => page.evaluate(() => window.seen), { message: `${label}: ${key} on ${attrs}` }).toEqual(expected);
+    }
+  }
+});
+
 test('ARIA on the host is delegated to the inner button and moved to data-aria-* attributes on the host', async ({ openPair }) => {
   await same(openPair, async stage => {
     stage.innerHTML = '<md-filled-button aria-label="Add" aria-haspopup="menu" aria-expanded="true">+</md-filled-button>';

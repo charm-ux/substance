@@ -65,7 +65,8 @@ function statusTags() {
  *   `type: Number`, otherwise `string`, as the attribute holds a string. The analyzer copies the field's type instead
  *   (`'_blank' | '_parent' | ...` for an attribute whose field has a union type).
  * - An optional method declared without a body (`protected renderElevationOrOutline?(): unknown;`) exists only in the
- *   types, not at run time. gen-manifest records no member for it; the analyzer records one.
+ *   types, not at run time. gen-manifest records no member for it; the analyzer records one. A name that also has an
+ *   implementation in the class (an optional method with overloads) is a real member and is kept.
  */
 function genManifestAlignment() {
   const decoratorsOf = (ts, member) => (ts.canHaveDecorators?.(member) ? ts.getDecorators(member) ?? [] : member.decorators ?? []);
@@ -85,19 +86,24 @@ function genManifestAlignment() {
   };
   const memberName = (ts, member) => member.name && (ts.isIdentifier(member.name) || ts.isPrivateIdentifier(member.name)) ? member.name.getText() : null;
   const isStatic = (ts, member) => (member.modifiers ?? []).some(m => m.kind === ts.SyntaxKind.StaticKeyword);
+  const key = (ts, member) => `${isStatic(ts, member) ? 'static ' : ''}${memberName(ts, member)}`;
   return {
     name: 'substance-gen-manifest-alignment',
     analyzePhase({ ts, node, moduleDoc }) {
       if (node.kind !== ts.SyntaxKind.ClassDeclaration || !node.name) return;
       const decl = moduleDoc.declarations?.find(d => d.name === node.name.getText());
       if (!decl) return;
+      // Names with an implementation in this class: an optional method with overloads has body-less signatures and an
+      // implementation, and is a real member (gen-manifest records it), so only a name with no body at all is dropped.
+      const implemented = new Set(node.members.filter(m => memberName(ts, m) && !(ts.isMethodDeclaration(m) && !m.body))
+        .map(m => key(ts, m)));
       for (const member of node.members) {
         const name = memberName(ts, member);
         if (!name) continue;
         const statik = isStatic(ts, member);
         const own = (decl.members ?? []).filter(m => m.name === name && Boolean(m.static) === statik);
         if (ts.isMethodDeclaration(member) && member.questionToken && !member.body) {
-          decl.members = decl.members.filter(m => !own.includes(m));
+          if (!implemented.has(key(ts, member))) decl.members = decl.members.filter(m => !own.includes(m));
           continue;
         }
         const options = propertyOptions(ts, member);
