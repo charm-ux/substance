@@ -8,11 +8,16 @@
 // entry; then on the built package; then on edited copies of the data (negative controls, generated at run time).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gateKeys, importSurfaceGate, isPublicModule, ledgerProblems, pendingProblems } from './gates.mjs';
+import { gateKeys, importSurfaceGate, isPublicModule, LABS_ELEMENTS, ledgerProblems, pendingProblems } from './gates.mjs';
 import { committedLists, inventory as inv, materialData, readJson, substanceData } from './support.mjs';
 
 const { pending, ledger } = committedLists();
-const material = materialData();
+// @material/web's own tree, without its labs modules other than the support modules and md-item (out of scope, spec D1;
+// the gate fails any other labs module).
+const materialAll = materialData();
+const inScopeLabs = f => !f.startsWith('labs/') || f.startsWith('labs/behaviors/') || LABS_ELEMENTS.some(e => e.test(f));
+const material = { ...materialAll, files: materialAll.files.filter(inScopeLabs) };
+const MD_ITEM = 'md-item: labs element rendered by list-item/menu-item/select-option';
 const substance = substanceData();
 const none = { description: 'none', 'import-surface': {}, manifest: [], tokens: [], docs: [] };
 const noLedger = { description: 'none', entries: [] };
@@ -38,9 +43,11 @@ test('@material/web 2.5.0 itself passes with nothing pending (the comparison is 
     assert.ok(material.declared[rel]?.length > 0, rel);
   }
   assert.ok(material.runtime['all.js'].exports.length > 0 || material.declared['all.js'].length > 0);
-  const support = material.files.filter(f => f.startsWith('labs/behaviors/'))
-    .map(f => `${f}: support modules at Material's path; no labs tags; not a documented API`);
+  const support = material.files.filter(f => f.startsWith('labs/behaviors/') || f.startsWith('labs/item/'))
+    .map(f => f.startsWith('labs/item/') ? `${f}: ${MD_ITEM}` : `${f}: support modules at Material's path; no labs tags; not a documented API`);
   assert.ok(support.length > 0);
+  assert.deepEqual(support.filter(e => e.endsWith(MD_ITEM)).map(e => e.split(':')[0]).sort(),
+    ['labs/item/internal/item-styles.cssresult.js', 'labs/item/internal/item.js', 'labs/item/item.js']);
   assert.deepEqual(gate(material, none, noLedger), { problems: [], extensions: support, notes: [], ledgered: [] });
 });
 
@@ -55,7 +62,9 @@ test('the built Substance package passes: everything not pending matches, extens
   const r = gate(substance);
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.ledgered, []);
-  for (const e of r.extensions) assert.match(e, /: (root barrel|class-only entry|support modules at Material's path)/);
+  for (const e of r.extensions) assert.match(e, /: (root barrel|class-only entry|support modules at Material's path|md-item: labs element)/);
+  assert.deepEqual(r.extensions.filter(e => e.endsWith(MD_ITEM)).map(e => e.split(':')[0]).sort(),
+    ['labs/item/internal/item-styles.cssresult.js', 'labs/item/internal/item.js', 'labs/item/item.js']);
   assert.ok(r.extensions.includes('labs/behaviors/mixin.js: support modules at Material\'s path; no labs tags; not a documented API'));
   assert.ok(r.extensions.includes('index.js: root barrel (generated; @material/web has no root entry)'));
   // Every module the package builds that the inventory lists is compared, and the comparison loaded each one.
@@ -146,6 +155,16 @@ test('negative: an unlisted public module fails; class-only entries, the root ba
     'divider/class.js: class-only entry (the class without registration)',
     'labs/behaviors/x.js: support modules at Material\'s path; no labs tags; not a documented API']);
   assert.ok(isPublicModule('testing/harness.js') && !isPublicModule('testing/internal/x.js') && !isPublicModule('labs/x.js'));
+});
+
+test('negative: md-item is the one named labs exception; any other labs module fails, Material\'s own included', () => {
+  const run = files => gate({ ...material, files: [...material.files, ...files] }, none, noLedger);
+  const problem = rel => `import-surface ${rel}: a labs module that is neither a listed support module nor the named md-item exception`;
+  assert.deepEqual(run(['labs/card/card.js', 'labs/item/harness.js', 'labs/item/internal/deep/x.js', 'labs/x.js']).problems,
+    ['labs/card/card.js', 'labs/item/harness.js', 'labs/item/internal/deep/x.js', 'labs/x.js'].map(problem));
+  const unfiltered = gate(materialAll, none, noLedger).problems;
+  assert.ok(unfiltered.length > 0 && unfiltered.every(p => /^import-surface labs\/.+: a labs module that is neither/.test(p)));
+  assert.ok(unfiltered.includes(problem('labs/card/elevated-card.js')));
 });
 
 test('negative: pending names outside the inventory, unsorted lists and a malformed ledger are rejected', () => {
