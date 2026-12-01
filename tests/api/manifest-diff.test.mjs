@@ -299,6 +299,8 @@ const ALIGNED = analyzeFixture({
     '    return false;',
     '  }',
     '  set on2(_value: boolean) {}',
+    "  kind = 'option' as const;",
+    "  label = 'x' as string;",
     '}',
     "customElements.define('md-g', G);",
     '/** @tag md-h */',
@@ -371,6 +373,13 @@ test('alignment rule 6, on an analyzer run: a decorated setter records no attrib
   assert.deepEqual(dropped.map(d => d.item), ['member on2 attribute']);
   const differs = alignedDiffs(w => { w.members.find(m => m.name === 'text').attribute = 'text-attr'; });
   assert.deepEqual(differs.map(d => d.item), ['member text attribute']);
+});
+
+test('alignment rule 7, on an analyzer run: a const assertion default is kept as written, any other assertion is not', () => {
+  assert.equal(alignedMember('kind').default, "'option' as const");
+  assert.equal(alignedMember('label').default, "'x'");
+  const differs = alignedDiffs(w => { w.members.find(m => m.name === 'kind').default = "'option'"; });
+  assert.deepEqual(differs.map(d => d.item), ['member kind default']);
 });
 
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {
