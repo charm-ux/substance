@@ -1,0 +1,8 @@
+{
+  "packages/substance/src/components/button/button.ts": {
+    "kind": "adapted",
+    "upstream": "button/internal/button.js"
+  },
+  "packages/substance/src/utilities/own.ts": "own",
+  "tests/upstream/material-web-2.5.0/button/button_test.ts": "vendored"
+}

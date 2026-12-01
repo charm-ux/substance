@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@material/web": "2.5.0"
+  }
+}
