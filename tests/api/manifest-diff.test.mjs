@@ -7,7 +7,7 @@
 // built .d.ts (TypeScript's checker). Every normalisation rule in tests/api/gates.mjs has a test here; the analyzer and
 // .d.ts fixtures are generated and read at run time by the installed analyzer and TypeScript.
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
@@ -16,7 +16,7 @@ import {
 } from './gates.mjs';
 import {
   DECLARATION_OPTIONS, PACKAGE, analyzeFixture, committedLists, declarationChecks, denyPlugins, inventory as inv, materialData,
-  materialManifest, probe, root, scratchDir, substanceData,
+  materialDir, materialManifest, probe, root, scratchDir, substanceData,
 } from './support.mjs';
 
 const { pending, ledger } = committedLists();
@@ -513,12 +513,25 @@ test('rule, proven on an analyzer run: the analyzer drops custom element callbac
 // A small pair of packages for the .d.ts comparison, written for this test: Material's side and a candidate made from it
 // by text edits. Both import lit (one copy), as both real packages do.
 const DTS_MATERIAL = [
-  "import type { PropertyValues } from 'lit';",
+  "import type { PropertyValues, TemplateResult } from 'lit';",
   'declare const MARK: unique symbol;',
   'interface MarkEvent extends Event {',
   '    [MARK]: true;',
+  '    mark(by: string): void;',
   '}',
   'export declare class MdX extends HTMLElement {',
+  '    constructor(host?: HTMLElement);',
+  '    pair: [any, string];',
+  '    options: { readonly a: string };',
+  '    table: Record<string, string>;',
+  '    handlers: { f(a: string): void };',
+  '    slug: `${string}-x`;',
+  '    isMark(v: unknown): v is MarkEvent;',
+  '    protected render(): TemplateResult<1>;',
+  '    [MARK]: string;',
+  '    factory: new () => HTMLElement;',
+  '    chain(): this;',
+  "    convert<T extends string = 'a'>(v: T): T;",
   '    get htmlFor(): string | null;',
   '    set htmlFor(htmlFor: string | null);',
   "    target: '_blank' | '_top' | '';",
@@ -534,6 +547,11 @@ const DTS_MATERIAL = [
   '    connectedCallback(): void;',
   '    private secret;',
   '}',
+  'declare global {',
+  '    interface HTMLElementTagNameMap {',
+  "        'md-x': MdX;",
+  '    }',
+  '}',
   'export {};',
   '',
 ].join('\n');
@@ -541,7 +559,8 @@ const X_TAGS = [{ tag: 'md-x', module: 'x/x.js', class: 'MdX' }];
 // Classes named in member types: a controller that is no tag's class (with a method naming itself) and another tag's class.
 const DTS_FILES = {
   'x/x.d.ts': DTS_MATERIAL,
-  'y/y.d.ts': ['export declare class MdY extends HTMLElement {', '    level: number;', '}', ''].join('\n'),
+  'y/y.d.ts': ['export declare class MdY extends HTMLElement {', '    level: number;', '}',
+    "declare global {\n    interface HTMLElementTagNameMap {\n        'md-y': MdY;\n    }\n}", ''].join('\n'),
   'z/z.d.ts': [
     "import type { MdY } from '../y/y.js';",
     'export declare class Controller {',
@@ -552,6 +571,7 @@ const DTS_FILES = {
     '    controller: Controller;',
     '    peer: MdY | null;',
     '}',
+    "declare global {\n    interface HTMLElementTagNameMap {\n        'md-z': MdZ;\n    }\n}",
     '',
   ].join('\n'),
 };
@@ -559,20 +579,29 @@ const DTS_TAGS = [...X_TAGS, { tag: 'md-y', module: 'y/y.js', class: 'MdY' }, { 
 
 /**
  * The .d.ts differences of `tag` in a candidate made from DTS_FILES by `edits` ([from, to] text replacements, each in the
- * one file that has `from`; null: no files), with the tags in `gated` not pending.
+ * one file that has `from`; null: no files), with the tags in `gated` not pending; `both`: edits made to both sides first.
  */
-function dtsDiffs(edits, tag = 'md-x', gated = new Set(DTS_TAGS.map(t => t.tag))) {
+function dtsDiffs(edits, tag = 'md-x', gated = new Set(DTS_TAGS.map(t => t.tag)), both = []) {
   const dir = scratchDir('dts-');
   try {
     writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n');
     symlinkSync(path.join(root, PACKAGE, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
-    const files = { ...DTS_FILES };
+    const apply = (files, list) => {
+      for (const [from, to] of list) {
+        const hits = Object.keys(files).filter(rel => files[rel].includes(from));
+        assert.equal(hits.length, 1, from);
+        files[hits[0]] = files[hits[0]].replace(from, to);
+      }
+      return files;
+    };
+    const material = apply({ ...DTS_FILES }, both);
+    const files = { ...material };
     for (const [from, to] of edits ?? []) {
       const hits = Object.keys(files).filter(rel => files[rel].includes(from));
       assert.equal(hits.length, 1, from);
       files[hits[0]] = files[hits[0]].replace(from, to);
     }
-    for (const [rel, text] of Object.entries(DTS_FILES)) {
+    for (const [rel, text] of Object.entries(material)) {
       mkdirSync(path.dirname(path.join(dir, 'material', rel)), { recursive: true });
       writeFileSync(path.join(dir, 'material', rel), text);
       if (edits === null) continue;
@@ -602,8 +631,9 @@ test('rule, proven with TypeScript\'s checker: members are compared on the .d.ts
       rmSync(dir, { recursive: true, force: true });
     }
   })();
-  assert.deepEqual(Object.keys(all).sort(), ['attach', 'connectedCallback', 'count', 'handleEvent', 'hint', 'htmlFor', 'label',
-    'pick', 'static shadow', 'target', 'update', 'value']);
+  assert.deepEqual(Object.keys(all).sort(), ['[MARK]', 'attach', 'chain', 'connectedCallback', 'convert', 'count', 'factory',
+    'handleEvent', 'handlers', 'hint', 'htmlFor', 'isMark', 'label', 'new', 'options', 'pair', 'pick', 'render', 'slug',
+    'static shadow', 'table', 'tag map', 'target', 'update', 'value']);
   assert.ok(Object.values(all).every(d => d === null));
   // Passes: quote style and union order; an extra member; the class itself in PropertyValues<MdX> and the module's own
   // unique symbol, each declared again by the candidate.
@@ -628,15 +658,169 @@ test('rule, proven with TypeScript\'s checker: members are compared on the .d.ts
   assert.deepEqual(dtsDiffs([['pick(a: string, b?: number, ...rest: string[])', 'pick(a: string, b: number, ...rest: string[])']]),
     { pick: 'parameter 2 optional false != true' });
   assert.deepEqual(dtsDiffs([['pick(a: string, b?: number, ...rest: string[])', 'pick(a: string, b?: number)']]), { pick: 'parameters 2 != 3' });
-  assert.deepEqual(dtsDiffs([['interface MarkEvent extends Event {\n    [MARK]: true;', 'interface MarkEvent extends Event {\n    [MARK]: false;']]),
-    { handleEvent: 'parameter 1 MarkEvent != MarkEvent' });
+  const markEvent = { handleEvent: 'parameter 1 MarkEvent != MarkEvent', isMark: 'type predicate MarkEvent != MarkEvent' };
+  assert.deepEqual(dtsDiffs([['    [MARK]: true;', '    [MARK]: false;']]), markEvent);
+  // No escape and no assignability at any depth: in a corresponding interface (a member set to any, a narrowed method
+  // parameter), an alias's arguments, a tuple, an object type (a member set to any, readonly dropped, a narrowed method
+  // parameter), a mapped type's index signature, a template literal type.
+  assert.deepEqual(dtsDiffs([['    [MARK]: true;', '    [MARK]: any;']]), markEvent);
+  assert.deepEqual(dtsDiffs([['    mark(by: string): void;', "    mark(by: 'a'): void;"]]), markEvent);
+  assert.deepEqual(dtsDiffs([['render(): TemplateResult<1>;', 'render(): TemplateResult<any>;']]), { render: 'return TemplateResult<any> != TemplateResult<1>' });
+  assert.deepEqual(dtsDiffs([['pair: [any, string];', 'pair: [any, any];']]), { pair: 'type [any, any] != [any, string]' });
+  assert.deepEqual(dtsDiffs([['options: { readonly a: string };', 'options: { readonly a: any };']]),
+    { options: 'type { readonly a: any; } != { readonly a: string; }' });
+  assert.deepEqual(dtsDiffs([['options: { readonly a: string };', 'options: { a: string };']]), { options: 'type { a: string; } != { readonly a: string; }' });
+  assert.deepEqual(dtsDiffs([['handlers: { f(a: string): void };', "handlers: { f(a: 'a'): void };"]]),
+    { handlers: 'type { f(a: "a"): void; } != { f(a: string): void; }' });
+  assert.deepEqual(dtsDiffs([['table: Record<string, string>;', 'table: Record<string, any>;']]), { table: 'type Record<string, any> != Record<string, string>' });
+  assert.deepEqual(dtsDiffs([['slug: `${string}-x`;', 'slug: `${string}-y`;']]), { slug: 'type `${string}-y` != `${string}-x`' });
+  // Public and protected are compared, both ways.
+  assert.deepEqual(dtsDiffs([['    connectedCallback(): void;', '    protected connectedCallback(): void;']]), { connectedCallback: 'protected != public' });
+  assert.deepEqual(dtsDiffs([['    protected update(', '    update(']]), { update: 'public != protected' });
+  // A getter and a readonly field, a dropped type predicate, the constructor and abstract.
+  assert.deepEqual(dtsDiffs([['readonly label: string;', 'get label(): string;']]), { label: 'kind accessor (get) != field' });
+  assert.deepEqual(dtsDiffs([['    get htmlFor(): string | null;\n', '']]), { htmlFor: 'kind accessor (set) != accessor (get set)' });
+  assert.deepEqual(dtsDiffs([['set htmlFor(htmlFor: string | null);', 'protected set htmlFor(htmlFor: string | null);']]),
+    { htmlFor: 'get public, set protected != get public, set public' });
+  assert.deepEqual(dtsDiffs([['isMark(v: unknown): v is MarkEvent;', 'isMark(v: unknown): boolean;']]), { isMark: 'type predicate none != v is MarkEvent' });
+  assert.deepEqual(dtsDiffs([['    constructor(host?: HTMLElement);\n', '']]), { new: 'parameters 0 != 1' });
+  assert.deepEqual(dtsDiffs([['export declare class MdX', 'export declare abstract class MdX']]), { new: 'abstract true != false' });
+  // The constructor's accessibility; an implicit constructor has its base class constructor's.
+  assert.deepEqual(dtsDiffs([['    constructor(host?: HTMLElement);', '    protected constructor(host?: HTMLElement);']]),
+    { new: 'access protected != public' });
+  assert.deepEqual(dtsDiffs([['    constructor(host?: HTMLElement);', '    private constructor(host?: HTMLElement);']]), { new: 'access private != public' });
+  const base = 'declare class Base extends HTMLElement {\n    protected constructor();\n}\nexport declare class MdY extends Base {';
+  assert.deepEqual(dtsDiffs([['export declare class MdY extends HTMLElement {', base]], 'md-y'), { new: 'access protected != public' });
+  // Signatures merged into the class, and the index signatures of its instances and its static side.
+  assert.deepEqual(dtsDiffs([['export {};', 'export interface MdX {\n    (): void;\n}\nexport {};']]), { new: 'call signatures 1 != 0' });
+  assert.deepEqual(dtsDiffs([['    count: number;', '    count: number;\n    [k: string]: unknown;']]),
+    { new: 'index signatures [string]: unknown != none' });
+  assert.deepEqual(dtsDiffs([['    static shadow: boolean;', '    static shadow: boolean;\n    static [k: string]: unknown;']]),
+    { new: 'static index signatures [string]: unknown != none' });
+  // An abstract construct signature in a function type, both ways.
+  const abstractNew = [['factory: new () => HTMLElement;', 'factory: abstract new () => HTMLElement;']];
+  assert.deepEqual(dtsDiffs(abstractNew), { factory: 'type abstract new () => HTMLElement != new () => HTMLElement' });
+  assert.deepEqual(dtsDiffs([['factory: abstract new () => HTMLElement;', 'factory: new () => HTMLElement;']], 'md-x', undefined, abstractNew),
+    { factory: 'type new () => HTMLElement != abstract new () => HTMLElement' });
+  // Polymorphic this is its own form: this and the class are not the same type, either way, in a parameter, and in an
+  // interface's member; this matches this.
+  assert.deepEqual(dtsDiffs([['chain(): this;', 'chain(): MdX;']]), { chain: 'as declared (polymorphic this): return MdX != this' });
+  assert.deepEqual(dtsDiffs([['chain(): MdX;', 'chain(): this;']], 'md-x', undefined, [['chain(): this;', 'chain(): MdX;']]),
+    { chain: 'as declared (polymorphic this): return this != MdX' });
+  assert.deepEqual(dtsDiffs([['chain(next: this): void;', 'chain(next: MdX): void;']], 'md-x', undefined, [['chain(): this;', 'chain(next: this): void;']]),
+    { chain: 'as declared (polymorphic this): parameter 1 MdX != this' });
+  const markThis = [['    mark(by: string): void;', '    mark(by: string): this;']];
+  assert.deepEqual(dtsDiffs([], 'md-x', undefined, markThis), {});
+  assert.deepEqual(dtsDiffs([['    mark(by: string): this;', '    mark(by: string): MarkEvent;']], 'md-x', undefined, markThis), markEvent);
+  // A generic method: type parameters pair by position, with each one's constraint and default compared.
+  assert.deepEqual(dtsDiffs([["convert<T extends string = 'a'>(v: T): T;", "convert<T extends string | number = 'a'>(v: T): T;"]]),
+    { convert: 'type parameter 1 constraint string | number != string' });
+  assert.deepEqual(dtsDiffs([["convert<T extends string = 'a'>(v: T): T;", "convert<T extends string = 'b'>(v: T): T;"]]),
+    { convert: 'type parameter 1 default "b" != "a"' });
+  assert.deepEqual(dtsDiffs([["convert<T extends string = 'a'>(v: T): T;", "convert<const T extends string = 'a'>(v: T): T;"]]),
+    { convert: 'type parameter 1 modifiers const != none' });
+  assert.deepEqual(dtsDiffs([["convert<T extends string = 'a'>(v: T): T;", "convert<T extends string = 'a'>(v: string): T;"]]),
+    { convert: 'parameter 1 string != T' });
+  // The tag's entry in HTMLElementTagNameMap, one in the package, in the tag module, the class's instance type: missing,
+  // another class, optional, the class's static side, a second entry in another module, the only entry in another module.
+  const tagMap = "        'md-x': MdX;";
+  assert.deepEqual(dtsDiffs([[tagMap, '']]), { 'tag map': "HTMLElementTagNameMap['md-x'] missing" });
+  assert.deepEqual(dtsDiffs([[tagMap, "        'md-x': HTMLElement;"]]), { 'tag map': "HTMLElementTagNameMap['md-x'] in x/x.d.ts is not its class" });
+  assert.deepEqual(dtsDiffs([[tagMap, "        'md-x'?: MdX;"]]), { 'tag map': "HTMLElementTagNameMap['md-x'] in x/x.d.ts is not its class" });
+  assert.deepEqual(dtsDiffs([[tagMap, "        'md-x': typeof MdX;"]]), { 'tag map': "HTMLElementTagNameMap['md-x'] in x/x.d.ts is not its class" });
+  assert.deepEqual(dtsDiffs([["        'md-z': MdZ;", "        'md-z': MdZ;\n        'md-x': HTMLElement;"]]),
+    { 'tag map': "HTMLElementTagNameMap['md-x'] declared 2 times (x/x.d.ts, z/z.d.ts)" });
+  assert.deepEqual(dtsDiffs([[tagMap, ''], ["        'md-z': MdZ;", "        'md-z': MdZ;\n        'md-x': HTMLElement;"]]),
+    { 'tag map': "HTMLElementTagNameMap['md-x'] in z/z.d.ts, not in x/x.d.ts" });
+  // Keys are resolved: a string key with a symbol key's text, a constant of a literal type or of a well-known symbol's
+  // type, and another module's symbol of the same name, are not the module's own unique symbol.
+  assert.deepEqual(dtsDiffs([['    [MARK]: string;', '    "[MARK]": string;']]), { '[MARK]': 'missing from the .d.ts' });
+  assert.deepEqual(dtsDiffs([['    [MARK]: true;', '    "[MARK]": true;']]), markEvent);
+  assert.deepEqual(dtsDiffs([['declare const MARK: unique symbol;', 'declare const MARK: "x";']]), { ...markEvent, '[MARK]': 'missing from the .d.ts' });
+  assert.deepEqual(dtsDiffs([['declare const MARK: unique symbol;', 'declare const MARK: typeof Symbol.iterator;']]),
+    { ...markEvent, '[MARK]': 'key symbol iterator != symbol MARK in x/x.d.ts' });
+  const controller = 'export declare class Controller {';
+  // Two members whose keys read alike (a base class's own MARK and the module's) cannot be compared: a difference.
+  const twoMarks = [["import type { PropertyValues, TemplateResult } from 'lit';", "import type { PropertyValues, TemplateResult } from 'lit';\nimport { ZBase } from '../z/z.js';"],
+    ['export declare class MdX extends HTMLElement {', 'export declare class MdX extends ZBase {'],
+    [controller, `declare const MARK: unique symbol;\nexport declare class ZBase extends HTMLElement {\n    [MARK]: number;\n}\n${controller}`]];
+  assert.deepEqual(dtsDiffs([], 'md-x', undefined, twoMarks), { '[MARK]': 'ambiguous key' });
+  assert.deepEqual(dtsDiffs([['declare const MARK: unique symbol;', "import { MARK } from '../z/z.js';"],
+    [controller, `export declare const MARK: unique symbol;\n${controller}`]]),
+  { ...markEvent, '[MARK]': 'key symbol MARK in z/z.d.ts != symbol MARK in x/x.d.ts' });
+  // Fail closed on a type form the comparison does not handle, even when both sides are the same.
+  const shout = [['    count: number;', '    count: number;\n    shout: Uppercase<string>;']];
+  assert.deepEqual(dtsDiffs(shout, 'md-x', undefined, shout), { shout: 'type unhandled type form StringMapping' });
   // The custom element callbacks the deny-lists drop from the manifests: a changed parameter list or return type fails.
   assert.deepEqual(dtsDiffs([['connectedCallback(): void;', 'connectedCallback(force: boolean): void;']]), { connectedCallback: 'parameters 1 != 0' });
   assert.deepEqual(dtsDiffs([['connectedCallback(): void;', 'connectedCallback(): number;']]), { connectedCallback: 'return number != void' });
   // Fail closed: no candidate .d.ts at all.
   assert.ok(Object.values(dtsDiffs(null)).every(d => d === 'x/x.d.ts does not export MdX'));
-  assert.equal(Object.keys(dtsDiffs(null)).length, 12);
+  assert.equal(Object.keys(dtsDiffs(null)).length, 25);
   assert.throws(() => declarationChecks(root, root, X_TAGS), /set of gated tags/);
+});
+
+/**
+ * The .d.ts differences, over all of Material's tags, of a copy of Material's own `.d.ts` files with `edits` ([module
+ * path, from, to]): every declaration in the copy is a different one, at the same module path.
+ */
+function materialCopyDiffs(edits) {
+  const real = realpathSync(materialDir());
+  const dir = scratchDir('material-copy-');
+  try {
+    const copy = path.join(dir, 'web');
+    cpSync(real, copy, { recursive: true, filter: src => {
+      const rel = path.relative(real, src);
+      return !rel.split(path.sep).includes('node_modules') && (!rel.includes('.') || /(\.d\.ts|package\.json)$/.test(rel));
+    } });
+    // The packages Material's .d.ts files import, found as Node finds them from Material's (lit-html from lit's).
+    const find = (from, name) => {
+      for (let d = from; d !== path.dirname(d); d = path.dirname(d)) {
+        if (existsSync(path.join(d, 'node_modules', name, 'package.json'))) return realpathSync(path.join(d, 'node_modules', name));
+      }
+      throw new Error(`no ${name} from ${from}`);
+    };
+    const lit = find(real, 'lit');
+    mkdirSync(path.join(dir, 'node_modules'));
+    symlinkSync(lit, path.join(dir, 'node_modules', 'lit'), 'dir');
+    symlinkSync(find(lit, 'lit-html'), path.join(dir, 'node_modules', 'lit-html'), 'dir');
+    for (const [rel, from, to] of edits) {
+      const text = readFileSync(path.join(copy, rel), 'utf8');
+      assert.equal(text.split(from).length, 2, from);
+      writeFileSync(path.join(copy, rel), text.replace(from, to));
+    }
+    const all = new Set(inv.tags.tags.map(t => t.tag));
+    const checks = declarationChecks(real, copy, inv.tags.tags, all);
+    const diffs = Object.entries(checks).flatMap(([tag, c]) => Object.entries(c).filter(([, d]) => d !== null).map(([k, d]) => `${tag} ${k}: ${d}`));
+    return { checks, diffs };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('rule, proven on Material\'s own .d.ts: a copy of it matches on every tag; each one-line edit of it is a difference', () => {
+  const self = declarationChecks(materialDir(), materialDir(), inv.tags.tags, new Set(inv.tags.tags.map(t => t.tag)));
+  const { checks, diffs } = materialCopyDiffs([]);
+  assert.deepEqual(diffs, []);
+  assert.deepEqual(Object.fromEntries(Object.entries(checks).map(([t, c]) => [t, Object.keys(c)])),
+    Object.fromEntries(Object.entries(self).map(([t, c]) => [t, Object.keys(c)])));
+  assert.ok(Object.values(checks).reduce((n, c) => n + Object.keys(c).length, 0) > 1000);
+  // A string key with the text of the module's unique symbol key (in FocusRingEvent, which FocusRing's handleEvent
+  // names, and FocusRing is named in update's PropertyValues<FocusRing>); a protected constructor; an escape in an
+  // alias's argument.
+  assert.deepEqual(materialCopyDiffs([['focus/internal/focus-ring.d.ts', '[HANDLED_BY_FOCUS_RING]: true;', '"[HANDLED_BY_FOCUS_RING]": true;']]).diffs,
+    ['md-focus-ring handleEvent: parameter 1 FocusRingEvent != FocusRingEvent',
+      'md-focus-ring update: parameter 1 PropertyValueMap<FocusRing> != PropertyValueMap<FocusRing>']);
+  assert.deepEqual(materialCopyDiffs([['ripple/ripple.d.ts', 'export declare class MdRipple extends Ripple {',
+    'export declare class MdRipple extends Ripple {\n    protected constructor();']]).diffs, ['md-ripple new: access protected != public']);
+  // The tag map entry naming the class's static side, and a second entry in a module the tag module imports.
+  assert.deepEqual(materialCopyDiffs([['ripple/ripple.d.ts', "'md-ripple': MdRipple;", "'md-ripple': typeof MdRipple;"]]).diffs,
+    ["md-ripple tag map: HTMLElementTagNameMap['md-ripple'] in ripple/ripple.d.ts is not its class"]);
+  assert.deepEqual(materialCopyDiffs([['ripple/internal/ripple.d.ts', 'export declare class Ripple ',
+    "declare global {\n    interface HTMLElementTagNameMap {\n        'md-ripple': HTMLElement;\n    }\n}\nexport declare class Ripple "]]).diffs,
+  ["md-ripple tag map: HTMLElementTagNameMap['md-ripple'] declared 2 times (ripple/internal/ripple.d.ts, ripple/ripple.d.ts)"]);
+  assert.deepEqual(materialCopyDiffs([['elevation/internal/elevation.d.ts', 'TemplateResult<1>', 'TemplateResult<any>']]).diffs,
+    ['md-elevation render: return TemplateResult<any> != TemplateResult<1>']);
 });
 
 test('rule, proven with TypeScript\'s checker: only the class of a gated tag is taken as itself; any other is compared', () => {

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
- * Changes: moved from `labs/behaviors/` to `internal/behaviors/` (Substance ships no `labs/`); code unchanged.
+ * Changes: none to the code; the source is unchanged apart from this notice.
  */
 
 import {isServer, LitElement, PropertyDeclaration, PropertyValues} from 'lit';

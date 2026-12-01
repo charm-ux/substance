@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
- * Changes: extends Substance's element base (core's CharmElement) instead of LitElement; the form mixins come from
- * `internal/behaviors/` (Substance ships no `labs/`); the `softDisabled` comment is rewrapped so that its URL follows a
- * space (the manifest escapes the line break before it, which the build-output privacy scan reads as a path).
+ * Changes: extends Substance's element base (core's CharmElement) instead of LitElement; the `softDisabled` comment is
+ * rewrapped so that its URL follows a space (the manifest escapes the line break before it, which the build-output
+ * privacy scan reads as a path).
  */
 
 import '../../focus/md-focus-ring.js';
@@ -22,9 +22,9 @@ import {
   isActivationClick,
 } from '../../internal/events/form-label-activation.js';
 import {SubstanceElement} from '../../internal/substance-element.js';
-import {mixinElementInternals} from '../../internal/behaviors/element-internals.js';
-import {mixinFormAssociated} from '../../internal/behaviors/form-associated.js';
-import {mixinFormSubmitter} from '../../internal/behaviors/form-submitter.js';
+import {mixinElementInternals} from '../../labs/behaviors/element-internals.js';
+import {mixinFormAssociated} from '../../labs/behaviors/form-associated.js';
+import {mixinFormSubmitter} from '../../labs/behaviors/form-submitter.js';
 
 // Separate variable needed for closure.
 const buttonBaseClass = mixinDelegatesAria(
