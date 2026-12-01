@@ -28,6 +28,10 @@
 //     slot (recorded as ""). Markup outside `html` fences (the catalog's figures) is not read. An element with a `slot`
 //     attribute whose parent is not one of the 43 tags is not attributed to anything; if one of its ancestors is one of
 //     the 43 tags, it is listed as ambiguous and generation fails.
+//   Slots (variants): tags of one page whose API sections have Properties tables listing the same, non-empty set of
+//     property names are variants of one component (the five buttons, the two text fields). A slot the page's markup
+//     documents for one variant is documented for all of them: the examples show a slot on whichever variant they use.
+//     Only markup slots are shared this way, not ones named in a tag's own API table (below).
 //   Slots (prose): outside code fences, and in the API tables' description cells, `` `slot="<name>"` `` and
 //     `` `<name>` slot `` mention a slot by name. Prose never attributes a slot to a tag; each mentioned name must be a slot
 //     the page's markup documents for one of its tags, otherwise generation fails (an ambiguous page).
@@ -42,7 +46,8 @@
 //     `--md-*` table row outside the page's `## Theming` section fails generation.
 //
 // The output is derived data from @material/web 2.5.0's documentation (Apache-2.0, Copyright Google LLC). Deterministic:
-// sorted keys (code-point order) and arrays, two-space JSON with a trailing newline.
+// sorted keys (code-point order); slot, part and CSS property arrays sorted; table rows (properties, methods, events) in
+// page order; two-space JSON with a trailing newline.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -375,6 +380,21 @@ export function markupSlots(page, text, own, all) {
 }
 
 /**
+ * Variants: groups (two or more tags) of a page's API tags whose Properties tables list the same, non-empty set of
+ * property names. `apiTags`: apiSection(...).tags.
+ */
+export function variantGroups(apiTags) {
+  const byNames = new Map();
+  for (const [tag, entry] of Object.entries(apiTags)) {
+    if (!entry.properties.length) continue;
+    const key = JSON.stringify(sortedUnique(entry.properties.map(p => p.name)));
+    if (!byNames.has(key)) byNames.set(key, []);
+    byNames.get(key).push(tag);
+  }
+  return [...byNames.values()].filter(group => group.length > 1).map(group => group.sort(byCodePoint));
+}
+
+/**
  * Slot names prose mentions: [{line, name, tag}], outside fences and in the API tables' description cells. A mention in a
  * description cell carries the tag whose table it is in; any other has tag null.
  */
@@ -447,6 +467,10 @@ export function analyse(pages, { tags, tokens }) {
     }
     const { slots, ambiguous } = markupSlots(page, text, own, all);
     problems.push(...ambiguous);
+    for (const group of variantGroups(api.tags)) {
+      const shared = new Set(group.flatMap(tag => [...(slots.get(tag) ?? [])]));
+      for (const tag of group) slots.set(tag, new Set(shared));
+    }
     const slotNames = new Set([...slots.values()].flatMap(s => [...s]));
     for (const p of proseSlots(text, api.descriptions)) {
       if (p.tag && own.has(p.tag)) { if (!slots.has(p.tag)) slots.set(p.tag, new Set()); slots.get(p.tag).add(p.name); continue; }

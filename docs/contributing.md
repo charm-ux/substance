@@ -127,7 +127,8 @@ scan of the styles). The files are derived Apache-2.0 data; their notice is in `
 ## Docs contract (D7)
 
 Substance's custom elements manifest documents what Material's docs pages document, so a wrapper generator can rely on
-it (spec D7; Material's own manifest records no events, slots, parts or CSS properties for the 43 tags).
+it (spec D7; Material's own manifest records the events, which the manifest gate compares, but no slots, parts or CSS
+properties for the 43 tags).
 `inventory/docs-contract.json` is what Material's 20 docs pages (`docs/components/<page>.md` at the v2.5.0 commit, the
 `page` of `tags.json`) document for their 41 tags (the two field tags have no page): the Properties, Methods and Events
 tables of each page's generated API section (names, attributes, types, defaults, parameters, return types, bubbles and
@@ -151,6 +152,10 @@ Extraction is by rule, and any page a rule cannot read unambiguously fails gener
   `slot` attribute, or the default slot for an unnamed element or text). Prose such as `` `slot="icon"` `` or "the
   `start` slot" must name a slot the examples document, except in a tag's API table, which documents it for that tag
   (the filter chip's `selected-icon`). A slotted element nested below an element that is not its own fails.
+  Tags of one page whose Properties tables list the same, non-empty set of names are variants of one component (the
+  five buttons, the two text fields, ...): a slot the examples show on one variant is documented for all of them, so
+  `md-filled-button` has the `icon` slot the examples show on `md-text-button`. Slots named only in a tag's own API
+  table are not shared, and tags that are not variants (`md-chip-set` and its chips) share nothing.
 - CSS parts: `md-<tag>::part(<name>)`; a bare `::part(<name>)` must name a part the page attributes that way.
 - CSS properties: the `--md-*` rows of the page's `## Theming` tables, each recorded for the page's tags whose styles
   read it (`inventory/tokens.json`). A listed name no tag of the page reads fails, with one exact exception: the list
@@ -252,10 +257,13 @@ Four Node test files compare the built Substance package with the inventories an
   - Listed, not failed: items inherited from `@charm-ux/core`; members and attributes Material's manifest lacks but its
     class has at run time; events, slots, parts and CSS properties Material's manifest does not record. Every
     normalisation rule is documented in `tests/api/gates.mjs` and has a test.
-  - Every event Substance's manifest lists, whether Material records it or not, needs a product test that proves the
-    element dispatches it: an entry in `tests/product/events.json` naming a spec under `tests/product/` and the literal
-    title of a test in it. A missing entry, a spec or title that does not exist, and an entry for an event the manifest
-    does not list fail, whether or not the tag is pending.
+  - Every event Substance's manifest lists, whether Material records it or not, on any declaration of the tag, needs a
+    product test that proves the element dispatches it: an entry in `tests/product/events.json` naming a spec under
+    `tests/product/` and the literal title of a test the spec registers unconditionally. Titles are read from the spec's
+    syntax (TypeScript's parser): `test('<literal>', fn)` at the top level or inside `test.describe(...)` bodies; never
+    from comments, strings, dead code, `test.skip`/`fixme`/`only`, `describe.skip`/`fixme`, or a test or scope that calls
+    `test.skip(...)`, `test.fixme(...)` or `test.fail(...)`. A missing entry, a spec or title that does not exist, and an
+    entry for an event the manifest does not list fail, whether or not the tag is pending.
 - `tests/api/tokens-static.test.mjs`: each element's finalized styles read the same `--md-*` tokens with the same
   fallbacks as `inventory/tokens.json`, by the inventory's own rule.
 - `tests/api/docs-contract.test.mjs` (spec D7): for each of the 41 tags of `inventory/docs-contract.json`, Substance's

@@ -6,6 +6,7 @@
 // problem, so the list only shrinks); one not listed must match, apart from differences an entry of tests/api/ledger.json
 // names (a ledger entry that no longer matches a difference is a problem too). The pending list and the ledger may only name
 // what the inventory holds.
+import { createRequire } from 'node:module';
 import { varReads } from '../../scripts/inventory/material-web.mjs';
 import { GATES, byCodePoint } from './support.mjs';
 
@@ -217,9 +218,10 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 // Events are compared where Material's manifest records them (name and type text); an event Substance documents beyond
 // that is listed too. Every event Substance's manifest lists for a tag, compared or listed, must be backed by a product
 // test that proves the element dispatches it: an entry of tests/product/events.json (tag -> event -> {spec, test}) naming
-// a spec under tests/product/ and the literal title of a test in it (`eventTestProblems`). An event without a backing
-// entry, an entry whose spec or test does not exist, and an entry for an event the manifest does not list are problems,
-// whatever is pending.
+// a spec under tests/product/ and the literal title of a test the spec registers unconditionally (`specTitles`, read from
+// its syntax; `eventTestProblems`). The events of every declaration of the tag are checked, however many there are. An
+// event without a backing entry, an entry whose spec or test does not exist, and an entry for an event the manifest does
+// not list are problems, whatever is pending.
 //
 // Normalisation, all of it representation:
 // - Module paths and order: Substance's manifest names `src/<path>.ts` and the sorter plugin orders members by name; items
@@ -558,12 +560,13 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
         else if (!waiting.has(t.tag)) out.extensions.push(`${t.tag} reactive property ${name} (inherited from ${CORE})`);
       }
     }
-    if (found.length !== 1) { list.push({ item: found.length ? 'declared more than once' : 'declaration missing' }); continue; }
-    for (const name of itemsOf(found[0]).event.keys()) {
+    // Every event of every declaration of the tag needs backing, before (and whatever) the declaration count.
+    for (const name of new Set(found.flatMap(decl => [...itemsOf(decl).event.keys()]))) {
       const id = JSON.stringify([t.tag, name]);
       if (!backed.entries.has(id)) out.problems.push(`manifest ${t.tag}: event ${name} has no backing product test in ${EVENT_TESTS}`);
       unused.delete(id);
     }
+    if (found.length !== 1) { list.push({ item: found.length ? 'declared more than once' : 'declaration missing' }); continue; }
     const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime, new Set(Object.keys(checks ?? {})));
     list.push(...d);
     if (!waiting.has(t.tag)) {
@@ -588,13 +591,60 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
 export const EVENT_TESTS = 'tests/product/events.json';
 export const SPEC_PATH = /^tests\/product\/[a-z0-9][a-z0-9.-]*\.spec\.mjs$/;
 
+const ts = createRequire(import.meta.url)('typescript');
+
 /**
- * The literal test titles of a Playwright spec's source: every `test('<title>', ...)` (single, double or back quotes
- * without interpolation or escapes). A title built at run time is not a literal and is never found.
+ * The titles of the tests a Playwright spec registers unconditionally, read from its syntax (TypeScript's parser), never
+ * from its text, so comments and strings name nothing. Only these statements are read, starting at the top level of the
+ * module:
+ * - `test(<title>, [options,] <function>)`: a test, when <title> is a string literal or a template without substitutions
+ *   (a title built at run time is never found) and its body contains no call of `test.skip(...)`, `test.fixme(...)` or
+ *   `test.fail(...)`, at any depth (a conditional skip is a skip).
+ * - `test.describe(<title>, <function>)` (or `test.describe.serial` / `.parallel`): its body's statements are read the
+ *   same way. A scope (the module or a describe body) with a statement that calls `test.skip(...)`, `test.fixme(...)` or
+ *   `test.fail(...)` registers nothing.
+ * Every other statement is not read: tests inside `if`, loops, blocks, other functions, `test.skip(...)`,
+ * `test.fixme(...)`, `test.only(...)`, `test.describe.skip(...)` / `.fixme(...)` / `.only(...)` are not found.
  */
 export function specTitles(source) {
+  const file = ts.createSourceFile('spec.mjs', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
   const titles = new Set();
-  for (const m of source.matchAll(/(?<![\w.$])test\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$]*)`)\s*,/g)) titles.add(m[1] ?? m[2] ?? m[3]);
+  const isTestRef = (node, ...names) => {
+    let n = node;
+    for (const name of [...names].reverse()) {
+      if (!ts.isPropertyAccessExpression(n) || n.name.text !== name) return false;
+      n = n.expression;
+    }
+    return ts.isIdentifier(n) && n.text === 'test';
+  };
+  const SKIPS = ['skip', 'fixme', 'fail'];
+  const skipsCall = node => ts.isCallExpression(node) && SKIPS.some(k => isTestRef(node.expression, k));
+  const containsSkip = node => {
+    let found = false;
+    const walk = n => { if (found) return; if (skipsCall(n)) { found = true; return; } ts.forEachChild(n, walk); };
+    walk(node);
+    return found;
+  };
+  const literal = node => (node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null);
+  const isFunction = node => node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
+  const statementsOf = fn => (ts.isBlock(fn.body) ? fn.body.statements : []);
+  const readScope = statements => {
+    const calls = statements.filter(st => ts.isExpressionStatement(st) && ts.isCallExpression(st.expression)).map(st => st.expression);
+    if (calls.some(skipsCall)) return;
+    for (const call of calls) {
+      const args = call.arguments;
+      const title = literal(args[0]);
+      const fn = args[args.length - 1];
+      if (title === null || !isFunction(fn)) continue;
+      if (ts.isIdentifier(call.expression) && call.expression.text === 'test' && args.length >= 2 && args.length <= 3) {
+        if (!containsSkip(fn.body)) titles.add(title);
+      } else if (args.length === 2 && (isTestRef(call.expression, 'describe') || isTestRef(call.expression, 'describe', 'serial')
+        || isTestRef(call.expression, 'describe', 'parallel'))) {
+        readScope(statementsOf(fn));
+      }
+    }
+  };
+  readScope(file.statements);
   return titles;
 }
 

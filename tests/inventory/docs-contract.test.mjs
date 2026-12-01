@@ -13,6 +13,7 @@ import { gzipSync } from 'node:zlib';
 import {
   FILE, LICENSE, PAGE_HASHES, SOURCE, UNREAD, UNREAD_REASON, analyse, apiSection, buildContract, cells, checkPages,
   fencedBlocks, inventories, markupSlots, pageParts, pageTokens, pagesFromArchive, parseHtml, proseSlots, serialize, sha256,
+  variantGroups,
 } from '../../scripts/inventory/material-web-docs.mjs';
 import { COMMIT } from '../../scripts/vendor/material-web.mjs';
 import { flattenMaterial, prepareMaterial } from '../api/gates.mjs';
@@ -142,6 +143,10 @@ const THING = [
     '| `detach` | _None_ | `void` | Detaches. |', '',
     '#### Events', '', EVENTS_HEAD,
     '| `close-menu` | `CustomEvent<{a: string}>` | Yes | No | Closes. |', '',
+    '### MdThingOutlined <code>&lt;md-thing-outlined&gt;</code>', '',
+    '#### Properties', '', PROPS_HEAD,
+    '| `count` |  | `number` | `0` | No attribute. |',
+    '| `target` | `target` | `"" \\| "_blank"` | `\'\'` | Where to go. |', '',
     '### MdThingItem <code>&lt;md-thing-item&gt;</code>', '',
     '#### Events', '', EVENTS_HEAD,
     '| `pick` | `Event` | No | Yes | Picks. |',
@@ -167,6 +172,7 @@ const FIXTURE_INV = {
     { tag: 'md-list-item', class: 'MdListItem', page: 'list' },
     { tag: 'md-thing', class: 'MdThing', page: 'thing' },
     { tag: 'md-thing-item', class: 'MdThingItem', page: 'thing' },
+    { tag: 'md-thing-outlined', class: 'MdThingOutlined', page: 'thing' },
   ] },
   tokens: { components: {
     bare: { tag: 'md-bare', tokens: { '--md-bare-level': '0' } },
@@ -196,6 +202,11 @@ const EXPECTED = {
     events: [{ name: 'close-menu', type: 'CustomEvent<{a: string}>', bubbles: true, composed: false }],
     slots: ['', 'extra', 'icon', 'item'], cssParts: ['menu'], cssProperties: ['--md-thing-color'],
   },
+  // A variant of md-thing (the same property names): it shares md-thing's markup slots, not its API-table slot `extra`.
+  'md-thing-outlined': { page: 'thing', class: 'MdThingOutlined', api: true,
+    properties: [{ name: 'count', attribute: null, type: 'number', default: '0' },
+      { name: 'target', attribute: 'target', type: '"" | "_blank"', default: '\'\'' }],
+    methods: [], events: [], slots: ['', 'icon', 'item'], cssParts: [], cssProperties: [] },
   'md-thing-item': { page: 'thing', class: 'MdThingItem', api: true, properties: [], methods: [],
     events: [{ name: 'pick', type: 'Event', bubbles: false, composed: true }], slots: ['', 'start'], cssParts: [],
     cssProperties: ['--md-thing-item-size'] },
@@ -210,9 +221,9 @@ test('rule: API tables split on unescaped pipes, unescape \\|, drop code backtic
   assert.deepEqual(cells('| `t` | `t` | `"" \\| "_blank"` | `\'\'` | Where |'), ['`t`', '`t`', '`"" | "_blank"`', '`\'\'`', 'Where']);
   assert.deepEqual(cells('a | b'), ['a', 'b']);
   const { tags, descriptions } = apiSection('thing', THING);
-  assert.deepEqual(Object.keys(tags), ['md-thing', 'md-thing-item']);
+  assert.deepEqual(Object.keys(tags), ['md-thing', 'md-thing-outlined', 'md-thing-item']);
   assert.ok(Object.values(tags).every(t => t.properties.every(p => !Object.hasOwn(p, 'description'))));
-  assert.equal(descriptions.length, 6);
+  assert.equal(descriptions.length, 8);
   assert.deepEqual(descriptions[0], { tag: 'md-thing', line: descriptions[0].line, text: 'Where to go; an `extra` slot is shown.' });
 });
 
@@ -227,7 +238,7 @@ test('negative: an API section with an unknown table or header, a stray heading,
   assert.throws(() => apiSection('x', '# no section\n'), /one API section expected/);
   assert.throws(() => apiSection('x', `${api('')}${api('')}`), /one API section expected/);
   const renamed = edited('thing', t => replaced(t, '&lt;md-thing-item&gt;', '&lt;md-thing-items&gt;'));
-  assert.match(problemsOf(renamed).join('\n'), /thing: the API section documents md-thing md-thing-items, not the inventory's tags/);
+  assert.match(problemsOf(renamed).join('\n'), /thing: the API section documents md-thing md-thing-items md-thing-outlined, not the inventory's tags/);
   const reclassed = edited('thing', t => replaced(t, '### MdThingItem', '### MdOther'));
   assert.match(problemsOf(reclassed).join('\n'), /thing: md-thing-item is documented as MdOther, not MdThingItem/);
 });
@@ -249,6 +260,25 @@ test('rule: slots are the direct children of the page\'s own tags in html fences
   assert.throws(() => parseHtml('<a></b>'), /<\/b> closes nothing/);
   assert.throws(() => parseHtml('<a><!-- open'), /unclosed comment/);
   assert.deepEqual(parseHtml('<p>a<i>b</p>c').map(n => n.tag ?? n.text), ['p', 'c']);
+});
+
+test('rule: tags of one page with the same non-empty Properties names are variants and share their markup slots', () => {
+  const tags = props => ({ properties: props.map(name => ({ name })) });
+  assert.deepEqual(variantGroups({ 'md-b': tags(['x', 'y']), 'md-a': tags(['y', 'x']), 'md-c': tags(['x']), 'md-d': tags([]),
+    'md-e': tags([]) }), [['md-a', 'md-b']]);
+  // The real pages: the slot an example shows on one button or text field is documented for every variant.
+  for (const tag of ['md-elevated-button', 'md-filled-button', 'md-filled-tonal-button', 'md-outlined-button', 'md-text-button']) {
+    assert.deepEqual(committed.tags[tag].slots, ['', 'icon'], tag);
+  }
+  for (const tag of ['md-filled-text-field', 'md-outlined-text-field']) {
+    assert.ok(['leading-icon', 'trailing-icon'].every(s => committed.tags[tag].slots.includes(s)), tag);
+  }
+  // Not variants: the chip set does not get its chips' icon slot.
+  assert.ok(!committed.tags['md-chip-set'].slots.includes('icon'));
+  // Negative: a different property name ends the variance, and with it the shared slots.
+  const renamed = edited('thing', t => t.replace(/(### MdThingOutlined[\s\S]*?)\| `count` \|/, '$1| `total` |'));
+  assert.deepEqual(buildContract(renamed, FIXTURE_INV)['md-thing-outlined'].slots, []);
+  assert.deepEqual(buildContract(FIXTURE, FIXTURE_INV)['md-thing-item'].slots, ['', 'start']);
 });
 
 test('negative: a slotted element nested below an element that is not its own fails generation', () => {

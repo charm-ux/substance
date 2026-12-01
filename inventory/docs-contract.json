@@ -652,7 +652,8 @@
         }
       ],
       "slots": [
-        ""
+        "",
+        "icon"
       ]
     },
     "md-elevation": {
@@ -806,7 +807,8 @@
         }
       ],
       "slots": [
-        ""
+        "",
+        "icon"
       ]
     },
     "md-filled-icon-button": {
@@ -1537,7 +1539,10 @@
           "type": "boolean"
         }
       ],
-      "slots": []
+      "slots": [
+        "leading-icon",
+        "trailing-icon"
+      ]
     },
     "md-filled-tonal-button": {
       "api": true,
@@ -2668,7 +2673,8 @@
         }
       ],
       "slots": [
-        ""
+        "",
+        "icon"
       ]
     },
     "md-outlined-icon-button": {

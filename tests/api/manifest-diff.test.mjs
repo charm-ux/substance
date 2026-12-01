@@ -922,18 +922,80 @@ test('the committed event backing is well formed: every entry names an existing 
   console.log(`# manifest: ${r.entries.size} documented events backed by product tests`);
 });
 
-test('rule: a spec\'s test titles are its literal test(...) titles only', () => {
+test('rule: a spec\'s titles are the tests it registers unconditionally, read from its syntax', () => {
   const source = [
+    "import { expect, test } from './support/fixtures.mjs';",
     "test('a plain title', async () => {});",
     'test("double quoted", () => {});',
     'test(`back quoted`, () => {});',
     'test(`built ${x}`, () => {});',
     "test('escaped \\' quote', () => {});",
-    "test.describe('a group', () => {});",
-    "mytest('not a test', () => {});",
+    "test('with options', { tag: '@x' }, async () => {});",
     "  test(\n    'on the next line', () => {});",
+    "mytest('not a test', () => {});",
+    "test.describe('a group', () => {",
+    "  test('in a group', async () => {});",
+    "  test.describe.serial('a nested group', () => { test('nested', () => {}); });",
+    '});',
   ].join('\n');
-  assert.deepEqual([...specTitles(source)].sort(), ['a plain title', 'back quoted', 'double quoted', 'on the next line']);
+  assert.deepEqual([...specTitles(source)].sort(),
+    ['a plain title', 'back quoted', 'double quoted', 'escaped \' quote', 'in a group', 'nested', 'on the next line', 'with options']);
+});
+
+test('permanent negatives: a title only in a comment, a string, dead code or a skipped scope or body names no test', () => {
+  const titles = source => [...specTitles(`import { test } from './support/fixtures.mjs';\n${source}\n`)];
+  const cases = {
+    'line comment': "// test('t', () => {});",
+    'block comment': "/* test('t', () => {}); */",
+    'string literal': "const s = \"test('t', () => {})\";",
+    'template literal': 'const s = `test(\'t\', () => {})`;',
+    'test.skip': "test.skip('t', () => {});",
+    'test.fixme': "test.fixme('t', () => {});",
+    'test.only': "test.only('t', () => {});",
+    'describe.skip': "test.describe.skip('g', () => { test('t', () => {}); });",
+    'describe.fixme': "test.describe.fixme('g', () => { test('t', () => {}); });",
+    'test.skip(true) in its body': "test('t', async () => { test.skip(true, 'not yet'); });",
+    'conditional skip in its body': "test('t', async ({ browserName }) => { if (browserName === 'webkit') test.skip(); });",
+    'test.fixme() in its body': "test('t', () => { test.fixme(); });",
+    'skip in its describe': "test.describe('g', () => { test.skip(); test('t', () => {}); });",
+    'skip at the top level': "test.skip(true);\ntest('t', () => {});",
+    'dead if (false)': "if (false) { test('t', () => {}); }",
+    'inside a block': "{ test('t', () => {}); }",
+    'inside a function': "function later() { test('t', () => {}); }",
+    'inside a loop': "for (const x of []) { test('t', () => {}); }",
+    'no function': "test('t');",
+    'a describe with a built title body only': "test.describe(name, () => { test('t', () => {}); });",
+  };
+  for (const [name, source] of Object.entries(cases)) assert.deepEqual(titles(source), [], name);
+  // The same spec without the defect does register it.
+  assert.deepEqual(titles("test('t', () => {});"), ['t']);
+});
+
+test('negative: a backing entry whose title is only in a comment of the spec fails', () => {
+  const manifest = materialAsCandidate();
+  const all = backing(manifest);
+  const commented = new Map([[FIXTURE_SPEC, specTitles("// test('md-dialog dispatches cancel', () => {});\n")]]);
+  const events = structuredClone(all.events);
+  events.events = { 'md-dialog': { cancel: events.events['md-dialog'].cancel } };
+  assert.deepEqual(eventTestProblems({ events, titles: commented }, inv).problems,
+    [`${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} has no test titled "md-dialog dispatches cancel"`]);
+});
+
+test('negative: an unbacked event fails on a tag declared twice, also while the tag is pending', () => {
+  const manifest = materialAsCandidate();
+  const all = backing(manifest);
+  const twice = structuredClone(manifest);
+  const module = twice.modules.find(m => (m.declarations ?? []).some(d => d.tagName === 'md-divider'));
+  const decl = module.declarations.find(d => d.tagName === 'md-divider');
+  decl.events = [...(decl.events ?? []), { name: 'unbacked', type: { text: 'Event' } }];
+  module.declarations.push({ ...structuredClone(decl), name: 'MdDividerAgain', events: [{ name: 'also-unbacked', type: { text: 'Event' } }] });
+  const run = p => gate({ manifest: twice, registration: materialRun.registration, eventTests: all }, p, noLedger).problems;
+  const want = [
+    `manifest md-divider: event unbacked has no backing product test in ${EVENT_TESTS}`,
+    `manifest md-divider: event also-unbacked has no backing product test in ${EVENT_TESTS}`,
+  ];
+  assert.deepEqual(run({ ...none, manifest: ['md-divider'] }), want);
+  assert.deepEqual(run(none), [...want, 'manifest md-divider: declared more than once']);
 });
 
 test('fail closed: an event without backing, a missing spec or test, a stale or malformed entry are problems, pending or not', () => {
