@@ -1,12 +1,13 @@
 // md-filled-select, md-outlined-select and md-select-option, token differential (spec 6.2, behavioural): for every public
 // token each tag reads, in every state its styles distinguish (hover, keyboard focus and press done with real input),
 // Substance's computed styles equal @material/web 2.5.0's with the token unset and with it set, and the token visibly
-// changes the rendering (or is listed with the state that shows it). One test per token covers all of its states. The
-// quirk tokens that show in no state are proven to change nothing in either library. The negative controls prove the
-// harness catches a filled select container colour that skips its token and a wrong selected option colour.
+// changes the rendering (or is listed with the state that shows it). One test per token per chunk of states
+// (stateChunks). The quirk tokens that show in no state are proven to change nothing in either library. The negative
+// controls prove the harness catches a filled select container colour that skips its token and a wrong selected option
+// colour.
 import { components, KEYS, NEVER_SHOWN, noEffect, probe, tokens } from './select.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
-import { assessTokenDiff, probeFor, tokenDiff } from './support/token-diff.mjs';
+import { assessTokenDiff, probeFor, stateChunks, tokenDiff } from './support/token-diff.mjs';
 
 const valueFor = (token, fallbacks) => probe(token) ?? probeFor(fallbacks.find(f => f !== null) ?? null);
 const pairFor = component => ({ reference: [component.entries.reference], candidate: [component.entries.candidate] });
@@ -22,41 +23,47 @@ for (const key of KEYS) {
     for (const [token, fallbacks] of tokens[key]) expect(valueFor(token, fallbacks), token).toBeTruthy();
   });
 
-  test(`${component.tag}: the computed styles equal @material/web's with no token set, in every state`, async ({ openPair }) => {
-    const pages = await openPair(pair);
-    const problems = [];
-    for (const state of states) problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state }), options));
-    expect(problems).toEqual([]);
-  });
+  for (const chunk of stateChunks(component)) {
+    test(`${component.tag}: the computed styles equal @material/web's with no token set, in ${chunk.label}`, async ({ openPair }) => {
+      const pages = await openPair(pair);
+      const problems = [];
+      for (const state of chunk.states) problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state }), options));
+      expect(problems).toEqual([]);
+    });
+  }
 
   for (const [token, fallbacks] of tokens[key]) {
     const value = valueFor(token, fallbacks);
     if (NEVER_SHOWN.has(token)) {
-      test(`quirk: ${component.tag}: ${token} changes nothing in any state, as in @material/web`, async ({ openPair }) => {
+      for (const chunk of stateChunks(component)) {
+        test(`quirk: ${component.tag}: ${token} changes nothing in ${chunk.label}, as in @material/web`, async ({ openPair }) => {
+          expect(value, 'a probe value for the token').toBeTruthy();
+          const pages = await openPair(pair);
+          const problems = [];
+          const effects = [];
+          for (const state of chunk.states) {
+            const result = await tokenDiff(pages, component, { state, token, value });
+            // Equal to @material/web with and without the token; the only problem left is the missing effect itself.
+            problems.push(...assessTokenDiff(result, options).filter(p => !p.startsWith(`${token} has no visible effect in `)));
+            effects.push(...result.effect.map(e => `${state}: ${e}`));
+          }
+          expect(problems).toEqual([]);
+          expect(effects).toEqual([]);
+        });
+      }
+      continue;
+    }
+    for (const chunk of stateChunks(component)) {
+      test(`${component.tag}: ${token} has the same effect as in @material/web, in ${chunk.label}`, async ({ openPair }) => {
         expect(value, 'a probe value for the token').toBeTruthy();
         const pages = await openPair(pair);
         const problems = [];
-        const effects = [];
-        for (const state of states) {
-          const result = await tokenDiff(pages, component, { state, token, value });
-          // Equal to @material/web with and without the token; the only problem left is the missing effect itself.
-          problems.push(...assessTokenDiff(result, options).filter(p => !p.startsWith(`${token} has no visible effect in `)));
-          effects.push(...result.effect.map(e => `${state}: ${e}`));
+        for (const state of chunk.states) {
+          problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state, token, value }), options));
         }
         expect(problems).toEqual([]);
-        expect(effects).toEqual([]);
       });
-      continue;
     }
-    test(`${component.tag}: ${token} has the same effect as in @material/web, in every state`, async ({ openPair }) => {
-      expect(value, 'a probe value for the token').toBeTruthy();
-      const pages = await openPair(pair);
-      const problems = [];
-      for (const state of states) {
-        problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state, token, value }), options));
-      }
-      expect(problems).toEqual([]);
-    });
   }
 }
 
