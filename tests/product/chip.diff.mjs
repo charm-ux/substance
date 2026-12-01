@@ -14,11 +14,11 @@ export const entries = {
   substance: MODULES.map(m => `${SUBSTANCE}chips/${m}.js`),
 };
 
-// The examples also use <md-outlined-text-field>, which both libraries have, and <md-icon>, which Substance does not have
-// yet: the visual diff loads @material/web's md-icon in both pages, so the icons render the same and only the chips differ.
+// The examples also use <md-outlined-text-field> and <md-icon>, which both libraries have: each page loads its own
+// library's.
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}textfield/outlined-text-field.js`, `${MATERIAL}icon/icon.js`],
-  substance: [...entries.substance, `${SUBSTANCE}textfield/outlined-text-field.js`, `${MATERIAL}icon/icon.js`],
+  substance: [...entries.substance, `${SUBSTANCE}textfield/outlined-text-field.js`, `${SUBSTANCE}icon/icon.js`],
 };
 
 // The chips with tokens; md-chip-set reads none.
