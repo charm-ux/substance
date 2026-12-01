@@ -13,6 +13,8 @@ import './elevation/elevation.js';
 import './field/filled-field.js';
 import './field/outlined-field.js';
 import './focus/md-focus-ring.js';
+import './list/list.js';
+import './list/list-item.js';
 import './ripple/ripple.js';
 
 export * from './button/elevated-button.js';
@@ -26,4 +28,6 @@ export * from './elevation/elevation.js';
 export * from './field/filled-field.js';
 export * from './field/outlined-field.js';
 export * from './focus/md-focus-ring.js';
+export * from './list/list.js';
+export * from './list/list-item.js';
 export * from './ripple/ripple.js';
