@@ -129,9 +129,11 @@ test('the manifest gate\'s .d.ts comparison passes on the built base, and fails 
   for (const { tag } of gated) {
     assert.equal(firstUpdated[tag].firstUpdated, 'parameters 0 != 1', tag);
     assert.equal(coreBase[tag].dir, 'kind accessor (get set) != field', tag);
-    // Checkbox, FocusRing and Ripple, the internal classes their update takes as PropertyValues<...>, differ with it.
-    const { update, ...rest } = previous[tag];
-    assert.ok(update === undefined || /^parameter 1 PropertyValueMap<(Checkbox|FocusRing|Ripple)> != /.test(update), `${tag} ${update}`);
+    // Checkbox, FocusRing, Ripple and Field, the internal classes their update (and Field's updated) takes as
+    // PropertyValues<...>, differ with it.
+    const { update, updated, ...rest } = previous[tag];
+    assert.ok(update === undefined || /^parameter 1 PropertyValueMap<(Checkbox|FocusRing|Ripple|Field)> != /.test(update), `${tag} ${update}`);
+    assert.ok(updated === undefined || /^parameter 1 PropertyValueMap<Field> != /.test(updated), `${tag} ${updated}`);
     assert.deepEqual(rest, { firstUpdated: 'parameters 0 != 1', dir: 'kind accessor (get set) != field', ...statics, ...kept }, tag);
   }
   // An extra member on the base fails every landed tag: a type-only optional method, a property.
