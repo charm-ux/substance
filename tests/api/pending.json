@@ -1,0 +1,398 @@
+{
+  "description": "What the Substance package does not provide yet, per gate (tests/api/*.test.mjs). import-surface: module -> export names not exported yet; manifest: tags whose declaration does not match yet; tokens: tags and style modules whose styles do not read the same --md-* tokens yet. Entries are only ever removed: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names something outside inventory/. A component lane removes exactly its own entries, including its names under all.js and common.js.",
+  "import-surface": {
+    "all.js": [
+      "CloseMenuEvent",
+      "CloseReason",
+      "Corner",
+      "FabSize",
+      "FabVariant",
+      "FocusState",
+      "ListItem",
+      "ListItemType",
+      "MdAssistChip",
+      "MdBrandedFab",
+      "MdCheckbox",
+      "MdChipSet",
+      "MdCircularProgress",
+      "MdDialog",
+      "MdElevatedButton",
+      "MdElevation",
+      "MdFab",
+      "MdFilledButton",
+      "MdFilledField",
+      "MdFilledIconButton",
+      "MdFilledSelect",
+      "MdFilledTextField",
+      "MdFilledTonalButton",
+      "MdFilledTonalIconButton",
+      "MdFilterChip",
+      "MdFocusRing",
+      "MdIcon",
+      "MdIconButton",
+      "MdInputChip",
+      "MdLinearProgress",
+      "MdList",
+      "MdListItem",
+      "MdMenu",
+      "MdMenuItem",
+      "MdOutlinedButton",
+      "MdOutlinedField",
+      "MdOutlinedIconButton",
+      "MdOutlinedSelect",
+      "MdOutlinedTextField",
+      "MdPrimaryTab",
+      "MdRadio",
+      "MdRipple",
+      "MdSecondaryTab",
+      "MdSelectOption",
+      "MdSlider",
+      "MdSubMenu",
+      "MdSuggestionChip",
+      "MdSwitch",
+      "MdTabs",
+      "MdTextButton",
+      "Menu",
+      "MenuItem",
+      "SelectOption",
+      "TextFieldType"
+    ],
+    "button/elevated-button.js": [
+      "MdElevatedButton"
+    ],
+    "button/filled-button.js": [
+      "MdFilledButton"
+    ],
+    "button/filled-tonal-button.js": [
+      "MdFilledTonalButton"
+    ],
+    "button/harness.js": [
+      "ButtonHarness"
+    ],
+    "button/outlined-button.js": [
+      "MdOutlinedButton"
+    ],
+    "button/text-button.js": [
+      "MdTextButton"
+    ],
+    "checkbox/checkbox.js": [
+      "MdCheckbox"
+    ],
+    "checkbox/harness.js": [
+      "CheckboxHarness"
+    ],
+    "chips/assist-chip.js": [
+      "MdAssistChip"
+    ],
+    "chips/chip-set.js": [
+      "MdChipSet"
+    ],
+    "chips/filter-chip.js": [
+      "MdFilterChip"
+    ],
+    "chips/harness.js": [
+      "ChipHarness"
+    ],
+    "chips/input-chip.js": [
+      "MdInputChip"
+    ],
+    "chips/suggestion-chip.js": [
+      "MdSuggestionChip"
+    ],
+    "common.js": [
+      "CloseMenuEvent",
+      "CloseReason",
+      "Corner",
+      "FocusState",
+      "ListItem",
+      "ListItemType",
+      "MdAssistChip",
+      "MdCheckbox",
+      "MdChipSet",
+      "MdCircularProgress",
+      "MdDialog",
+      "MdFilledButton",
+      "MdFilterChip",
+      "MdIcon",
+      "MdIconButton",
+      "MdLinearProgress",
+      "MdList",
+      "MdListItem",
+      "MdMenu",
+      "MdMenuItem",
+      "MdOutlinedButton",
+      "MdOutlinedSelect",
+      "MdOutlinedTextField",
+      "MdPrimaryTab",
+      "MdRadio",
+      "MdSelectOption",
+      "MdSubMenu",
+      "MdTabs",
+      "MdTextButton",
+      "Menu",
+      "MenuItem",
+      "SelectOption",
+      "TextFieldType"
+    ],
+    "dialog/dialog.js": [
+      "MdDialog"
+    ],
+    "dialog/harness.js": [
+      "DialogHarness"
+    ],
+    "elevation/elevation.js": [
+      "MdElevation"
+    ],
+    "fab/branded-fab.js": [
+      "FabSize",
+      "MdBrandedFab"
+    ],
+    "fab/fab.js": [
+      "FabSize",
+      "FabVariant",
+      "MdFab"
+    ],
+    "fab/harness.js": [
+      "FabHarness"
+    ],
+    "field/filled-field.js": [
+      "MdFilledField"
+    ],
+    "field/harness.js": [
+      "FieldHarness"
+    ],
+    "field/outlined-field.js": [
+      "MdOutlinedField"
+    ],
+    "focus/md-focus-ring.js": [
+      "MdFocusRing"
+    ],
+    "icon/icon.js": [
+      "MdIcon"
+    ],
+    "iconbutton/filled-icon-button.js": [
+      "MdFilledIconButton"
+    ],
+    "iconbutton/filled-tonal-icon-button.js": [
+      "MdFilledTonalIconButton"
+    ],
+    "iconbutton/harness.js": [
+      "IconButtonHarness"
+    ],
+    "iconbutton/icon-button.js": [
+      "MdIconButton"
+    ],
+    "iconbutton/outlined-icon-button.js": [
+      "MdOutlinedIconButton"
+    ],
+    "list/harness.js": [
+      "HandledListKeys",
+      "ListHarness",
+      "ListItemHarness"
+    ],
+    "list/list-item.js": [
+      "ListItemType",
+      "MdListItem"
+    ],
+    "list/list.js": [
+      "MdList"
+    ],
+    "menu/harness.js": [
+      "MenuHarness",
+      "MenuItemHarness"
+    ],
+    "menu/menu-item.js": [
+      "CloseMenuEvent",
+      "MdMenuItem",
+      "MenuItem"
+    ],
+    "menu/menu.js": [
+      "CloseMenuEvent",
+      "CloseReason",
+      "Corner",
+      "FocusState",
+      "ListItem",
+      "MdMenu",
+      "Menu",
+      "MenuItem"
+    ],
+    "menu/sub-menu.js": [
+      "MdSubMenu"
+    ],
+    "progress/circular-progress.js": [
+      "MdCircularProgress"
+    ],
+    "progress/harness.js": [
+      "CircularProgressHarness",
+      "LinearProgressHarness"
+    ],
+    "progress/linear-progress.js": [
+      "MdLinearProgress"
+    ],
+    "radio/harness.js": [
+      "RadioHarness"
+    ],
+    "radio/radio.js": [
+      "MdRadio"
+    ],
+    "ripple/ripple.js": [
+      "MdRipple"
+    ],
+    "select/filled-select.js": [
+      "MdFilledSelect"
+    ],
+    "select/harness.js": [
+      "SelectHarness"
+    ],
+    "select/outlined-select.js": [
+      "MdOutlinedSelect"
+    ],
+    "select/select-option.js": [
+      "MdSelectOption",
+      "SelectOption"
+    ],
+    "slider/harness.js": [
+      "SliderHarness"
+    ],
+    "slider/slider.js": [
+      "MdSlider"
+    ],
+    "switch/harness.js": [
+      "SwitchHarness"
+    ],
+    "switch/switch.js": [
+      "MdSwitch"
+    ],
+    "tabs/harness.js": [
+      "TabHarness",
+      "TabsHarness"
+    ],
+    "tabs/primary-tab.js": [
+      "MdPrimaryTab"
+    ],
+    "tabs/secondary-tab.js": [
+      "MdSecondaryTab"
+    ],
+    "tabs/tabs.js": [
+      "MdTabs"
+    ],
+    "testing/harness.js": [
+      "ElementWithHarness",
+      "Harness",
+      "HarnessElement",
+      "isElementWithHarness"
+    ],
+    "testing/transform-pseudo-classes.js": [
+      "defaultTransformPseudoClasses",
+      "getTransformedPseudoClass",
+      "transformPseudoClasses"
+    ],
+    "textfield/filled-text-field.js": [
+      "MdFilledTextField",
+      "TextFieldType"
+    ],
+    "textfield/harness.js": [
+      "TextFieldHarness"
+    ],
+    "textfield/outlined-text-field.js": [
+      "MdOutlinedTextField",
+      "TextFieldType"
+    ],
+    "typography/md-typescale-styles.cssresult.js": [
+      "default",
+      "styles"
+    ],
+    "typography/md-typescale-styles.js": [
+      "styles"
+    ]
+  },
+  "manifest": [
+    "md-assist-chip",
+    "md-branded-fab",
+    "md-checkbox",
+    "md-chip-set",
+    "md-circular-progress",
+    "md-dialog",
+    "md-elevated-button",
+    "md-elevation",
+    "md-fab",
+    "md-filled-button",
+    "md-filled-field",
+    "md-filled-icon-button",
+    "md-filled-select",
+    "md-filled-text-field",
+    "md-filled-tonal-button",
+    "md-filled-tonal-icon-button",
+    "md-filter-chip",
+    "md-focus-ring",
+    "md-icon",
+    "md-icon-button",
+    "md-input-chip",
+    "md-linear-progress",
+    "md-list",
+    "md-list-item",
+    "md-menu",
+    "md-menu-item",
+    "md-outlined-button",
+    "md-outlined-field",
+    "md-outlined-icon-button",
+    "md-outlined-select",
+    "md-outlined-text-field",
+    "md-primary-tab",
+    "md-radio",
+    "md-ripple",
+    "md-secondary-tab",
+    "md-select-option",
+    "md-slider",
+    "md-sub-menu",
+    "md-suggestion-chip",
+    "md-switch",
+    "md-tabs",
+    "md-text-button"
+  ],
+  "tokens": [
+    "md-assist-chip",
+    "md-branded-fab",
+    "md-checkbox",
+    "md-chip-set",
+    "md-circular-progress",
+    "md-dialog",
+    "md-elevated-button",
+    "md-elevation",
+    "md-fab",
+    "md-filled-button",
+    "md-filled-field",
+    "md-filled-icon-button",
+    "md-filled-select",
+    "md-filled-text-field",
+    "md-filled-tonal-button",
+    "md-filled-tonal-icon-button",
+    "md-filter-chip",
+    "md-focus-ring",
+    "md-icon",
+    "md-icon-button",
+    "md-input-chip",
+    "md-linear-progress",
+    "md-list",
+    "md-list-item",
+    "md-menu",
+    "md-menu-item",
+    "md-outlined-button",
+    "md-outlined-field",
+    "md-outlined-icon-button",
+    "md-outlined-select",
+    "md-outlined-text-field",
+    "md-primary-tab",
+    "md-radio",
+    "md-ripple",
+    "md-secondary-tab",
+    "md-select-option",
+    "md-slider",
+    "md-sub-menu",
+    "md-suggestion-chip",
+    "md-switch",
+    "md-tabs",
+    "md-text-button",
+    "typography/md-typescale-styles.js"
+  ]
+}
