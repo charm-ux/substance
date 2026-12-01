@@ -1,4 +1,4 @@
-// The three API gates as pure functions over already-read data, so each test file can run a gate against the built Substance
+// The API gates as pure functions over already-read data, so each test file can run a gate against the built Substance
 // package, against @material/web itself (every pending entry must then count as satisfied) and against edited copies.
 //
 // Every gate returns { problems, extensions, notes, ledgered }. `problems` must be empty for the gate to pass. A gate compares
@@ -16,7 +16,10 @@ const result = () => ({ problems: [], extensions: [], notes: [], ledgered: [] })
 // ---------------------------------------------------------------------------------------------------------------------
 // Pending list and ledger.
 
-/** The inventory keys of each gate: import-surface -> {module: [names]}, manifest -> [tags], tokens -> [tags + style modules]. */
+/**
+ * The inventory keys of each gate: import-surface -> {module: [names]}, manifest -> [tags], tokens -> [tags + style modules],
+ * docs -> [the tags inventory/docs-contract.json documents].
+ */
 export function gateKeys(inv) {
   const surface = {};
   for (const [rel, entry] of Object.entries(inv.importSurface.modules)) {
@@ -26,6 +29,7 @@ export function gateKeys(inv) {
     'import-surface': surface,
     manifest: inv.tags.tags.map(t => t.tag),
     tokens: [...Object.values(inv.tokens.components).map(c => c.tag), ...Object.keys(inv.tokens.styleModules)],
+    docs: Object.keys(inv.docsContract?.tags ?? {}),
   };
 }
 
@@ -52,7 +56,7 @@ export function pendingProblems(pending, inv) {
       }
     }
   }
-  for (const gate of ['manifest', 'tokens']) {
+  for (const gate of ['manifest', 'tokens', 'docs']) {
     const list = pending[gate];
     if (!Array.isArray(list) || !list.every(n => typeof n === 'string') || !isSortedUnique(list)) {
       problems.push(`pending: ${gate} must be a sorted list of unique names`);
@@ -201,7 +205,13 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 // FilledButton). Private members are not compared, on either side, and their number per tag is reported; a member that is
 // private on one side only is a `privacy` difference. Slots, CSS parts and CSS properties are compared where Material's
 // manifest records them (2.5.0 records none for the 43 tags); ones Substance documents beyond that are listed, not failed
-// (their behaviour is gated by the product and visual tests).
+// (their behaviour is gated by the product and visual tests; which ones must be documented is the docs gate's, below).
+// Events are compared where Material's manifest records them (name and type text); an event Substance documents beyond
+// that is listed too. Every event Substance's manifest lists for a tag, compared or listed, must be backed by a product
+// test that proves the element dispatches it: an entry of tests/product/events.json (tag -> event -> {spec, test}) naming
+// a spec under tests/product/ and the literal title of a test in it (`eventTestProblems`). An event without a backing
+// entry, an entry whose spec or test does not exist, and an entry for an event the manifest does not list are problems,
+// whatever is pending.
 //
 // Normalisation, all of it representation:
 // - Module paths and order: Substance's manifest names `src/<path>.ts` and the sorter plugin orders members by name; items
@@ -259,7 +269,8 @@ export function requiredChainNames(chain, flatMaterial) {
   });
 }
 const CATEGORIES = ['member', 'attribute', 'event', 'slot', 'css-part', 'css-property'];
-const DOCUMENTED = new Set(['slot', 'css-part', 'css-property']);
+// Listed when Substance documents them beyond Material's manifest. An event is backed by a product test (see above).
+const DOCUMENTED = new Set(['event', 'slot', 'css-part', 'css-property']);
 const FIELDS = {
   member: ['kind', 'type', 'default', 'static', 'privacy', 'readonly', 'attribute', 'reflects', 'parameters', 'return'],
   attribute: ['fieldName', 'type', 'default'],
@@ -408,8 +419,11 @@ const runtimeShaped = r => Array.isArray(r?.observed) && Array.isArray(r.chain)
  * `materialRegistration`: tag -> probe result ({exported, defined, same, observed, properties, chain} | {error}) for
  * Substance and Material.
  */
-export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration }) {
+export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration, eventTests }) {
   const out = result();
+  const backed = eventTestProblems(eventTests, inv);
+  out.problems.push(...backed.problems);
+  const unused = new Set(backed.entries.keys());
   const tags = inv.tags.tags;
   if (tags.length !== 43) out.problems.push('manifest: the inventory does not hold the 43 tags');
   const waiting = new Set(pending.manifest ?? []);
@@ -459,6 +473,11 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
       }
     }
     if (found.length !== 1) { list.push({ item: found.length ? 'declared more than once' : 'declaration missing' }); continue; }
+    for (const name of itemsOf(found[0]).event.keys()) {
+      const id = JSON.stringify([t.tag, name]);
+      if (!backed.entries.has(id)) out.problems.push(`manifest ${t.tag}: event ${name} has no backing product test in ${EVENT_TESTS}`);
+      unused.delete(id);
+    }
     const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime);
     list.push(...d);
     if (!waiting.has(t.tag)) {
@@ -469,7 +488,141 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
   for (const tag of byTag.keys()) {
     if (!tags.some(t => t.tag === tag)) out.problems.push(`manifest ${tag}: a tag @material/web 2.5.0 does not define`);
   }
+  for (const id of unused) {
+    const [tag, name] = JSON.parse(id);
+    out.problems.push(`${EVENT_TESTS} ${tag} ${name}: Substance's manifest lists no such event; remove the entry`);
+  }
   return settle('manifest', diffs, k => waiting.has(k), ledger, out);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Product tests backing documented events (the manifest gate, above).
+
+export const EVENT_TESTS = 'tests/product/events.json';
+export const SPEC_PATH = /^tests\/product\/[a-z0-9][a-z0-9.-]*\.spec\.mjs$/;
+
+/**
+ * The literal test titles of a Playwright spec's source: every `test('<title>', ...)` (single, double or back quotes
+ * without interpolation or escapes). A title built at run time is not a literal and is never found.
+ */
+export function specTitles(source) {
+  const titles = new Set();
+  for (const m of source.matchAll(/(?<![\w.$])test\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$]*)`)\s*,/g)) titles.add(m[1] ?? m[2] ?? m[3]);
+  return titles;
+}
+
+/**
+ * Checks tests/product/events.json (`events`: { description, events: { tag: { event: { spec, test } } } }, tags and events
+ * sorted) against the inventory and the specs: `titles` maps a spec path to its specTitles, or to null when the file does
+ * not exist. Returns { problems, entries: Map(JSON [tag, event] -> {spec, test}) } (only well-formed, existing entries).
+ */
+export function eventTestProblems(eventTests, inv) {
+  const problems = [];
+  const entries = new Map();
+  const { events, titles } = eventTests ?? {};
+  if (!events || typeof events !== 'object' || Array.isArray(events)
+    || JSON.stringify(Object.keys(events).sort()) !== '["description","events"]' || typeof events.description !== 'string'
+    || !events.description.trim() || !events.events || typeof events.events !== 'object' || Array.isArray(events.events)) {
+    return { problems: [`${EVENT_TESTS}: expected a description and an events object`], entries };
+  }
+  const tags = new Set(inv.tags.tags.map(t => t.tag));
+  if (!isSortedUnique(Object.keys(events.events))) problems.push(`${EVENT_TESTS}: tags not sorted`);
+  for (const [tag, byEvent] of Object.entries(events.events)) {
+    if (!tags.has(tag)) { problems.push(`${EVENT_TESTS} ${tag}: not a tag of the inventory`); continue; }
+    if (!byEvent || typeof byEvent !== 'object' || Array.isArray(byEvent) || !Object.keys(byEvent).length) {
+      problems.push(`${EVENT_TESTS} ${tag}: expected a non-empty object of event -> {spec, test}`);
+      continue;
+    }
+    if (!isSortedUnique(Object.keys(byEvent))) problems.push(`${EVENT_TESTS} ${tag}: events not sorted`);
+    for (const [name, entry] of Object.entries(byEvent)) {
+      const where = `${EVENT_TESTS} ${tag} ${name}`;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) || JSON.stringify(Object.keys(entry).sort()) !== '["spec","test"]'
+        || typeof entry.spec !== 'string' || typeof entry.test !== 'string' || !entry.test.trim()) {
+        problems.push(`${where}: expected {spec, test}`);
+        continue;
+      }
+      if (!SPEC_PATH.test(entry.spec)) { problems.push(`${where}: ${entry.spec} is not a spec under tests/product/`); continue; }
+      const found = titles?.get(entry.spec);
+      if (!found) { problems.push(`${where}: ${entry.spec} does not exist`); continue; }
+      if (!found.has(entry.test)) { problems.push(`${where}: ${entry.spec} has no test titled ${JSON.stringify(entry.test)}`); continue; }
+      entries.set(JSON.stringify([tag, name]), entry);
+    }
+  }
+  return { problems, entries };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Docs contract (spec D7).
+//
+// For each tag inventory/docs-contract.json documents (the 41 tags with a Material docs page) Substance's manifest must
+// list every event the page documents, by name with the same type text (JSDoc `@fires`/`@event <name> {<type>}`), every
+// slot (`@slot`, the default slot as the empty name), every CSS part (`@csspart`) and every CSS property (`@cssprop`).
+// More is allowed (the manifest gate lists it). A tag's `documentedUnread` names are not required (see the inventory).
+// The pages' Properties and Methods tables are not gated here: the manifest gate compares those members with Material's
+// manifest; where Material's docs tables and its manifest disagree, the disagreement is reported as a note (data).
+
+const slotLabel = name => (name === '' ? '(default)' : name);
+
+/** Where the docs tables (properties, methods) disagree with Material's flattened manifest declaration: [text]. */
+export function docsTableNotes(tag, want, flat) {
+  const notes = [];
+  const members = new Map(flat.members.filter(m => !m.static).map(m => [m.name, m]));
+  for (const p of want.properties) {
+    const m = members.get(p.name);
+    if (!m) { notes.push(`${tag} property ${p.name}: in the docs table, not in Material's manifest`); continue; }
+    const pairs = [['kind', 'field', m.kind], ['attribute', p.attribute, m.attribute ?? null], ['type', p.type, m.type?.text ?? null],
+      ['default', p.default, m.default ?? null]];
+    for (const [field, docs, manifest] of pairs) {
+      if (docs !== manifest) notes.push(`${tag} property ${p.name} ${field}: docs ${JSON.stringify(docs)}, manifest ${JSON.stringify(manifest)}`);
+    }
+  }
+  for (const f of want.methods) {
+    const m = members.get(f.name);
+    if (!m || m.kind !== 'method') { notes.push(`${tag} method ${f.name}: in the docs table, not a method in Material's manifest`); continue; }
+    const params = (m.parameters ?? []).map(x => x.name);
+    if (JSON.stringify(params) !== JSON.stringify(f.parameters)) {
+      notes.push(`${tag} method ${f.name} parameters: docs ${JSON.stringify(f.parameters)}, manifest ${JSON.stringify(params)}`);
+    }
+    const ret = m.return?.type?.text ?? null;
+    if (ret !== f.returns) notes.push(`${tag} method ${f.name} return: docs ${JSON.stringify(f.returns)}, manifest ${JSON.stringify(ret)}`);
+  }
+  return notes;
+}
+
+/** The differences between the docs contract for one tag and Substance's declaration: [{item, detail}]. */
+export function diffDocs(want, decl) {
+  const diffs = [];
+  const have = itemsOf(decl);
+  for (const e of want.events) {
+    const got = have.event.get(e.name);
+    if (!got) diffs.push({ item: `event ${e.name} missing` });
+    else if (got.fields.type !== e.type) diffs.push({ item: `event ${e.name} type`, detail: `${JSON.stringify(got.fields.type)} != ${JSON.stringify(e.type)}` });
+  }
+  for (const s of want.slots) if (!have.slot.has(s)) diffs.push({ item: `slot ${slotLabel(s)} missing` });
+  for (const p of want.cssParts) if (!have['css-part'].has(p)) diffs.push({ item: `css-part ${p} missing` });
+  for (const p of want.cssProperties) if (!have['css-property'].has(p)) diffs.push({ item: `css-property ${p} missing` });
+  return diffs;
+}
+
+/** `manifest`: Substance's custom-elements.json (or null); `material`: prepareMaterial(...), for the table notes. */
+export function docsGate({ inv, pending, ledger, manifest, material }) {
+  const out = result();
+  const contract = inv.docsContract;
+  const pages = inv.tags.tags.filter(t => t.page).map(t => t.tag).sort(byCodePoint);
+  if (JSON.stringify(Object.keys(contract?.tags ?? {}).sort(byCodePoint)) !== JSON.stringify(pages) || contract.count !== 41) {
+    out.problems.push('docs: the contract does not hold the 41 tags with a docs page');
+    return out;
+  }
+  const waiting = new Set(pending.docs ?? []);
+  const byTag = candidateTags(manifest);
+  const diffs = new Map();
+  for (const [tag, want] of Object.entries(contract.tags)) {
+    if (material) out.notes.push(...docsTableNotes(tag, want, flattenMaterial(material, tag)));
+    const found = byTag.get(tag) ?? [];
+    diffs.set(tag, found.length === 1 ? diffDocs(want, found[0])
+      : [{ item: found.length ? 'declared more than once' : 'declaration missing' }]);
+  }
+  return settle('docs', diffs, k => waiting.has(k), ledger, out);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

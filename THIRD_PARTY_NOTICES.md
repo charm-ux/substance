@@ -354,3 +354,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   property names with their fallback values (Copyright Google LLC, Apache-2.0). Each file records its source and
   license in its `source` and `license` fields.
 - These files are test inputs only. They are not part of any package or site artifact.
+
+## Material Web 2.5.0 docs contract (`material-components/material-web` v2.5.0)
+
+- Source: the 20 component documentation pages, `docs/components/<page>.md`, of the `material-components/material-web`
+  repository at tag `v2.5.0` (commit `b4de401eb665ec63474f39319a4ba8f2145974cc`), read from that commit's source
+  archive and checked against the SHA-256 of each page. The pages themselves are not committed.
+- License: Apache License 2.0 (the repository's `LICENSE` at that commit, the same text as this repository's
+  `LICENSE`). The repository has no `NOTICE` file.
+- File: `inventory/docs-contract.json`. This is data derived from the pages by `scripts/inventory/material-web-docs.mjs`:
+  per element, the names, attributes, types and defaults of the documented properties, methods and events, and the
+  names of the documented slots, CSS parts and CSS custom properties (Copyright Google LLC, Apache-2.0). No
+  documentation prose is copied. The file records its source and license in its `source` and `license` fields.
+- This file is a test input only. It is not part of any package or site artifact.

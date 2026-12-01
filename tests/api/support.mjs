@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { packageDir } from '../../scripts/inventory/material-web.mjs';
 import { BARREL, renderBarrel } from '../../scripts/sync.mjs';
+import { EVENT_TESTS, SPEC_PATH, specTitles } from './gates.mjs';
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const PACKAGE = 'packages/substance';
@@ -25,7 +26,7 @@ export const BUILD_SCRIPT = 'node ../../scripts/sync.mjs barrel && tsc -p tsconf
   + '&& node ../../scripts/sync.mjs notices packages/substance/THIRD_PARTY_NOTICES.md';
 export const PENDING = 'tests/api/pending.json';
 export const LEDGER = 'tests/api/ledger.json';
-export const GATES = Object.freeze(['import-surface', 'manifest', 'tokens']);
+export const GATES = Object.freeze(['import-surface', 'manifest', 'tokens', 'docs']);
 const PACKAGE_FILES = ['package.json', 'tsconfig.json', 'custom-elements-manifest.config.mjs'];
 const SCRATCH = '.airig/api';
 
@@ -36,6 +37,7 @@ export const inventory = Object.freeze({
   tags: readJson('inventory/tags.json'),
   importSurface: readJson('inventory/import-surface.json'),
   tokens: readJson('inventory/tokens.json'),
+  docsContract: readJson('inventory/docs-contract.json'),
 });
 
 /** The installed @material/web 2.5.0 (checked by the inventory script). */
@@ -265,6 +267,25 @@ export const materialData = () => candidateData(materialDir(), null);
 
 /** @material/web 2.5.0's custom elements manifest, as published. */
 export const materialManifest = () => JSON.parse(readFileSync(path.join(materialDir(), 'custom-elements.json'), 'utf8'));
+
+/**
+ * tests/product/events.json and the literal test titles of every spec it names (null for a spec that does not exist), for
+ * the manifest gate's event backing.
+ */
+export function eventTests(base = root) {
+  const events = readJson(EVENT_TESTS, base);
+  const titles = new Map();
+  for (const byEvent of Object.values(events?.events ?? {})) {
+    for (const entry of Object.values(byEvent ?? {})) {
+      const spec = entry?.spec;
+      if (typeof spec !== 'string' || !SPEC_PATH.test(spec) || titles.has(spec)) continue;
+      let source = null;
+      try { if (lstatSync(path.join(base, spec)).isFile()) source = readFileSync(path.join(base, spec), 'utf8'); } catch { /* missing */ }
+      titles.set(spec, source === null ? null : specTitles(source));
+    }
+  }
+  return { events, titles };
+}
 
 /** The committed pending list and ledger. */
 export const committedLists = () => ({ pending: readJson(PENDING), ledger: readJson(LEDGER) });

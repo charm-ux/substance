@@ -1,0 +1,4 @@
+{
+  "description": "The product test that proves each event Substance's custom-elements.json documents is dispatched: tag -> event -> the spec under tests/product/ and the literal title of the test in it. The manifest gate (tests/api/gates.mjs) requires an entry for every event the manifest lists for a tag, and fails on an entry whose spec or test does not exist or whose event the manifest does not list.",
+  "events": {}
+}

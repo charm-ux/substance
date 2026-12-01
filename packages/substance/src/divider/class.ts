@@ -5,7 +5,7 @@
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the class without its registration (a Substance extension: the class-only entry); `./divider.js`
- * registers it.
+ * registers it. JSDoc documents the CSS properties Material's docs page lists.
  */
 
 import type { CSSResultOrNative } from 'lit';
@@ -22,6 +22,9 @@ import { styles } from './internal/divider-styles.cssresult.js';
  *
  * @tag md-divider
  * @final
+ *
+ * @cssprop --md-divider-color - The divider's color.
+ * @cssprop --md-divider-thickness - The divider's thickness.
  */
 export class MdDivider extends Divider {
   static override styles: CSSResultOrNative[] = [styles];

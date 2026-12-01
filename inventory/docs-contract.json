@@ -1,0 +1,4358 @@
+{
+  "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
+  "count": 41,
+  "documentedUnread": "A tag's documentedUnread names are listed by Material's docs page but read by no @material/web 2.5.0 stylesheet (they are only in the package's SCSS token files). They are data, not CSS properties: Substance does not document properties that do nothing.",
+  "license": "Apache-2.0",
+  "pages": {
+    "button": {
+      "path": "docs/components/button.md",
+      "sha256": "sha256:af7c8197f4c02aebffadca8e0e77c83699fb2cbe82011abbfa474f18286c45bf"
+    },
+    "checkbox": {
+      "path": "docs/components/checkbox.md",
+      "sha256": "sha256:bbe2bc3eb3ec21a3228c0d6e7855da87a37957a3fd3a536eef55342019c688b4"
+    },
+    "chip": {
+      "path": "docs/components/chip.md",
+      "sha256": "sha256:96c9a6ba5878b4093f5c9a4914bcfc58f6f2c93810a06d524d527730f6022fa9"
+    },
+    "dialog": {
+      "path": "docs/components/dialog.md",
+      "sha256": "sha256:ffd5b213078a177b41a69a24fb1b6779fa3289567c80349b70d50cac24b5d11a"
+    },
+    "divider": {
+      "path": "docs/components/divider.md",
+      "sha256": "sha256:2f76dfacdd98fd2e24b4a970b204b02097125d6668e0b2cfce6f4d850b90f3bc"
+    },
+    "elevation": {
+      "path": "docs/components/elevation.md",
+      "sha256": "sha256:8712b4a6f65e44b7d9e5429460f6fdbad999a1000d0f196474a283d78d595c84"
+    },
+    "fab": {
+      "path": "docs/components/fab.md",
+      "sha256": "sha256:531875282d9568c3e4b0bfc10c669d4b50608784fb6bfca798ec5e501ca25ac1"
+    },
+    "focus-ring": {
+      "path": "docs/components/focus-ring.md",
+      "sha256": "sha256:a117d47c06dc1fcf20ea22a6816956d1773ed67853cab553a3328aae1f172717"
+    },
+    "icon": {
+      "path": "docs/components/icon.md",
+      "sha256": "sha256:61ab58570bc21cc61fc398ffdc47042751fc3761549fe1c37bdb275a93c92d79"
+    },
+    "icon-button": {
+      "path": "docs/components/icon-button.md",
+      "sha256": "sha256:1b25a5610575fb4a8331bbc062dd6d3d81439f5e04de0173e5f133510131f654"
+    },
+    "list": {
+      "path": "docs/components/list.md",
+      "sha256": "sha256:683fc9179a338ecc6d8d9c65c66afa66873e26550929b272df2ee9491f8788cb"
+    },
+    "menu": {
+      "path": "docs/components/menu.md",
+      "sha256": "sha256:03c4930637debf93f305de84badf1c9a8739884117f35025ae3a3dd0a7562caf"
+    },
+    "progress": {
+      "path": "docs/components/progress.md",
+      "sha256": "sha256:119cc80162c1d7a6a96222f292fbcc9edccb7418036666ad0fb768232379c9b5"
+    },
+    "radio": {
+      "path": "docs/components/radio.md",
+      "sha256": "sha256:766e421abd714f62b718ce588b0f61e7e1c38437fcab5f15b41948e098e64812"
+    },
+    "ripple": {
+      "path": "docs/components/ripple.md",
+      "sha256": "sha256:7cd50300f3d58b3944577c0b644352e51c90179bb6961439822150f38b9d6ef0"
+    },
+    "select": {
+      "path": "docs/components/select.md",
+      "sha256": "sha256:ac47fb22a5b17ae433430b76908fa87bd5b1a56beace1e905a41864a24a862f5"
+    },
+    "slider": {
+      "path": "docs/components/slider.md",
+      "sha256": "sha256:0c5aa2b9aa18294fb4d86162aae206ac8feb149bc1ed269a59340b02e68745f2"
+    },
+    "switch": {
+      "path": "docs/components/switch.md",
+      "sha256": "sha256:098ec191a5aecdb917422beeb9ee1011d76497ff7876e2abdc4c1ee15ec8324d"
+    },
+    "tabs": {
+      "path": "docs/components/tabs.md",
+      "sha256": "sha256:c6d25d8046d246d16cbae515dd6aab727cc0ba9d331dd3380e5dbb417ebfe777"
+    },
+    "text-field": {
+      "path": "docs/components/text-field.md",
+      "sha256": "sha256:27f9d46062257c5812c89845390ed7b1243ce03b789cf12983542d333938336f"
+    }
+  },
+  "source": "material-components/material-web v2.5.0 docs/components",
+  "tags": {
+    "md-assist-chip": {
+      "api": true,
+      "class": "MdAssistChip",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-assist-chip-container-shape",
+        "--md-assist-chip-icon-size",
+        "--md-assist-chip-label-text-color",
+        "--md-assist-chip-label-text-font",
+        "--md-assist-chip-outline-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "update-focus",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "chip",
+      "properties": [
+        {
+          "attribute": "elevated",
+          "default": "false",
+          "name": "elevated",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "always-focusable",
+          "default": "false",
+          "name": "alwaysFocusable",
+          "type": "boolean"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        "icon"
+      ]
+    },
+    "md-branded-fab": {
+      "api": true,
+      "class": "MdBrandedFab",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-fab-branded-container-color",
+        "--md-fab-branded-container-shape",
+        "--md-fab-branded-icon-size",
+        "--md-fab-branded-label-text-font"
+      ],
+      "events": [],
+      "methods": [
+        {
+          "name": "getRenderClasses",
+          "parameters": [],
+          "returns": "{ primary: boolean; secondary: boolean; tertiary: boolean; small: boolean; lowered: boolean; large: boolean; extended: boolean; }"
+        }
+      ],
+      "page": "fab",
+      "properties": [
+        {
+          "attribute": "variant",
+          "default": "'surface'",
+          "name": "variant",
+          "type": "FabVariant"
+        },
+        {
+          "attribute": "size",
+          "default": "'medium'",
+          "name": "size",
+          "type": "FabSize"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "lowered",
+          "default": "false",
+          "name": "lowered",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        "icon"
+      ]
+    },
+    "md-checkbox": {
+      "api": true,
+      "class": "MdCheckbox",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-checkbox-container-shape",
+        "--md-checkbox-outline-color",
+        "--md-checkbox-selected-container-color",
+        "--md-checkbox-selected-icon-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        }
+      ],
+      "methods": [
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "checkValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "reportValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "setCustomValidity",
+          "parameters": [
+            "error"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "checkbox",
+      "properties": [
+        {
+          "attribute": "checked",
+          "default": "false",
+          "name": "checked",
+          "type": "boolean"
+        },
+        {
+          "attribute": "indeterminate",
+          "default": "false",
+          "name": "indeterminate",
+          "type": "boolean"
+        },
+        {
+          "attribute": "required",
+          "default": "false",
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "attribute": "value",
+          "default": "'on'",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validity",
+          "type": "ValidityState"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validationMessage",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "willValidate",
+          "type": "boolean"
+        }
+      ],
+      "slots": []
+    },
+    "md-chip-set": {
+      "api": true,
+      "class": "MdChipSet",
+      "cssParts": [],
+      "cssProperties": [],
+      "events": [],
+      "methods": [],
+      "page": "chip",
+      "properties": [
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "chips",
+          "type": "Chip[]"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-circular-progress": {
+      "api": true,
+      "class": "MdCircularProgress",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-circular-progress-active-indicator-color",
+        "--md-circular-progress-active-indicator-width",
+        "--md-circular-progress-size"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "progress",
+      "properties": [
+        {
+          "attribute": "value",
+          "default": "0",
+          "name": "value",
+          "type": "number"
+        },
+        {
+          "attribute": "max",
+          "default": "1",
+          "name": "max",
+          "type": "number"
+        },
+        {
+          "attribute": "indeterminate",
+          "default": "false",
+          "name": "indeterminate",
+          "type": "boolean"
+        },
+        {
+          "attribute": "four-color",
+          "default": "false",
+          "name": "fourColor",
+          "type": "boolean"
+        }
+      ],
+      "slots": []
+    },
+    "md-dialog": {
+      "api": true,
+      "class": "MdDialog",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-dialog-container-color",
+        "--md-dialog-headline-color",
+        "--md-dialog-headline-font",
+        "--md-dialog-supporting-text-color",
+        "--md-dialog-supporting-text-font"
+      ],
+      "events": [
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "open",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "opened",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "close",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "closed",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "cancel",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "show",
+          "parameters": [],
+          "returns": "Promise<void>"
+        },
+        {
+          "name": "close",
+          "parameters": [
+            "returnValue"
+          ],
+          "returns": "Promise<void>"
+        }
+      ],
+      "page": "dialog",
+      "properties": [
+        {
+          "attribute": "quick",
+          "default": "false",
+          "name": "quick",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "''",
+          "name": "returnValue",
+          "type": "string"
+        },
+        {
+          "attribute": "type",
+          "default": "undefined",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "no-focus-trap",
+          "default": "false",
+          "name": "noFocusTrap",
+          "type": "boolean"
+        },
+        {
+          "attribute": "open",
+          "default": "undefined",
+          "name": "open",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "function { ... }",
+          "name": "getOpenAnimation",
+          "type": "() => DialogAnimation"
+        },
+        {
+          "attribute": null,
+          "default": "function { ... }",
+          "name": "getCloseAnimation",
+          "type": "() => DialogAnimation"
+        }
+      ],
+      "slots": [
+        "actions",
+        "content",
+        "headline"
+      ]
+    },
+    "md-divider": {
+      "api": true,
+      "class": "MdDivider",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-divider-color",
+        "--md-divider-thickness"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "divider",
+      "properties": [
+        {
+          "attribute": "inset",
+          "default": "false",
+          "name": "inset",
+          "type": "boolean"
+        },
+        {
+          "attribute": "inset-start",
+          "default": "false",
+          "name": "insetStart",
+          "type": "boolean"
+        },
+        {
+          "attribute": "inset-end",
+          "default": "false",
+          "name": "insetEnd",
+          "type": "boolean"
+        }
+      ],
+      "slots": []
+    },
+    "md-elevated-button": {
+      "api": true,
+      "class": "MdElevatedButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-elevated-button-container-color",
+        "--md-elevated-button-container-shape",
+        "--md-elevated-button-label-text-color",
+        "--md-elevated-button-label-text-font"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "trailing-icon",
+          "default": "false",
+          "name": "trailingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-elevation": {
+      "api": false,
+      "class": "MdElevation",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-elevation-level",
+        "--md-elevation-shadow-color"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "elevation",
+      "properties": [],
+      "slots": []
+    },
+    "md-fab": {
+      "api": true,
+      "class": "MdFab",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-fab-container-color",
+        "--md-fab-container-shape",
+        "--md-fab-icon-color",
+        "--md-fab-icon-size",
+        "--md-fab-label-text-font",
+        "--md-fab-large-container-shape",
+        "--md-fab-large-icon-size",
+        "--md-fab-lowered-container-color",
+        "--md-fab-small-container-shape",
+        "--md-fab-small-icon-size"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "fab",
+      "properties": [
+        {
+          "attribute": "variant",
+          "default": "'surface'",
+          "name": "variant",
+          "type": "FabVariant"
+        },
+        {
+          "attribute": "size",
+          "default": "'medium'",
+          "name": "size",
+          "type": "FabSize"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "lowered",
+          "default": "false",
+          "name": "lowered",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        "icon"
+      ]
+    },
+    "md-filled-button": {
+      "api": true,
+      "class": "MdFilledButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-filled-button-container-color",
+        "--md-filled-button-container-shape",
+        "--md-filled-button-label-text-color",
+        "--md-filled-button-label-text-font"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "trailing-icon",
+          "default": "false",
+          "name": "trailingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-filled-icon-button": {
+      "api": true,
+      "class": "MdFilledIconButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-filled-icon-button-container-height",
+        "--md-filled-icon-button-container-shape",
+        "--md-filled-icon-button-container-width",
+        "--md-filled-icon-button-icon-size",
+        "--md-filled-icon-button-selected-container-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "icon-button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "flip-icon-in-rtl",
+          "default": "false",
+          "name": "flipIconInRtl",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | LinkTarget"
+        },
+        {
+          "attribute": "aria-label-selected",
+          "default": "''",
+          "name": "ariaLabelSelected",
+          "type": "string"
+        },
+        {
+          "attribute": "toggle",
+          "default": "false",
+          "name": "toggle",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        "",
+        "selected"
+      ]
+    },
+    "md-filled-select": {
+      "api": true,
+      "class": "MdFilledSelect",
+      "cssParts": [
+        "menu"
+      ],
+      "cssProperties": [
+        "--md-filled-select-text-field-container-color",
+        "--md-filled-select-text-field-container-shape",
+        "--md-filled-select-text-field-input-text-color",
+        "--md-filled-select-text-field-input-text-font"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "opening",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "opened",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "closing",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "closed",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "select",
+          "parameters": [
+            "value"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "selectIndex",
+          "parameters": [
+            "index"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "reset",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "showPicker",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "getUpdateComplete",
+          "parameters": [],
+          "returns": "Promise<boolean>"
+        },
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "click",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "checkValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "reportValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "setCustomValidity",
+          "parameters": [
+            "error"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "select",
+      "properties": [
+        {
+          "attribute": "quick",
+          "default": "false",
+          "name": "quick",
+          "type": "boolean"
+        },
+        {
+          "attribute": "required",
+          "default": "false",
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "attribute": "error-text",
+          "default": "''",
+          "name": "errorText",
+          "type": "string"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "no-asterisk",
+          "default": "false",
+          "name": "noAsterisk",
+          "type": "boolean"
+        },
+        {
+          "attribute": "supporting-text",
+          "default": "''",
+          "name": "supportingText",
+          "type": "string"
+        },
+        {
+          "attribute": "error",
+          "default": "false",
+          "name": "error",
+          "type": "boolean"
+        },
+        {
+          "attribute": "menu-positioning",
+          "default": "'popover'",
+          "name": "menuPositioning",
+          "type": "\"absolute\" | \"fixed\" | \"popover\""
+        },
+        {
+          "attribute": "clamp-menu-width",
+          "default": "false",
+          "name": "clampMenuWidth",
+          "type": "boolean"
+        },
+        {
+          "attribute": "typeahead-delay",
+          "default": "DEFAULT_TYPEAHEAD_BUFFER_TIME",
+          "name": "typeaheadDelay",
+          "type": "number"
+        },
+        {
+          "attribute": "has-leading-icon",
+          "default": "false",
+          "name": "hasLeadingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "display-text",
+          "default": "''",
+          "name": "displayText",
+          "type": "string"
+        },
+        {
+          "attribute": "menu-align",
+          "default": "'start'",
+          "name": "menuAlign",
+          "type": "\"start\" | \"end\""
+        },
+        {
+          "attribute": "value",
+          "default": "undefined",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": "selected-index",
+          "default": "undefined",
+          "name": "selectedIndex",
+          "type": "number"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "options",
+          "type": "SelectOption[]"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectedOptions",
+          "type": "SelectOption[]"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validity",
+          "type": "ValidityState"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validationMessage",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "willValidate",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-filled-text-field": {
+      "api": true,
+      "class": "MdFilledTextField",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-filled-text-field-container-color",
+        "--md-filled-text-field-container-shape",
+        "--md-filled-text-field-focus-active-indicator-color",
+        "--md-filled-text-field-input-text-font",
+        "--md-filled-text-field-label-text-font"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "select",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        }
+      ],
+      "methods": [
+        {
+          "name": "select",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "setRangeText",
+          "parameters": [
+            "args"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "setSelectionRange",
+          "parameters": [
+            "start",
+            "end",
+            "direction"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "showPicker",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "stepDown",
+          "parameters": [
+            "stepDecrement"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "stepUp",
+          "parameters": [
+            "stepIncrement"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "reset",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "checkValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "reportValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "setCustomValidity",
+          "parameters": [
+            "error"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "text-field",
+      "properties": [
+        {
+          "attribute": "error",
+          "default": "false",
+          "name": "error",
+          "type": "boolean"
+        },
+        {
+          "attribute": "error-text",
+          "default": "''",
+          "name": "errorText",
+          "type": "string"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "no-asterisk",
+          "default": "false",
+          "name": "noAsterisk",
+          "type": "boolean"
+        },
+        {
+          "attribute": "required",
+          "default": "false",
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": "prefix-text",
+          "default": "''",
+          "name": "prefixText",
+          "type": "string"
+        },
+        {
+          "attribute": "suffix-text",
+          "default": "''",
+          "name": "suffixText",
+          "type": "string"
+        },
+        {
+          "attribute": "has-leading-icon",
+          "default": "false",
+          "name": "hasLeadingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-trailing-icon",
+          "default": "false",
+          "name": "hasTrailingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "supporting-text",
+          "default": "''",
+          "name": "supportingText",
+          "type": "string"
+        },
+        {
+          "attribute": "text-direction",
+          "default": "''",
+          "name": "textDirection",
+          "type": "string"
+        },
+        {
+          "attribute": "rows",
+          "default": "2",
+          "name": "rows",
+          "type": "number"
+        },
+        {
+          "attribute": "cols",
+          "default": "20",
+          "name": "cols",
+          "type": "number"
+        },
+        {
+          "attribute": "inputmode",
+          "default": "''",
+          "name": "inputMode",
+          "type": "string"
+        },
+        {
+          "attribute": "max",
+          "default": "''",
+          "name": "max",
+          "type": "string"
+        },
+        {
+          "attribute": "maxlength",
+          "default": "-1",
+          "name": "maxLength",
+          "type": "number"
+        },
+        {
+          "attribute": "min",
+          "default": "''",
+          "name": "min",
+          "type": "string"
+        },
+        {
+          "attribute": "minlength",
+          "default": "-1",
+          "name": "minLength",
+          "type": "number"
+        },
+        {
+          "attribute": "no-spinner",
+          "default": "false",
+          "name": "noSpinner",
+          "type": "boolean"
+        },
+        {
+          "attribute": "pattern",
+          "default": "''",
+          "name": "pattern",
+          "type": "string"
+        },
+        {
+          "attribute": "placeholder",
+          "default": "''",
+          "name": "placeholder",
+          "type": "string"
+        },
+        {
+          "attribute": "readonly",
+          "default": "false",
+          "name": "readOnly",
+          "type": "boolean"
+        },
+        {
+          "attribute": "multiple",
+          "default": "false",
+          "name": "multiple",
+          "type": "boolean"
+        },
+        {
+          "attribute": "step",
+          "default": "''",
+          "name": "step",
+          "type": "string"
+        },
+        {
+          "attribute": "type",
+          "default": "'text'",
+          "name": "type",
+          "type": "TextFieldType | UnsupportedTextFieldType"
+        },
+        {
+          "attribute": "autocomplete",
+          "default": "''",
+          "name": "autocomplete",
+          "type": "string"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectionDirection",
+          "type": "\"none\" | \"forward\" | \"backward\""
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectionEnd",
+          "type": "number"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectionStart",
+          "type": "number"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "valueAsNumber",
+          "type": "number"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "valueAsDate",
+          "type": "Date"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validity",
+          "type": "ValidityState"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validationMessage",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "willValidate",
+          "type": "boolean"
+        }
+      ],
+      "slots": []
+    },
+    "md-filled-tonal-button": {
+      "api": true,
+      "class": "MdFilledTonalButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-filled-tonal-button-container-color",
+        "--md-filled-tonal-button-container-shape",
+        "--md-filled-tonal-button-label-text-color",
+        "--md-filled-tonal-button-label-text-font"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "trailing-icon",
+          "default": "false",
+          "name": "trailingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        "",
+        "icon"
+      ]
+    },
+    "md-filled-tonal-icon-button": {
+      "api": true,
+      "class": "MdFilledTonalIconButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-filled-tonal-icon-button-container-height",
+        "--md-filled-tonal-icon-button-container-shape",
+        "--md-filled-tonal-icon-button-container-width",
+        "--md-filled-tonal-icon-button-icon-size",
+        "--md-filled-tonal-icon-button-selected-container-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "icon-button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "flip-icon-in-rtl",
+          "default": "false",
+          "name": "flipIconInRtl",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | LinkTarget"
+        },
+        {
+          "attribute": "aria-label-selected",
+          "default": "''",
+          "name": "ariaLabelSelected",
+          "type": "string"
+        },
+        {
+          "attribute": "toggle",
+          "default": "false",
+          "name": "toggle",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        "",
+        "selected"
+      ]
+    },
+    "md-filter-chip": {
+      "api": true,
+      "class": "MdFilterChip",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-filter-chip-container-shape",
+        "--md-filter-chip-icon-size",
+        "--md-filter-chip-label-text-color",
+        "--md-filter-chip-label-text-font",
+        "--md-filter-chip-outline-color",
+        "--md-filter-chip-selected-container-color"
+      ],
+      "events": [
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "remove",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "update-focus",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "chip",
+      "properties": [
+        {
+          "attribute": "elevated",
+          "default": "false",
+          "name": "elevated",
+          "type": "boolean"
+        },
+        {
+          "attribute": "removable",
+          "default": "false",
+          "name": "removable",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-selected-icon",
+          "default": "false",
+          "name": "hasSelectedIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "always-focusable",
+          "default": "false",
+          "name": "alwaysFocusable",
+          "type": "boolean"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "handleTrailingActionFocus",
+          "type": "() => void"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "ariaLabelRemove",
+          "type": "string"
+        }
+      ],
+      "slots": [
+        "icon",
+        "selected-icon"
+      ]
+    },
+    "md-focus-ring": {
+      "api": true,
+      "class": "MdFocusRing",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-focus-ring-color",
+        "--md-focus-ring-shape",
+        "--md-focus-ring-width"
+      ],
+      "events": [
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "visibility-changed",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "attach",
+          "parameters": [
+            "control"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "detach",
+          "parameters": [],
+          "returns": "void"
+        }
+      ],
+      "page": "focus-ring",
+      "properties": [
+        {
+          "attribute": "visible",
+          "default": "false",
+          "name": "visible",
+          "type": "boolean"
+        },
+        {
+          "attribute": "inward",
+          "default": "false",
+          "name": "inward",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "htmlFor",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "control",
+          "type": "HTMLElement"
+        }
+      ],
+      "slots": []
+    },
+    "md-icon": {
+      "api": false,
+      "class": "MdIcon",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-icon-font",
+        "--md-icon-size"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "icon",
+      "properties": [],
+      "slots": [
+        ""
+      ]
+    },
+    "md-icon-button": {
+      "api": true,
+      "class": "MdIconButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-icon-button-icon-color",
+        "--md-icon-button-icon-size",
+        "--md-icon-button-state-layer-shape"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "icon-button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "flip-icon-in-rtl",
+          "default": "false",
+          "name": "flipIconInRtl",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | LinkTarget"
+        },
+        {
+          "attribute": "aria-label-selected",
+          "default": "''",
+          "name": "ariaLabelSelected",
+          "type": "string"
+        },
+        {
+          "attribute": "toggle",
+          "default": "false",
+          "name": "toggle",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        "",
+        "selected"
+      ]
+    },
+    "md-input-chip": {
+      "api": true,
+      "class": "MdInputChip",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-input-chip-container-shape",
+        "--md-input-chip-icon-size",
+        "--md-input-chip-label-text-color",
+        "--md-input-chip-label-text-font",
+        "--md-input-chip-outline-color"
+      ],
+      "events": [
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "remove",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "update-focus",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "chip",
+      "properties": [
+        {
+          "attribute": "avatar",
+          "default": "false",
+          "name": "avatar",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "remove-only",
+          "default": "false",
+          "name": "removeOnly",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "always-focusable",
+          "default": "false",
+          "name": "alwaysFocusable",
+          "type": "boolean"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "handleTrailingActionFocus",
+          "type": "() => void"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "ariaLabelRemove",
+          "type": "string"
+        }
+      ],
+      "slots": [
+        "icon"
+      ]
+    },
+    "md-linear-progress": {
+      "api": true,
+      "class": "MdLinearProgress",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-linear-progress-active-indicator-color",
+        "--md-linear-progress-active-indicator-height",
+        "--md-linear-progress-track-color",
+        "--md-linear-progress-track-height",
+        "--md-linear-progress-track-shape"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "progress",
+      "properties": [
+        {
+          "attribute": "buffer",
+          "default": "0",
+          "name": "buffer",
+          "type": "number"
+        },
+        {
+          "attribute": "value",
+          "default": "0",
+          "name": "value",
+          "type": "number"
+        },
+        {
+          "attribute": "max",
+          "default": "1",
+          "name": "max",
+          "type": "number"
+        },
+        {
+          "attribute": "indeterminate",
+          "default": "false",
+          "name": "indeterminate",
+          "type": "boolean"
+        },
+        {
+          "attribute": "four-color",
+          "default": "false",
+          "name": "fourColor",
+          "type": "boolean"
+        }
+      ],
+      "slots": []
+    },
+    "md-list": {
+      "api": true,
+      "class": "MdList",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-list-container-color"
+      ],
+      "events": [],
+      "methods": [
+        {
+          "name": "activateNextItem",
+          "parameters": [],
+          "returns": "ListItem"
+        },
+        {
+          "name": "activatePreviousItem",
+          "parameters": [],
+          "returns": "ListItem"
+        }
+      ],
+      "page": "list",
+      "properties": [
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "items",
+          "type": "ListItem[]"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-list-item": {
+      "api": true,
+      "class": "MdListItem",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-list-item-label-text-color",
+        "--md-list-item-label-text-font",
+        "--md-list-item-leading-icon-color",
+        "--md-list-item-supporting-text-color",
+        "--md-list-item-supporting-text-font",
+        "--md-list-item-trailing-icon-color",
+        "--md-list-item-trailing-supporting-text-color",
+        "--md-list-item-trailing-supporting-text-font"
+      ],
+      "documentedUnread": [
+        "--md-list-item-container-shape",
+        "--md-list-item-leading-avatar-color",
+        "--md-list-item-leading-avatar-label-color",
+        "--md-list-item-leading-avatar-label-font",
+        "--md-list-item-leading-avatar-shape",
+        "--md-list-item-leading-avatar-size",
+        "--md-list-item-leading-icon-size",
+        "--md-list-item-leading-image-height",
+        "--md-list-item-leading-image-shape",
+        "--md-list-item-leading-image-width",
+        "--md-list-item-trailing-icon-size"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "request-activation",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "click",
+          "parameters": [],
+          "returns": "void"
+        }
+      ],
+      "page": "list",
+      "properties": [
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'text'",
+          "name": "type",
+          "type": "ListItemType"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        }
+      ],
+      "slots": [
+        "",
+        "end",
+        "headline",
+        "start",
+        "supporting-text",
+        "trailing-supporting-text"
+      ]
+    },
+    "md-menu": {
+      "api": true,
+      "class": "MdMenu",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-menu-container-color",
+        "--md-menu-container-shape"
+      ],
+      "events": [
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "opening",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "opened",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "closing",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "closed",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "getBoundingClientRect",
+          "parameters": [],
+          "returns": "DOMRect"
+        },
+        {
+          "name": "getClientRects",
+          "parameters": [],
+          "returns": "DOMRectList"
+        },
+        {
+          "name": "close",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "show",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "activateNextItem",
+          "parameters": [],
+          "returns": "MenuItem"
+        },
+        {
+          "name": "activatePreviousItem",
+          "parameters": [],
+          "returns": "MenuItem"
+        },
+        {
+          "name": "reposition",
+          "parameters": [],
+          "returns": "void"
+        }
+      ],
+      "page": "menu",
+      "properties": [
+        {
+          "attribute": "anchor",
+          "default": "''",
+          "name": "anchor",
+          "type": "string"
+        },
+        {
+          "attribute": "positioning",
+          "default": "'absolute'",
+          "name": "positioning",
+          "type": "\"absolute\" | \"fixed\" | \"document\" | \"popover\""
+        },
+        {
+          "attribute": "quick",
+          "default": "false",
+          "name": "quick",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-overflow",
+          "default": "false",
+          "name": "hasOverflow",
+          "type": "boolean"
+        },
+        {
+          "attribute": "open",
+          "default": "false",
+          "name": "open",
+          "type": "boolean"
+        },
+        {
+          "attribute": "x-offset",
+          "default": "0",
+          "name": "xOffset",
+          "type": "number"
+        },
+        {
+          "attribute": "y-offset",
+          "default": "0",
+          "name": "yOffset",
+          "type": "number"
+        },
+        {
+          "attribute": "no-horizontal-flip",
+          "default": "false",
+          "name": "noHorizontalFlip",
+          "type": "boolean"
+        },
+        {
+          "attribute": "no-vertical-flip",
+          "default": "false",
+          "name": "noVerticalFlip",
+          "type": "boolean"
+        },
+        {
+          "attribute": "typeahead-delay",
+          "default": "200",
+          "name": "typeaheadDelay",
+          "type": "number"
+        },
+        {
+          "attribute": "anchor-corner",
+          "default": "Corner.END_START",
+          "name": "anchorCorner",
+          "type": "Corner"
+        },
+        {
+          "attribute": "menu-corner",
+          "default": "Corner.START_START",
+          "name": "menuCorner",
+          "type": "Corner"
+        },
+        {
+          "attribute": "stay-open-on-outside-click",
+          "default": "false",
+          "name": "stayOpenOnOutsideClick",
+          "type": "boolean"
+        },
+        {
+          "attribute": "stay-open-on-focusout",
+          "default": "false",
+          "name": "stayOpenOnFocusout",
+          "type": "boolean"
+        },
+        {
+          "attribute": "skip-restore-focus",
+          "default": "false",
+          "name": "skipRestoreFocus",
+          "type": "boolean"
+        },
+        {
+          "attribute": "default-focus",
+          "default": "FocusState.FIRST_ITEM",
+          "name": "defaultFocus",
+          "type": "FocusState"
+        },
+        {
+          "attribute": "no-navigation-wrap",
+          "default": "false",
+          "name": "noNavigationWrap",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "false",
+          "name": "isSubmenu",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "function { ... }",
+          "name": "typeaheadController",
+          "type": "TypeaheadController"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "anchorElement",
+          "type": "HTMLElement & Partial<SurfacePositionTarget>"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "items",
+          "type": "MenuItem[]"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-menu-item": {
+      "api": true,
+      "class": "MdMenuItem",
+      "cssParts": [
+        "focus-ring"
+      ],
+      "cssProperties": [
+        "--md-menu-item-container-color",
+        "--md-menu-item-selected-container-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "close-menu",
+          "type": "CustomEvent<{initiator: SelectOption, reason: Reason, itemPath: SelectOption[]}>"
+        }
+      ],
+      "methods": [],
+      "page": "menu",
+      "properties": [
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'menuitem'",
+          "name": "type",
+          "type": "MenuItemType"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "keep-open",
+          "default": "false",
+          "name": "keepOpen",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "typeaheadText",
+          "type": "string"
+        }
+      ],
+      "slots": [
+        "end",
+        "headline",
+        "start"
+      ]
+    },
+    "md-outlined-button": {
+      "api": true,
+      "class": "MdOutlinedButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-outlined-button-container-shape",
+        "--md-outlined-button-label-text-color",
+        "--md-outlined-button-label-text-font",
+        "--md-outlined-button-outline-color"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "trailing-icon",
+          "default": "false",
+          "name": "trailingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-outlined-icon-button": {
+      "api": true,
+      "class": "MdOutlinedIconButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-outlined-icon-button-container-height",
+        "--md-outlined-icon-button-container-shape",
+        "--md-outlined-icon-button-container-width",
+        "--md-outlined-icon-button-icon-size",
+        "--md-outlined-icon-button-outline-color",
+        "--md-outlined-icon-button-outline-width"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "icon-button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "flip-icon-in-rtl",
+          "default": "false",
+          "name": "flipIconInRtl",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | LinkTarget"
+        },
+        {
+          "attribute": "aria-label-selected",
+          "default": "''",
+          "name": "ariaLabelSelected",
+          "type": "string"
+        },
+        {
+          "attribute": "toggle",
+          "default": "false",
+          "name": "toggle",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        "",
+        "selected"
+      ]
+    },
+    "md-outlined-select": {
+      "api": true,
+      "class": "MdOutlinedSelect",
+      "cssParts": [
+        "menu"
+      ],
+      "cssProperties": [
+        "--md-outlined-select-text-field-container-shape",
+        "--md-outlined-select-text-field-input-text-color",
+        "--md-outlined-select-text-field-input-text-font",
+        "--md-outlined-select-text-field-outline-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "opening",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "opened",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "closing",
+          "type": "Event"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "closed",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "select",
+          "parameters": [
+            "value"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "selectIndex",
+          "parameters": [
+            "index"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "reset",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "showPicker",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "getUpdateComplete",
+          "parameters": [],
+          "returns": "Promise<boolean>"
+        },
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "click",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "checkValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "reportValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "setCustomValidity",
+          "parameters": [
+            "error"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "select",
+      "properties": [
+        {
+          "attribute": "quick",
+          "default": "false",
+          "name": "quick",
+          "type": "boolean"
+        },
+        {
+          "attribute": "required",
+          "default": "false",
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "attribute": "error-text",
+          "default": "''",
+          "name": "errorText",
+          "type": "string"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "no-asterisk",
+          "default": "false",
+          "name": "noAsterisk",
+          "type": "boolean"
+        },
+        {
+          "attribute": "supporting-text",
+          "default": "''",
+          "name": "supportingText",
+          "type": "string"
+        },
+        {
+          "attribute": "error",
+          "default": "false",
+          "name": "error",
+          "type": "boolean"
+        },
+        {
+          "attribute": "menu-positioning",
+          "default": "'popover'",
+          "name": "menuPositioning",
+          "type": "\"absolute\" | \"fixed\" | \"popover\""
+        },
+        {
+          "attribute": "clamp-menu-width",
+          "default": "false",
+          "name": "clampMenuWidth",
+          "type": "boolean"
+        },
+        {
+          "attribute": "typeahead-delay",
+          "default": "DEFAULT_TYPEAHEAD_BUFFER_TIME",
+          "name": "typeaheadDelay",
+          "type": "number"
+        },
+        {
+          "attribute": "has-leading-icon",
+          "default": "false",
+          "name": "hasLeadingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "display-text",
+          "default": "''",
+          "name": "displayText",
+          "type": "string"
+        },
+        {
+          "attribute": "menu-align",
+          "default": "'start'",
+          "name": "menuAlign",
+          "type": "\"start\" | \"end\""
+        },
+        {
+          "attribute": "value",
+          "default": "undefined",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": "selected-index",
+          "default": "undefined",
+          "name": "selectedIndex",
+          "type": "number"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "options",
+          "type": "SelectOption[]"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectedOptions",
+          "type": "SelectOption[]"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validity",
+          "type": "ValidityState"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validationMessage",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "willValidate",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-outlined-text-field": {
+      "api": true,
+      "class": "MdOutlinedTextField",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-outlined-text-field-container-shape",
+        "--md-outlined-text-field-focus-outline-color",
+        "--md-outlined-text-field-input-text-font",
+        "--md-outlined-text-field-label-text-font"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "select",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        }
+      ],
+      "methods": [
+        {
+          "name": "select",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "setRangeText",
+          "parameters": [
+            "args"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "setSelectionRange",
+          "parameters": [
+            "start",
+            "end",
+            "direction"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "showPicker",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "stepDown",
+          "parameters": [
+            "stepDecrement"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "stepUp",
+          "parameters": [
+            "stepIncrement"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "reset",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "checkValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "reportValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "setCustomValidity",
+          "parameters": [
+            "error"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "text-field",
+      "properties": [
+        {
+          "attribute": "error",
+          "default": "false",
+          "name": "error",
+          "type": "boolean"
+        },
+        {
+          "attribute": "error-text",
+          "default": "''",
+          "name": "errorText",
+          "type": "string"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "no-asterisk",
+          "default": "false",
+          "name": "noAsterisk",
+          "type": "boolean"
+        },
+        {
+          "attribute": "required",
+          "default": "false",
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": "prefix-text",
+          "default": "''",
+          "name": "prefixText",
+          "type": "string"
+        },
+        {
+          "attribute": "suffix-text",
+          "default": "''",
+          "name": "suffixText",
+          "type": "string"
+        },
+        {
+          "attribute": "has-leading-icon",
+          "default": "false",
+          "name": "hasLeadingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-trailing-icon",
+          "default": "false",
+          "name": "hasTrailingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "supporting-text",
+          "default": "''",
+          "name": "supportingText",
+          "type": "string"
+        },
+        {
+          "attribute": "text-direction",
+          "default": "''",
+          "name": "textDirection",
+          "type": "string"
+        },
+        {
+          "attribute": "rows",
+          "default": "2",
+          "name": "rows",
+          "type": "number"
+        },
+        {
+          "attribute": "cols",
+          "default": "20",
+          "name": "cols",
+          "type": "number"
+        },
+        {
+          "attribute": "inputmode",
+          "default": "''",
+          "name": "inputMode",
+          "type": "string"
+        },
+        {
+          "attribute": "max",
+          "default": "''",
+          "name": "max",
+          "type": "string"
+        },
+        {
+          "attribute": "maxlength",
+          "default": "-1",
+          "name": "maxLength",
+          "type": "number"
+        },
+        {
+          "attribute": "min",
+          "default": "''",
+          "name": "min",
+          "type": "string"
+        },
+        {
+          "attribute": "minlength",
+          "default": "-1",
+          "name": "minLength",
+          "type": "number"
+        },
+        {
+          "attribute": "no-spinner",
+          "default": "false",
+          "name": "noSpinner",
+          "type": "boolean"
+        },
+        {
+          "attribute": "pattern",
+          "default": "''",
+          "name": "pattern",
+          "type": "string"
+        },
+        {
+          "attribute": "placeholder",
+          "default": "''",
+          "name": "placeholder",
+          "type": "string"
+        },
+        {
+          "attribute": "readonly",
+          "default": "false",
+          "name": "readOnly",
+          "type": "boolean"
+        },
+        {
+          "attribute": "multiple",
+          "default": "false",
+          "name": "multiple",
+          "type": "boolean"
+        },
+        {
+          "attribute": "step",
+          "default": "''",
+          "name": "step",
+          "type": "string"
+        },
+        {
+          "attribute": "type",
+          "default": "'text'",
+          "name": "type",
+          "type": "TextFieldType | UnsupportedTextFieldType"
+        },
+        {
+          "attribute": "autocomplete",
+          "default": "''",
+          "name": "autocomplete",
+          "type": "string"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectionDirection",
+          "type": "\"none\" | \"forward\" | \"backward\""
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectionEnd",
+          "type": "number"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "selectionStart",
+          "type": "number"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "valueAsNumber",
+          "type": "number"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "valueAsDate",
+          "type": "Date"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validity",
+          "type": "ValidityState"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validationMessage",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "willValidate",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        "leading-icon",
+        "trailing-icon"
+      ]
+    },
+    "md-primary-tab": {
+      "api": true,
+      "class": "MdPrimaryTab",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-primary-tab-active-indicator-color",
+        "--md-primary-tab-container-color",
+        "--md-primary-tab-container-shape",
+        "--md-primary-tab-icon-color",
+        "--md-primary-tab-label-text-font"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "tabs",
+      "properties": [
+        {
+          "attribute": "inline-icon",
+          "default": "false",
+          "name": "inlineIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "md-tab",
+          "default": "true",
+          "name": "isTab",
+          "type": "boolean"
+        },
+        {
+          "attribute": "active",
+          "default": "false",
+          "name": "active",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "icon-only",
+          "default": "false",
+          "name": "iconOnly",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "undefined",
+          "name": "selected",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        "",
+        "icon"
+      ]
+    },
+    "md-radio": {
+      "api": true,
+      "class": "MdRadio",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-radio-icon-color",
+        "--md-radio-icon-size",
+        "--md-radio-selected-icon-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "change",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "checkValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "reportValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "setCustomValidity",
+          "parameters": [
+            "error"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "radio",
+      "properties": [
+        {
+          "attribute": "required",
+          "default": "false",
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "attribute": "value",
+          "default": "'on'",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": "checked",
+          "default": "undefined",
+          "name": "checked",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validity",
+          "type": "ValidityState"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validationMessage",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "willValidate",
+          "type": "boolean"
+        }
+      ],
+      "slots": []
+    },
+    "md-ripple": {
+      "api": true,
+      "class": "MdRipple",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-ripple-hover-color",
+        "--md-ripple-pressed-color"
+      ],
+      "events": [],
+      "methods": [
+        {
+          "name": "attach",
+          "parameters": [
+            "control"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "detach",
+          "parameters": [],
+          "returns": "void"
+        }
+      ],
+      "page": "ripple",
+      "properties": [
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "htmlFor",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "control",
+          "type": "HTMLElement"
+        }
+      ],
+      "slots": []
+    },
+    "md-secondary-tab": {
+      "api": true,
+      "class": "MdSecondaryTab",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-secondary-tab-active-indicator-color",
+        "--md-secondary-tab-container-color",
+        "--md-secondary-tab-container-shape",
+        "--md-secondary-tab-icon-color",
+        "--md-secondary-tab-label-text-font"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "tabs",
+      "properties": [
+        {
+          "attribute": "md-tab",
+          "default": "true",
+          "name": "isTab",
+          "type": "boolean"
+        },
+        {
+          "attribute": "active",
+          "default": "false",
+          "name": "active",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "icon-only",
+          "default": "false",
+          "name": "iconOnly",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "undefined",
+          "name": "selected",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        "",
+        "icon"
+      ]
+    },
+    "md-select-option": {
+      "api": true,
+      "class": "MdSelectOption",
+      "cssParts": [],
+      "cssProperties": [],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "close-menu",
+          "type": "CustomEvent<{initiator: SelectOption, reason: Reason, itemPath: SelectOption[]}>"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "request-selection",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "request-deselection",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "select",
+      "properties": [
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "'option' as const",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "typeaheadText",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "displayText",
+          "type": "string"
+        }
+      ],
+      "slots": [
+        "headline"
+      ]
+    },
+    "md-slider": {
+      "api": true,
+      "class": "MdSlider",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-slider-active-track-color",
+        "--md-slider-active-track-shape",
+        "--md-slider-handle-color",
+        "--md-slider-handle-shape",
+        "--md-slider-inactive-track-color",
+        "--md-slider-inactive-track-shape"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "input",
+          "type": "InputEvent"
+        }
+      ],
+      "methods": [
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "slider",
+      "properties": [
+        {
+          "attribute": "min",
+          "default": "0",
+          "name": "min",
+          "type": "number"
+        },
+        {
+          "attribute": "max",
+          "default": "100",
+          "name": "max",
+          "type": "number"
+        },
+        {
+          "attribute": "value",
+          "default": "undefined",
+          "name": "value",
+          "type": "number"
+        },
+        {
+          "attribute": "value-start",
+          "default": "undefined",
+          "name": "valueStart",
+          "type": "number"
+        },
+        {
+          "attribute": "value-end",
+          "default": "undefined",
+          "name": "valueEnd",
+          "type": "number"
+        },
+        {
+          "attribute": "value-label",
+          "default": "''",
+          "name": "valueLabel",
+          "type": "string"
+        },
+        {
+          "attribute": "value-label-start",
+          "default": "''",
+          "name": "valueLabelStart",
+          "type": "string"
+        },
+        {
+          "attribute": "value-label-end",
+          "default": "''",
+          "name": "valueLabelEnd",
+          "type": "string"
+        },
+        {
+          "attribute": "aria-label-start",
+          "default": "''",
+          "name": "ariaLabelStart",
+          "type": "string"
+        },
+        {
+          "attribute": "aria-valuetext-start",
+          "default": "''",
+          "name": "ariaValueTextStart",
+          "type": "string"
+        },
+        {
+          "attribute": "aria-label-end",
+          "default": "''",
+          "name": "ariaLabelEnd",
+          "type": "string"
+        },
+        {
+          "attribute": "aria-valuetext-end",
+          "default": "''",
+          "name": "ariaValueTextEnd",
+          "type": "string"
+        },
+        {
+          "attribute": "step",
+          "default": "1",
+          "name": "step",
+          "type": "number"
+        },
+        {
+          "attribute": "ticks",
+          "default": "false",
+          "name": "ticks",
+          "type": "boolean"
+        },
+        {
+          "attribute": "labeled",
+          "default": "false",
+          "name": "labeled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "range",
+          "default": "false",
+          "name": "range",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "nameStart",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "nameEnd",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": []
+    },
+    "md-sub-menu": {
+      "api": true,
+      "class": "MdSubMenu",
+      "cssParts": [],
+      "cssProperties": [],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "deactivate-items",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "request-activation",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "deactivate-typeahead",
+          "type": "Event"
+        },
+        {
+          "bubbles": true,
+          "composed": true,
+          "name": "activate-typeahead",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "show",
+          "parameters": [],
+          "returns": "Promise<void>"
+        },
+        {
+          "name": "close",
+          "parameters": [],
+          "returns": "Promise<void>"
+        }
+      ],
+      "page": "menu",
+      "properties": [
+        {
+          "attribute": "anchor-corner",
+          "default": "Corner.START_END",
+          "name": "anchorCorner",
+          "type": "Corner"
+        },
+        {
+          "attribute": "menu-corner",
+          "default": "Corner.START_START",
+          "name": "menuCorner",
+          "type": "Corner"
+        },
+        {
+          "attribute": "hover-open-delay",
+          "default": "400",
+          "name": "hoverOpenDelay",
+          "type": "number"
+        },
+        {
+          "attribute": "hover-close-delay",
+          "default": "400",
+          "name": "hoverCloseDelay",
+          "type": "number"
+        },
+        {
+          "attribute": "md-sub-menu",
+          "default": "true",
+          "name": "isSubMenu",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "item",
+          "type": "MenuItem"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "menu",
+          "type": "Menu"
+        }
+      ],
+      "slots": [
+        "item",
+        "menu"
+      ]
+    },
+    "md-suggestion-chip": {
+      "api": true,
+      "class": "MdSuggestionChip",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-suggestion-chip-container-shape",
+        "--md-suggestion-chip-icon-size",
+        "--md-suggestion-chip-label-text-color",
+        "--md-suggestion-chip-label-text-font",
+        "--md-suggestion-chip-outline-color"
+      ],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "update-focus",
+          "type": "Event"
+        }
+      ],
+      "methods": [],
+      "page": "chip",
+      "properties": [
+        {
+          "attribute": "elevated",
+          "default": "false",
+          "name": "elevated",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "disabled",
+          "default": "false",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "always-focusable",
+          "default": "false",
+          "name": "alwaysFocusable",
+          "type": "boolean"
+        },
+        {
+          "attribute": "label",
+          "default": "''",
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        }
+      ],
+      "slots": [
+        "icon"
+      ]
+    },
+    "md-switch": {
+      "api": true,
+      "class": "MdSwitch",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-switch-handle-color",
+        "--md-switch-handle-shape",
+        "--md-switch-selected-handle-color",
+        "--md-switch-selected-track-color",
+        "--md-switch-track-color",
+        "--md-switch-track-shape"
+      ],
+      "events": [
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "input",
+          "type": "InputEvent"
+        },
+        {
+          "bubbles": false,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "formResetCallback",
+          "parameters": [],
+          "returns": "void"
+        },
+        {
+          "name": "formStateRestoreCallback",
+          "parameters": [
+            "state"
+          ],
+          "returns": "void"
+        },
+        {
+          "name": "checkValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "reportValidity",
+          "parameters": [],
+          "returns": "boolean"
+        },
+        {
+          "name": "setCustomValidity",
+          "parameters": [
+            "error"
+          ],
+          "returns": "void"
+        }
+      ],
+      "page": "switch",
+      "properties": [
+        {
+          "attribute": "selected",
+          "default": "false",
+          "name": "selected",
+          "type": "boolean"
+        },
+        {
+          "attribute": "icons",
+          "default": "false",
+          "name": "icons",
+          "type": "boolean"
+        },
+        {
+          "attribute": "show-only-selected-icon",
+          "default": "false",
+          "name": "showOnlySelectedIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "required",
+          "default": "false",
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "attribute": "value",
+          "default": "'on'",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validity",
+          "type": "ValidityState"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "validationMessage",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "willValidate",
+          "type": "boolean"
+        }
+      ],
+      "slots": []
+    },
+    "md-tabs": {
+      "api": true,
+      "class": "MdTabs",
+      "cssParts": [],
+      "cssProperties": [],
+      "events": [
+        {
+          "bubbles": true,
+          "composed": false,
+          "name": "change",
+          "type": "Event"
+        }
+      ],
+      "methods": [
+        {
+          "name": "scrollToTab",
+          "parameters": [
+            "tabToScrollTo"
+          ],
+          "returns": "Promise<void>"
+        }
+      ],
+      "page": "tabs",
+      "properties": [
+        {
+          "attribute": "auto-activate",
+          "default": "false",
+          "name": "autoActivate",
+          "type": "boolean"
+        },
+        {
+          "attribute": "active-tab-index",
+          "default": "undefined",
+          "name": "activeTabIndex",
+          "type": "number"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "tabs",
+          "type": "Tab[]"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "activeTab",
+          "type": "Tab"
+        }
+      ],
+      "slots": [
+        ""
+      ]
+    },
+    "md-text-button": {
+      "api": true,
+      "class": "MdTextButton",
+      "cssParts": [],
+      "cssProperties": [
+        "--md-text-button-label-text-color",
+        "--md-text-button-label-text-font"
+      ],
+      "events": [],
+      "methods": [],
+      "page": "button",
+      "properties": [
+        {
+          "attribute": "soft-disabled",
+          "default": "false",
+          "name": "softDisabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "href",
+          "default": "''",
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "attribute": "download",
+          "default": "''",
+          "name": "download",
+          "type": "string"
+        },
+        {
+          "attribute": "target",
+          "default": "''",
+          "name": "target",
+          "type": "\"\" | \"_blank\" | \"_parent\" | \"_self\" | \"_top\""
+        },
+        {
+          "attribute": "trailing-icon",
+          "default": "false",
+          "name": "trailingIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "has-icon",
+          "default": "false",
+          "name": "hasIcon",
+          "type": "boolean"
+        },
+        {
+          "attribute": "name",
+          "default": "undefined",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "attribute": "disabled",
+          "default": "undefined",
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "attribute": "type",
+          "default": "'submit'",
+          "name": "type",
+          "type": "string"
+        },
+        {
+          "attribute": "value",
+          "default": "''",
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "form",
+          "type": "HTMLFormElement"
+        },
+        {
+          "attribute": null,
+          "default": "undefined",
+          "name": "labels",
+          "type": "NodeList"
+        }
+      ],
+      "slots": [
+        "",
+        "icon"
+      ]
+    }
+  }
+}
