@@ -50,6 +50,16 @@
         "spec": "tests/product/text-field.api.spec.mjs",
         "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
       }
+    },
+    "md-radio": {
+      "change": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      },
+      "input": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      }
     }
   }
 }
