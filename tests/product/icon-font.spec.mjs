@@ -10,12 +10,13 @@ import { iconFontReady, requireIconFont, visualDiff } from './support/visual-dif
 const pair = { reference: entries.material, candidate: entries.substance };
 
 // In the page: the advance width of `text` in the icon font at 24px, and of the same text in the page's default font.
-// text-rendering is md-icon's own (@material/web icon styles): WebKit's fast text path, used without it outside macOS,
-// does not apply ligatures, so the icon name would not become its glyph.
+// Ligatures are asked for explicitly (text-rendering is md-icon's own, from the @material/web icon styles), since WebKit
+// outside macOS may otherwise lay the text out without them, and the icon name would not become its glyph.
 function widths(text) {
   const span = font => {
     const el = document.createElement('span');
-    el.style.cssText = `font: 24px ${font}; white-space: nowrap; display: inline-block; text-rendering: optimizeLegibility`;
+    el.style.cssText = `font: 24px ${font}; white-space: nowrap; display: inline-block; text-rendering: optimizeLegibility;`
+      + " font-variant-ligatures: common-ligatures; font-feature-settings: 'liga' 1";
     el.textContent = text;
     document.body.append(el);
     const width = el.getBoundingClientRect().width;
@@ -43,8 +44,10 @@ test('both pages load the pinned icon font and draw a ligature as one 24px glyph
   for (const page of [pages.reference, pages.candidate]) {
     expect(await page.evaluate(iconFontReady)).toBe(true);
     const { icon, fallback } = await page.evaluate(widths, 'settings');
-    expect(icon).toBe(24);
-    expect(fallback).toBeGreaterThan(24);
+    // In this order, so a failure says which: the name became one glyph (not eight letters), and that glyph is 1em wide.
+    expect(fallback).toBeGreaterThan(48);
+    expect(icon).toBeLessThan(fallback / 2);
+    expect(icon).toBeCloseTo(24, 1);
   }
 });
 
@@ -68,7 +71,9 @@ test('a Google Fonts link for Material Symbols Outlined gets the pinned font; ot
   await pages.reference.evaluate(dropDeclaredFace);
   await pages.reference.evaluate(linkGoogleFonts, 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL@20..48,100..700,0..1');
   expect(await pages.reference.evaluate(iconFontReady)).toBe(true);
-  expect((await pages.reference.evaluate(widths, 'settings')).icon).toBe(24);
+  const { icon, fallback } = await pages.reference.evaluate(widths, 'settings');
+  expect(icon).toBeLessThan(fallback / 2);
+  expect(icon).toBeCloseTo(24, 1);
   await pages.candidate.evaluate(dropDeclaredFace);
   await pages.candidate.evaluate(linkGoogleFonts, 'https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL@20..48,100..700,0..1');
   expect(await pages.candidate.evaluate(iconFontReady)).toBe(false);
