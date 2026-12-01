@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
- * Changes: none to the code; the source is unchanged apart from this notice.
+ * Changes: none to the code; one doc comment is re-wrapped so its link does not start a line (the package's manifest
+ * descriptions keep line breaks, and the build-output privacy scan reads a line break before a URL as a path).
  */
 
 /**
@@ -49,9 +50,8 @@ export function dispatchActivationClick(element: HTMLElement) {
  * `element.click()`, or calling
  * `element.dispatchEvent(new MouseEvent('click', ...))`.
  *
- * Also works around Firefox issue
- * https://bugzilla.mozilla.org/show_bug.cgi?id=1804576 by squelching
- * events for a microtask after called.
+ * Also works around Firefox issue https://bugzilla.mozilla.org/show_bug.cgi?id=1804576
+ * by squelching events for a microtask after called.
  *
  * @example
  * hostClickListener = (event: MouseEvent) {
