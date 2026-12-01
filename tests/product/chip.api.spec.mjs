@@ -599,6 +599,113 @@ test('Space and Enter activate a focused filter chip; ArrowLeft and ArrowRight m
   }
 });
 
+// Quirk: @material/web has no Delete or Backspace handling (the chips handle ArrowLeft and ArrowRight only): neither key
+// removes a chip, dispatches remove, moves focus or is canceled, on the primary action or on the remove button.
+test('quirk: Delete and Backspace neither remove a chip nor move focus, on its primary action or its remove button', async ({ openPair }) => {
+  const markup = '<md-chip-set><md-filter-chip label="F" removable></md-filter-chip><md-input-chip label="I"></md-input-chip>'
+    + '<md-input-chip label="R" remove-only></md-input-chip></md-chip-set>';
+  const setup = stage => {
+    window.removes = [];
+    window.prevented = [];
+    for (const chip of stage.querySelectorAll('md-chip-set > *')) chip.addEventListener('remove', () => window.removes.push(chip.label));
+    // Seen on the document, after the chips: whether a chip canceled the key. Then canceled here, so that WebKit's
+    // Backspace (history back) does not navigate away from the page.
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      if (e.defaultPrevented) window.prevented.push(e.key);
+      e.preventDefault();
+    });
+    stage.querySelector('md-filter-chip').focus();
+  };
+  const both = ['Delete', 'Backspace'];
+  const list = [...both, 'ArrowRight', ...both, 'ArrowRight', ...both, 'ArrowRight', ...both, 'ArrowRight', ...both];
+  const pages = await openPair(pair);
+  const results = [];
+  for (const page of [pages.reference, pages.candidate]) {
+    const focus = await keys(page, markup, setup, list);
+    const after = await page.evaluate(() => ({ removes: window.removes, prevented: window.prevented,
+      inSet: document.querySelectorAll('#stage md-chip-set > *').length }));
+    results.push({ focus, ...after });
+  }
+  expect(results[0], '@material/web').toEqual({
+    focus: [
+      'md-filter-chip[0] button',
+      'Delete: md-filter-chip[0] button',
+      'Backspace: md-filter-chip[0] button',
+      'ArrowRight: md-filter-chip[0] trailing action',
+      'Delete: md-filter-chip[0] trailing action',
+      'Backspace: md-filter-chip[0] trailing action',
+      'ArrowRight: md-input-chip[0] button',
+      'Delete: md-input-chip[0] button',
+      'Backspace: md-input-chip[0] button',
+      'ArrowRight: md-input-chip[0] trailing action',
+      'Delete: md-input-chip[0] trailing action',
+      'Backspace: md-input-chip[0] trailing action',
+      'ArrowRight: md-input-chip[1] trailing action',
+      'Delete: md-input-chip[1] trailing action',
+      'Backspace: md-input-chip[1] trailing action',
+    ],
+    removes: [],
+    prevented: [],
+    inSet: 3,
+  });
+  expect(results[1], 'Substance').toEqual(results[0]);
+});
+
+// Removing a chip moves no focus (the remove button's click handler only calls remove()): the focus that was in the
+// removed chip falls to the body. The chip set then gives the tab stop to its first focusable chip when its slot changes,
+// so Tab from before the set lands there. A canceled remove leaves focus, the chip and the tab stop as they were.
+for (const [name, cancel, expected] of [
+  ['uncanceled', false, {
+    removed: ['I'], focus: 'body', connected: [true, false, true], tabIndex: { A: 0, J: -1 }, tab: 'md-assist-chip[0] button',
+  }],
+  ['canceled', true, {
+    removed: ['I'], focus: 'md-input-chip[0] trailing action', connected: [true, true, true], tabIndex: { A: -1, I: 0, J: -1 },
+    tab: 'md-input-chip[0] button',
+  }],
+]) {
+  test(`a chip removed from its keyboard-focused remove button in a chip set, ${name}: where focus goes, the tab stop and where Tab lands`, async ({ openPair }) => {
+    const pages = await openPair(pair);
+    const results = [];
+    for (const page of [pages.reference, pages.candidate]) {
+      await page.evaluate(async ({ cancel, focused }) => {
+        await window.harnessReady;
+        document.body.innerHTML = '<div id="stage"><button id="before">before</button><md-chip-set><md-assist-chip label="A"></md-assist-chip>'
+          + '<md-input-chip label="I"></md-input-chip><md-input-chip label="J"></md-input-chip></md-chip-set></div>';
+        const chips = [...document.querySelectorAll('md-chip-set > *')];
+        await Promise.all([document.querySelector('md-chip-set'), ...chips].map(el => el.updateComplete));
+        window.focusedNow = new Function(`return (${focused})();`);
+        window.chips = chips;
+        window.removed = [];
+        for (const chip of chips) {
+          chip.addEventListener('remove', e => {
+            window.removed.push(chip.label);
+            if (cancel) e.preventDefault();
+          });
+        }
+      }, { cancel, focused: focusedSource() });
+      // Keyboard focus on the middle chip's remove button: a key press, then focus({trailing: true}).
+      await page.keyboard.press('Shift');
+      await page.evaluate(() => window.chips[1].focus({ trailing: true }));
+      await expect.poll(() => page.evaluate(() => window.focusedNow())).toBe('md-input-chip[0] trailing action');
+      await page.keyboard.press('Enter');
+      const state = () => page.evaluate(async () => {
+        await new Promise(resolve => setTimeout(resolve));
+        return { removed: window.removed, focus: window.focusedNow(), connected: window.chips.map(c => c.isConnected),
+          tabIndex: Object.fromEntries(window.chips.filter(c => c.isConnected).map(c => [c.label, c.tabIndex])) };
+      });
+      await expect.poll(async () => (await state()).removed).toEqual(['I']);
+      const after = await state();
+      await page.evaluate(() => document.querySelector('#before').focus());
+      await page.keyboard.press('Tab');
+      await expect.poll(() => page.evaluate(() => window.focusedNow())).not.toBe('button[0]');
+      results.push({ ...after, tab: await page.evaluate(() => window.focusedNow()) });
+    }
+    expect(results[0], '@material/web').toEqual(expected);
+    expect(results[1], 'Substance').toEqual(results[0]);
+  });
+}
+
 test('the label property replaces the default slot; slotting an icon sets has-icon, removing it clears it', async ({ openPair }) => {
   await same(openPair, async stage => {
     const out = {};

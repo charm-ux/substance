@@ -82,8 +82,11 @@ function statusTags() {
  *   as a public field typed with the method's function type (`() => void`), ahead of the method itself, so the field
  *   is the member it lists first under that name; the analyzer records the method only. The method's record is replaced
  *   by that field. The type is `(<parameters as written>) => <return type>`, the return type being the method's
- *   annotation, or `void` when it has none and no `return` with a value; any other method is left as the analyzer
- *   records it (the gate then reports it).
+ *   annotation, or `void` when it has none and no `return` with a value. Only a plain synchronous method is rewritten:
+ *   one that is not async and not a generator, has no type parameters, and whose every parameter has a type and no
+ *   default. Any other method (an unannotated one returning a value, an async method or generator, whose real return
+ *   type is a Promise or an iterator, one with an untyped or defaulted parameter) is left as the analyzer records it,
+ *   and the gate then reports it.
  */
 function genManifestAlignment() {
   const decoratorsOf = (ts, member) => (ts.canHaveDecorators?.(member) ? ts.getDecorators(member) ?? [] : member.decorators ?? []);
@@ -117,8 +120,11 @@ function genManifestAlignment() {
     if (call.expression.name.text !== 'bind' || thisMember(call.expression.expression) !== name) return null;
     return name;
   };
-  // A method's function type as gen-manifest writes it, or null when the return type is not declared and not void.
+  // A method's function type as gen-manifest writes it, or null when it is not a plain synchronous method (see the rule)
+  // or its return type is not declared and not void.
   const functionType = (ts, method) => {
+    if ((method.modifiers ?? []).some(m => m.kind === ts.SyntaxKind.AsyncKeyword) || method.asteriskToken) return null;
+    if (method.typeParameters?.length || method.parameters.some(p => !p.type || p.initializer)) return null;
     const returnsValue = node => (ts.isReturnStatement(node) && node.expression !== undefined)
       || (!ts.isFunctionLike(node) && ts.forEachChild(node, returnsValue) === true);
     if (!method.type && ts.forEachChild(method.body, returnsValue) === true) return null;

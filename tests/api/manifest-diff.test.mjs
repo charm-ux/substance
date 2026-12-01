@@ -373,7 +373,7 @@ test('alignment rule 6, on an analyzer run: a decorated setter records no attrib
   assert.deepEqual(differs.map(d => d.item), ['member text attribute']);
 });
 
-test('alignment rule 7, on an analyzer run: a method rebound in the constructor is the public field gen-manifest records', () => {
+test('alignment rule 7, on an analyzer run: a plain method rebound in the constructor is the public field gen-manifest records; any other stays a method', () => {
   const run = analyzeFixture({
     'src/r.ts': [
       "import { LitElement } from 'lit';",
@@ -384,7 +384,12 @@ test('alignment rule 7, on an analyzer run: a method rebound in the constructor 
       '    this.onFocus = this.onFocus.bind(this);',
       '    this.onKey = this.onKey.bind(this);',
       '    this.onValue = this.onValue.bind(this);',
-      '    this.other = this.onFocus.bind(this);',
+      '    this.other = this.onLater.bind(this);',
+      '    this.onAsync = this.onAsync.bind(this);',
+      '    this.onGenerator = this.onGenerator.bind(this);',
+      '    this.onDefault = this.onDefault.bind(this);',
+      '    this.onUntyped = this.onUntyped.bind(this);',
+      '    this.onGeneric = this.onGeneric.bind(this);',
       '  }',
       '  other?: () => void;',
       '  private onFocus() {}',
@@ -395,6 +400,19 @@ test('alignment rule 7, on an analyzer run: a method rebound in the constructor 
       '    return 1;',
       '  }',
       '  private onLater() {}',
+      '  private async onAsync() {}',
+      '  private *onGenerator() {',
+      '    yield 1;',
+      '  }',
+      '  private onDefault(count = 1) {',
+      '    void count;',
+      '  }',
+      '  private onUntyped(event) {',
+      '    void event;',
+      '  }',
+      '  private onGeneric<T>(value: T) {',
+      '    void value;',
+      '  }',
       '}',
       "customElements.define('md-r', R);",
       '/** @tag md-s */',
@@ -412,14 +430,34 @@ test('alignment rule 7, on an analyzer run: a method rebound in the constructor 
     [['field', 'public', '(event: KeyboardEvent, extra?: number) => boolean']]);
   // On a subclass too, through the inheritance plugin.
   assert.deepEqual(named(s, 'onFocus').map(m => [m.kind, m.privacy, m.type?.text]), [['field', 'public', '() => void']]);
-  // Fail closed: an undeclared non-void return, a method rebound under another name and one not rebound stay methods.
-  assert.deepEqual(named(r, 'onValue').map(m => [m.kind, m.privacy]), [['method', 'private']]);
-  assert.deepEqual(named(r, 'onLater').map(m => [m.kind, m.privacy]), [['method', 'private']]);
+  // Fail closed: an undeclared non-void return, a method only rebound under another name, an async method, a generator
+  // (whose real return types are a Promise and an iterator), a defaulted or untyped parameter and a type parameter all
+  // stay the analyzer's private methods.
+  for (const name of ['onValue', 'onLater', 'onAsync', 'onGenerator', 'onDefault', 'onUntyped', 'onGeneric']) {
+    assert.deepEqual(named(r, name).map(m => [m.kind, m.privacy]), [['method', 'private']], name);
+    assert.deepEqual(named(s, name).map(m => [m.kind, m.privacy]), [['method', 'private']], `md-s ${name}`);
+  }
+  const field = name => ({ kind: 'field', name, privacy: 'public', type: { text: '() => void' } });
+  const replace = (decl, name, record) => {
+    const out = structuredClone(decl);
+    out.members = out.members.map(m => (m.name === name ? record : m));
+    return out;
+  };
+  // A signature change is still reported: had the reference rebound a synchronous method (the `() => void` field) where
+  // the candidate's is async or a generator, the gate reports the member's kind and privacy.
+  for (const name of ['onAsync', 'onGenerator']) {
+    const items = diffDeclarations(replace(r, name, field(name)), r).diffs.map(d => d.item);
+    assert.ok(items.includes(`member ${name} kind`) && items.includes(`member ${name} privacy`), `${name}: ${items}`);
+  }
+  // And the other way round: a reference that keeps a private method where the candidate rebinds it is reported too.
+  const method = { kind: 'method', name: 'onFocus', privacy: 'private' };
+  const items = diffDeclarations(replace(r, 'onFocus', method), r).diffs.map(d => d.item);
+  assert.ok(items.includes('member onFocus kind') && items.includes('member onFocus privacy'), `onFocus: ${items}`);
   // The field still differs from a different record: privacy and type are compared.
-  const field = { kind: 'field', name: 'onFocus', privacy: 'public', type: { text: '() => void' } };
-  const want = structuredClone(r);
-  want.members = want.members.map(m => (m.name === 'onFocus' ? { ...field, privacy: 'private' } : m));
-  assert.deepEqual(diffDeclarations(want, r).diffs.map(d => d.item), ['member onFocus privacy']);
+  assert.deepEqual(diffDeclarations(replace(r, 'onFocus', { ...field('onFocus'), privacy: 'private' }), r).diffs.map(d => d.item),
+    ['member onFocus privacy']);
+  assert.deepEqual(diffDeclarations(replace(r, 'onFocus', { ...field('onFocus'), type: { text: '() => Promise<void>' } }), r).diffs
+    .map(d => d.item), ['member onFocus type']);
 });
 
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {
