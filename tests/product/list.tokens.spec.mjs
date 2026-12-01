@@ -2,8 +2,8 @@
 // state its styles distinguish (hover, keyboard focus and press done with real input), Substance's computed styles equal
 // @material/web 2.5.0's with the token unset and with it set, and the token visibly changes the rendering (or is listed
 // with the state that shows it). One test per token covers all of its states. The negative controls prove the harness
-// catches a wrong token in a slotted line and in a state the item only has as a button: fixtures that register a
-// deliberately wrong md-list-item must fail it.
+// catches a wrong token in a slotted line, one in a state only some items have, and a wrong rule in the own stylesheet of
+// md-item (the labs layout element the item renders): fixtures that register a deliberately wrong element must fail it.
 import { components, entries, KEYS, noEffect, probe, tokens } from './list.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
 import { assessTokenDiff, probeFor, tokenDiff } from './support/token-diff.mjs';
@@ -43,6 +43,29 @@ for (const key of KEYS) {
   }
 }
 
+// A part that matches nothing reads as missing in both pages, which the diff cannot tell from a match; so every part,
+// md-item's shadow slots included, must exist in a button item with every slot, in both libraries.
+test('md-list-item: every compared part, md-item\'s layout slots included, exists in both libraries', async ({ openPair }) => {
+  const pages = await openPair(pair);
+  const missing = [];
+  for (const [label, page] of [['@material/web', pages.reference], ['Substance', pages.candidate]]) {
+    missing.push(...(await page.evaluate(async ({ markup, parts }) => {
+      await window.harnessReady;
+      document.body.innerHTML = markup;
+      const host = document.body.firstElementChild;
+      await host.updateComplete;
+      await host.shadowRoot.querySelector('md-item').updateComplete;
+      return Object.entries(parts).filter(([, p]) => {
+        if (p.light) return !host.querySelector(p.light);
+        let el = host;
+        for (const selector of p.shadow ? [p.shadow].flat() : []) el = el?.shadowRoot?.querySelector(selector) ?? null;
+        return !el;
+      }).map(([name]) => name);
+    }, { markup: components['list-item'].states.button.markup, parts: components['list-item'].parts })).map(n => `${label}: ${n}`));
+  }
+  expect(missing).toEqual([]);
+});
+
 // Negative controls. Each fixture registers Substance's class-only MdListItem (list/class.js) with one rule appended that
 // a wrong implementation could have; nothing in the component changes.
 const listItem = components['list-item'];
@@ -67,4 +90,12 @@ test('negative control: a wrong disabled opacity fails the token diff on a disab
       `${state}, no token set: item opacity: reference "0.3", candidate "0.38"`,
     ]);
   }
+});
+
+test('negative control: a wrong rule in md-item\'s own stylesheet fails the token diff on the layout parts', async ({ openPair }) => {
+  const pages = await openPair(control('item-wrong-text-padding.js'));
+  const problems = assessTokenDiff(await tokenDiff(pages, listItem, { state: 'full' }), itemOptions);
+  expect(problems).toEqual(expect.arrayContaining([
+    'full, no token set: layout text padding-top: reference "0px", candidate "1px"',
+  ]));
 });

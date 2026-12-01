@@ -43,13 +43,21 @@ export const components = {
   'list-item': {
     tag: 'md-list-item',
     entries: { reference: entries.material[1], candidate: entries.substance[1] },
-    // The host (shape, gap), the root element (#item: an li, button or a), the md-item layout (label typography, height,
-    // padding), its text slots, each slotted line and icon, the focus ring and the ripple's hover and pressed layers.
+    // The host (shape, gap), the root element (#item: an li, button or a), the md-item layout element (the labs element
+    // the item renders: its host carries the label typography, height and padding; its own sheet lays out its container,
+    // icon and text slots), the item's text slots, each slotted line and icon, the focus ring and the ripple's hover and
+    // pressed layers.
     parts: {
       host: {},
       item: { shadow: '#item' },
       layout: { shadow: 'md-item' },
+      'layout container slot': { shadow: ['md-item', 'slot[name=container]'] },
+      'layout start slot': { shadow: ['md-item', 'slot[name=start]'] },
       'layout text': { shadow: ['md-item', '.text'] },
+      'layout default slot': { shadow: ['md-item', '.default-slot'] },
+      'layout headline slot': { shadow: ['md-item', 'slot[name=headline]'] },
+      'layout trailing-supporting-text slot': { shadow: ['md-item', 'slot[name=trailing-supporting-text]'] },
+      'layout end slot': { shadow: ['md-item', 'slot[name=end]'] },
       'supporting-text slot': { shadow: 'slot[name=supporting-text]' },
       'trailing-supporting-text slot': { shadow: 'slot[name=trailing-supporting-text]' },
       'start slot': { shadow: 'slot[name=start]' },

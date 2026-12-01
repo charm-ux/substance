@@ -3,7 +3,7 @@
 // real input. The registration checks at the end cover the Substance rules (idempotent registration, the class-only
 // entry), which differ from @material/web on purpose.
 import { entries } from './list.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, MATERIAL, SUBSTANCE, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const MODULES = [['md-list', 'MdList', 0], ['md-list-item', 'MdListItem', 1]];
@@ -276,8 +276,34 @@ test('arrow keys, Home and End move focus between activatable items and wrap aro
     ['ArrowDown', ['D', '-1 -1 -1 0 -1']], ['ArrowDown', ['E', '-1 -1 -1 -1 0']], ['ArrowDown', ['A', '0 -1 -1 -1 -1']],
     ['ArrowUp', ['E', '-1 -1 -1 -1 0']], ['ArrowUp', ['D', '-1 -1 -1 0 -1']], ['End', ['E', '-1 -1 -1 -1 0']],
     ['Home', ['A', '0 -1 -1 -1 -1']], ['ArrowRight', ['D', '-1 -1 -1 0 -1']], ['ArrowLeft', ['A', '0 -1 -1 -1 -1']],
-    ['Tab', ['body', '0 -1 -1 -1 -1']],
   ]);
+});
+
+// Where Tab goes from the active item is the engine's sequential focus navigation (whether it enters the shadow roots of
+// hosts with tabindex -1 differs), so the stated result is only that focus leaves the item and no tabindex changes; the
+// rest must equal @material/web's in the same engine.
+test('Tab moves focus off the active item without changing any tabindex, as with @material/web', async ({ openPair }) => {
+  const pages = await openPair(pair);
+  const seen = [];
+  for (const page of [pages.reference, pages.candidate]) {
+    await run(page, async (stage, markup) => {
+      stage.innerHTML = `${markup}<button>after</button>`;
+      await Promise.all([...stage.querySelectorAll('md-list, md-list-item')].map(el => el.updateComplete));
+      await new Promise(resolve => setTimeout(resolve));
+      stage.querySelector('md-list-item[tabindex="0"]').focus();
+    }, NAV);
+    const state = () => page.evaluate(() => {
+      const active = document.activeElement;
+      return [active?.localName === 'md-list-item' ? active.textContent.trim() : active?.localName ?? null,
+        document.querySelector('md-list').items.map(el => el.getAttribute('tabindex')).join(' ')];
+    });
+    await page.keyboard.press('Tab');
+    await expect.poll(state).not.toEqual(['A', '0 -1 -1 -1 -1']);
+    seen.push(await state());
+  }
+  expect(seen[0][1], '@material/web').toBe('0 -1 -1 -1 -1');
+  expect(seen[0][0], '@material/web').not.toBe('A');
+  expect(seen[1], 'Substance').toEqual(seen[0]);
 });
 
 test('in a right-to-left list ArrowLeft moves to the next item and ArrowRight to the previous one', async ({ openPair }) => {
@@ -348,17 +374,24 @@ test('click() and focus() on the host reach the item root; a link item navigates
     const out = {};
     for (const [name, attrs] of [['text', ''], ['button', ' type="button"'], ['button disabled', ' type="button" disabled'],
       ['link', ' href="#first"'], ['link disabled', ' href="#second" disabled']]) {
-      location.hash = '';
+      // Reset without a navigation (setting location.hash would queue a hashchange of its own).
+      history.replaceState(null, '', location.pathname + location.search);
       stage.innerHTML = `<md-list-item${attrs}>A</md-list-item>`;
       const el = stage.firstElementChild;
       await el.updateComplete;
       const clicks = [];
       el.addEventListener('click', e => clicks.push(e.composedPath()[0].localName));
+      // A fragment navigation is awaited (its hashchange), or 200 ms pass without one.
+      const navigated = new Promise(resolve => {
+        const timer = setTimeout(resolve, 200);
+        addEventListener('hashchange', () => { clearTimeout(timer); resolve(); }, { once: true });
+      });
       el.click();
+      await navigated;
       el.focus();
       out[name] = { clicks, hash: location.hash, focused: el.shadowRoot.activeElement?.id ?? null, active: document.activeElement === el };
     }
-    location.hash = '';
+    history.replaceState(null, '', location.pathname + location.search);
     return out;
   }, {
     // A text item's root (tabindex -1) takes programmatic focus too.
@@ -399,6 +432,44 @@ test('md-list and md-list-item dispatch no event of their own when they connect 
     await new Promise(resolve => setTimeout(resolve));
     return seen;
   }, []);
+});
+
+// md-item is the labs layout element @material/web's list item renders (labs/item/item.js); Substance ships it for that
+// alone. Importing list/list-item.js defines it, list/list.js alone does not, and the item's shadow tree holds it with
+// @material/web's structure (its own shadow tree included; its styles are compared below and by the token and visual
+// diffs).
+test('importing list/list-item.js defines md-item, which the item renders with @material/web\'s structure', async ({ openPair }) => {
+  const read = async (page, urls) => page.evaluate(async ({ urls }) => {
+    await window.harnessReady;
+    const before = !!customElements.get('md-item');
+    const list = await import(urls[0]);
+    const afterList = !!customElements.get('md-item');
+    await import(urls[1]);
+    const MdItem = customElements.get('md-item');
+    const labs = await import(urls[2]);
+    document.body.innerHTML = '<md-list-item type="button"><div slot="headline">H</div><div slot="supporting-text">S</div>'
+      + '<i slot="start"></i><i slot="end"></i></md-list-item>';
+    const el = document.body.firstElementChild;
+    await el.updateComplete;
+    const item = el.shadowRoot.querySelector('md-item');
+    await item.updateComplete;
+    await new Promise(resolve => requestAnimationFrame(() => resolve()));
+    const shape = node => node.nodeType === 1
+      ? [node.localName, ...[...node.attributes].map(a => `${a.name}=${a.value}`).sort(), ...[...node.childNodes].map(shape).filter(Boolean)]
+      : null;
+    return { before, afterList, list: Object.keys(list), defined: typeof MdItem === 'function',
+      exported: Object.keys(labs), same: labs.MdItem === MdItem, instance: item instanceof MdItem, parent: item.parentNode === el.shadowRoot.querySelector('#item'),
+      light: shape(item), shadow: [...item.shadowRoot.childNodes].map(shape).filter(Boolean), multiline: item.hasAttribute('multiline'),
+      shadowRootOptions: { mode: MdItem.shadowRootOptions.mode, delegatesFocus: !!MdItem.shadowRootOptions.delegatesFocus } };
+  }, { urls });
+  const pages = await openPair({ reference: ['/fixtures/empty.js'], candidate: ['/fixtures/empty.js'] });
+  const urls = lib => [`${lib}list/list.js`, `${lib}list/list-item.js`, `${lib}labs/item/item.js`];
+  const reference = await read(pages.reference, urls(MATERIAL));
+  const candidate = await read(pages.candidate, urls(SUBSTANCE));
+  expect(reference).toMatchObject({ before: false, afterList: false, defined: true, exported: ['MdItem'], same: true, instance: true,
+    parent: true, multiline: true });
+  expect(reference.shadow.length).toBeGreaterThan(0);
+  expect(candidate).toEqual(reference);
 });
 
 test('the list classes have @material/web\'s styles, in its order', async ({ openPair }) => {
