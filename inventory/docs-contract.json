@@ -5,82 +5,102 @@
   "license": "Apache-2.0",
   "pages": {
     "button": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/button.md",
       "sha256": "sha256:af7c8197f4c02aebffadca8e0e77c83699fb2cbe82011abbfa474f18286c45bf"
     },
     "checkbox": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/checkbox.md",
       "sha256": "sha256:bbe2bc3eb3ec21a3228c0d6e7855da87a37957a3fd3a536eef55342019c688b4"
     },
     "chip": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/chip.md",
       "sha256": "sha256:96c9a6ba5878b4093f5c9a4914bcfc58f6f2c93810a06d524d527730f6022fa9"
     },
     "dialog": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/dialog.md",
       "sha256": "sha256:ffd5b213078a177b41a69a24fb1b6779fa3289567c80349b70d50cac24b5d11a"
     },
     "divider": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/divider.md",
       "sha256": "sha256:2f76dfacdd98fd2e24b4a970b204b02097125d6668e0b2cfce6f4d850b90f3bc"
     },
     "elevation": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/elevation.md",
       "sha256": "sha256:8712b4a6f65e44b7d9e5429460f6fdbad999a1000d0f196474a283d78d595c84"
     },
     "fab": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/fab.md",
       "sha256": "sha256:531875282d9568c3e4b0bfc10c669d4b50608784fb6bfca798ec5e501ca25ac1"
     },
     "focus-ring": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/focus-ring.md",
       "sha256": "sha256:a117d47c06dc1fcf20ea22a6816956d1773ed67853cab553a3328aae1f172717"
     },
     "icon": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/icon.md",
       "sha256": "sha256:61ab58570bc21cc61fc398ffdc47042751fc3761549fe1c37bdb275a93c92d79"
     },
     "icon-button": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/icon-button.md",
       "sha256": "sha256:1b25a5610575fb4a8331bbc062dd6d3d81439f5e04de0173e5f133510131f654"
     },
     "list": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/list.md",
       "sha256": "sha256:683fc9179a338ecc6d8d9c65c66afa66873e26550929b272df2ee9491f8788cb"
     },
     "menu": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/menu.md",
       "sha256": "sha256:03c4930637debf93f305de84badf1c9a8739884117f35025ae3a3dd0a7562caf"
     },
     "progress": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/progress.md",
       "sha256": "sha256:119cc80162c1d7a6a96222f292fbcc9edccb7418036666ad0fb768232379c9b5"
     },
     "radio": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/radio.md",
       "sha256": "sha256:766e421abd714f62b718ce588b0f61e7e1c38437fcab5f15b41948e098e64812"
     },
     "ripple": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/ripple.md",
       "sha256": "sha256:7cd50300f3d58b3944577c0b644352e51c90179bb6961439822150f38b9d6ef0"
     },
     "select": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/select.md",
       "sha256": "sha256:ac47fb22a5b17ae433430b76908fa87bd5b1a56beace1e905a41864a24a862f5"
     },
     "slider": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/slider.md",
       "sha256": "sha256:0c5aa2b9aa18294fb4d86162aae206ac8feb149bc1ed269a59340b02e68745f2"
     },
     "switch": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/switch.md",
       "sha256": "sha256:098ec191a5aecdb917422beeb9ee1011d76497ff7876e2abdc4c1ee15ec8324d"
     },
     "tabs": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/tabs.md",
       "sha256": "sha256:c6d25d8046d246d16cbae515dd6aab727cc0ba9d331dd3380e5dbb417ebfe777"
     },
     "text-field": {
+      "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
       "path": "docs/components/text-field.md",
       "sha256": "sha256:27f9d46062257c5812c89845390ed7b1243ce03b789cf12983542d333938336f"
     }

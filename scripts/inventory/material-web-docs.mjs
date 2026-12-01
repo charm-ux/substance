@@ -2,8 +2,13 @@
 // v2.5.0 commit) document for each of their tags. Spec D7: Substance's custom elements manifest documents every event,
 // slot, CSS part and token-backed CSS property these pages list, and tests/api/docs-contract.test.mjs gates it.
 //
-//   node scripts/inventory/material-web-docs.mjs check   (default) the committed file equals a fresh generation, byte for byte
-//   node scripts/inventory/material-web-docs.mjs write   regenerate the committed file
+//   node scripts/inventory/material-web-docs.mjs --check   (default) the committed file equals a fresh generation, byte for byte
+//   node scripts/inventory/material-web-docs.mjs --write   regenerate the committed file
+//
+// Both need the network on a cold cache, so neither is part of `pnpm test` or verify: the Node tests check the committed
+// file offline (its shape, the pinned page hashes and commit, cross-checks with the other inventories and Material's
+// manifest) and test the extraction rules on synthetic fixture pages. Run `--check` by hand whenever this script, the
+// pinned pages or the inventories change; reviewers run it too.
 //
 // Source. The 20 pages are read from the upstream repository's source archive at one pinned commit, addressed by its full
 // SHA (scripts/vendor/material-web.mjs's archive URL and tar reader; the archive must name that commit in its pax global
@@ -11,7 +16,7 @@
 // (.airig/docs/<commit>/) and every read, cached or fresh, is checked against the SHA-256 of each page pinned in
 // PAGE_HASHES below, so a changed page fails closed instead of changing the contract.
 //
-// Extraction rules (each has a test in tests/inventory/docs-contract.test.mjs):
+// Extraction rules (each has a test on synthetic fixture pages in tests/inventory/docs-contract.test.mjs):
 //   API: the page's auto-generated section (between `<!-- auto-generated API docs start -->` and `... end -->`) has one
 //     `### Md<Class> <code>&lt;md-<tag>&gt;</code>` heading per tag, each with optional `#### Properties`, `#### Methods`
 //     and `#### Events` tables whose header rows are exactly the generator's. Cells are split on unescaped `|`, `\|` is
@@ -523,7 +528,7 @@ export function generate(pages, repoRoot = root) {
     source: SOURCE,
     commit: COMMIT,
     license: LICENSE,
-    pages: Object.fromEntries(Object.entries(PAGE_HASHES).map(([page, hash]) => [page, { path: `docs/components/${page}.md`, sha256: hash }])),
+    pages: Object.fromEntries(Object.entries(PAGE_HASHES).map(([page, hash]) => [page, { path: `docs/components/${page}.md`, commit: COMMIT, sha256: hash }])),
     count: Object.keys(tags).length,
     documentedUnread: UNREAD_REASON,
     tags,
@@ -532,17 +537,17 @@ export function generate(pages, repoRoot = root) {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const mode = process.argv[2] ?? 'check';
-    if (process.argv.length > 3 || !['check', 'write'].includes(mode)) fail('usage: material-web-docs.mjs [check|write]');
+    const mode = process.argv[2] ?? '--check';
+    if (process.argv.length > 3 || !['--check', '--write'].includes(mode)) fail('usage: material-web-docs.mjs [--check|--write]');
     const text = generate(await loadPages());
-    if (mode === 'write') {
+    if (mode === '--write') {
       writeFileSync(path.join(root, FILE), text);
       process.stdout.write(`docs-contract: wrote ${FILE} from ${SOURCE}\n`);
     } else {
       let committed = null;
       try { committed = readFileSync(path.join(root, FILE), 'utf8'); } catch { /* missing counts as stale */ }
       if (committed !== text) {
-        process.stderr.write(`docs-contract: stale ${FILE}; run node scripts/inventory/material-web-docs.mjs write\n`);
+        process.stderr.write(`docs-contract: stale ${FILE}; run node scripts/inventory/material-web-docs.mjs --write\n`);
         process.exitCode = 1;
       } else process.stdout.write(`docs-contract: ${FILE} matches ${SOURCE}\n`);
     }

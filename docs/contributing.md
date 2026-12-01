@@ -135,10 +135,17 @@ composed; never descriptions), the slots, the CSS parts, and the CSS properties 
 `scripts/inventory/material-web-docs.mjs` derives it. The pages are not vendored: the script reads them from the
 upstream source archive of the pinned commit (the archive the vendored tests come from, `scripts/vendor/material-web.mjs`),
 caches them in ignored `.airig/docs/<commit>/`, and checks every read against the SHA-256 of each page it pins, so a
-changed page fails closed. `check` compares the committed file with a fresh generation; `write` regenerates it.
+changed page fails closed. The committed file records the commit and, per page, its path, commit and SHA-256.
 
-Extraction is by rule, and any page a rule cannot read unambiguously fails generation (the script states each rule; each
-has a test in `tests/inventory/docs-contract.test.mjs`):
+No test touches the network. `node scripts/inventory/material-web-docs.mjs --check` compares the committed file with a
+fresh generation from the pinned pages (it downloads the archive on a cold cache); `--write` regenerates it. It is not
+part of `pnpm test` or verify: run `--check` by hand whenever the script, the pins or the inventories change, quote its
+output in the pull request, and reviewers run it too. `tests/inventory/docs-contract.test.mjs` checks the committed file
+offline: its canonical form, the pinned commit and page hashes, the 41 tags with their inventory class and page, every
+CSS property against `inventory/tokens.json`, and every event against `@material/web`'s own manifest. It tests each
+extraction rule, with negative controls, on small synthetic fixture pages, not on Material's text.
+
+Extraction is by rule, and any page a rule cannot read unambiguously fails generation (the script states each rule):
 
 - Slots: in the pages' `html` code examples, each direct child of one of the page's own elements fills a slot (its
   `slot` attribute, or the default slot for an unnamed element or text). Prose such as `` `slot="icon"` `` or "the
@@ -159,8 +166,7 @@ manifest does not record, defaults the generator writes as `undefined`).
 
 What is checked against it is the docs gate (`tests/api/docs-contract.test.mjs`, under "API gates"): per tag, every
 event with its type text, every slot, CSS part and CSS property, in Substance's manifest; and, in the manifest gate,
-that every event the manifest lists is backed by a product test (`tests/product/events.json`). Regenerating needs the
-network on a cold cache (the test suite downloads the pinned archive once per checkout into the ignored cache).
+that every event the manifest lists is backed by a product test (`tests/product/events.json`).
 
 ## API gates
 
