@@ -238,10 +238,11 @@ test('product browser jobs run in the official Playwright image for the lockfile
   const image = `${imageName(locked).replaceAll('.', '\\.')}@sha256:[0-9a-f]{64}`;
   const container = new RegExp(`^ {4}container:\\n {6}image: (${image})\\n {6}options: --init --user 1001 --shm-size=2g\\n {4}env:\\n {6}PLAYWRIGHT_BROWSERS_PATH: /ms-playwright\\n`, 'm');
   const images = [];
-  // The upstream baseline runs every engine in one job, so it checks the image for each of them in turn.
+  // The upstream baseline and the Substance upstream gate run every engine in one job, so each checks the image for every
+  // engine in turn.
   const each = engines => `- name: Check the image against the lockfile's Playwright\n        env:\n          ENGINES: ${engines}\n        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done\n`;
   const one = engine => `- name: Check the image against the lockfile's Playwright\n        env:\n          ENGINE: ${engine}\n        run: node scripts/ci/playwright-image.mjs "$ENGINE"\n`;
-  for (const [name, check, run] of [['browser', one('${{ matrix.engine }}'), 'pnpm verify:product --stage'], ['upstream', one('chromium'), 'pnpm verify:product --stage'],
+  for (const [name, check, run] of [['browser', one('${{ matrix.engine }}'), 'pnpm verify:product --stage'], ['upstream', each('chromium firefox webkit'), 'pnpm verify:product --stage'],
     ['upstream-baseline', each('chromium firefox webkit'), 'node scripts/upstream-conformance.mjs']]) {
     const body = jobOf(product, name);
     const match = container.exec(body);
