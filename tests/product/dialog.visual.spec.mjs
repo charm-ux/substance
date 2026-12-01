@@ -48,8 +48,10 @@ async function renderOpen(markup) {
     dialog.quick = true;
     await dialog.show();
   }));
-  // Two frames for the scroll observer to report and the update it causes.
-  await frame();
+  // Until the scroll observer has reported both ends of the content (isAtScrollTop and isAtScrollBottom, the state both
+  // libraries keep) and the update it causes has rendered; a fixed count of frames is too few on a loaded machine. Content
+  // that really scrolls never reports both, so the wait is bounded (60 frames) and the dialog's own state decides after it.
+  for (let i = 0; i < 60 && !opened.every(dialog => dialog.isAtScrollTop && dialog.isAtScrollBottom); i++) await frame();
   await frame();
   await Promise.all(dialogs.map(dialog => dialog.updateComplete));
   for (const dialog of opened) {
@@ -71,9 +73,10 @@ function boxes() {
 }
 
 async function captureOpen(page, markup) {
-  await page.evaluate(renderOpen, markup);
-  // The font first, so the glyphs' layout has settled before the screenshot (as in captureStage).
+  // The font first, before the dialog renders: loading it later repaints the open dialog, which brings back the corner
+  // antialiasing renderOpen avoids.
   await requireIconFont(page);
+  await page.evaluate(renderOpen, markup);
   await page.evaluate(settleStage);
   const seen = await page.evaluate(boxes);
   const png = await page.screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });

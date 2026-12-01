@@ -560,6 +560,61 @@ test('the default animations run unless quick; custom animations replace them', 
   });
 });
 
+test('quirk: the close animations keep their fill, and reopening the same dialog with quick clears it', async ({ openPair }) => {
+  // dialog.ts animateDialog: the default close animations end with fill: 'forwards' (headline, content and actions faded
+  // out), and they stay in effect after closing. Opening again cancels them before the quick early return, so a dialog
+  // opened and closed with its animations, then reopened with quick on the same instance, shows its sections.
+  await same(openPair, async stage => {
+    stage.innerHTML = '<md-dialog><div slot="headline">T</div><div slot="content">Text</div>'
+      + '<div slot="actions"><button>OK</button></div></md-dialog>';
+    const el = stage.firstElementChild;
+    await el.updateComplete;
+    const sections = () => Object.fromEntries(['headline', 'content', 'actions']
+      .map(name => [name, getComputedStyle(el.shadowRoot.querySelector(`.${name}`)).opacity]));
+    // The finished animations still in effect, as [target, fill, final opacity], the target named by its first class (or
+    // its tag). Read from the animations, not the closed dialog's styles: WebKit computes no animated style for the
+    // sections of a closed (display: none) dialog, Chromium does.
+    const retained = () => [...el.shadowRoot.getAnimations()].filter(a => a.playState === 'finished')
+      .map(a => [a.effect.target.classList[0] && a.effect.target.localName !== 'dialog' ? a.effect.target.classList[0]
+        : a.effect.target.localName, a.effect.getTiming().fill, a.effect.getKeyframes().at(-1).opacity])
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    await el.show();
+    await el.close();
+    const closed = { retained: retained() };
+    el.quick = true;
+    await el.updateComplete;
+    await el.show();
+    const reopened = { sections: sections(), retained: retained(), open: el.open };
+    await el.close();
+    return { closed, reopened };
+  }, {
+    closed: { retained: [['actions', 'forwards', '0'], ['content', 'forwards', '0'], ['headline', 'forwards', '0']] },
+    reopened: { sections: { headline: '1', content: '1', actions: '1' }, retained: [], open: true },
+  });
+});
+
+test('negative control: a dialog that returns for quick before canceling the old animations reopens with its sections hidden', async ({ openPair }) => {
+  // The regression the quirk test above guards against, made on the instance: animateDialog returns early for quick
+  // without canceling the previous animations, so the close fill stays in effect.
+  await same(openPair, async stage => {
+    stage.innerHTML = '<md-dialog><div slot="headline">T</div><div slot="content">Text</div>'
+      + '<div slot="actions"><button>OK</button></div></md-dialog>';
+    const el = stage.firstElementChild;
+    const animate = el.animateDialog;
+    el.animateDialog = function (animation) { return this.quick ? Promise.resolve() : animate.call(this, animation); };
+    await el.updateComplete;
+    await el.show();
+    await el.close();
+    el.quick = true;
+    await el.updateComplete;
+    await el.show();
+    const opacity = Object.fromEntries(['headline', 'content', 'actions']
+      .map(name => [name, getComputedStyle(el.shadowRoot.querySelector(`.${name}`)).opacity]));
+    await el.close();
+    return opacity;
+  }, { headline: '0', content: '0', actions: '0' });
+});
+
 test('DialogHarness: the interactive element is the child with autocomplete, else the dialog', async ({ openPair }) => {
   const pages = await openPair(pair);
   const out = [];
