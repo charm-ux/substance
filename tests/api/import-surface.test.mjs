@@ -2,6 +2,7 @@
 // Substance package (`dist/<same path>`) with the same runtime export names and, where the inventory records them, the same
 // declared (.d.ts) names, apart from what tests/api/pending.json still lists. The /class entries and the generated root
 // barrel are Substance extensions: allowed, listed, never required. Any other public module Material does not publish fails.
+// The support modules at Material's `labs/behaviors/` path are listed too (a path the inventory's rule keeps private).
 //
 // The gate is first run on @material/web itself, which must pass with nothing pending and must fail on every pending
 // entry; then on the built package; then on edited copies of the data (negative controls, generated at run time).
@@ -37,7 +38,10 @@ test('@material/web 2.5.0 itself passes with nothing pending (the comparison is 
     assert.ok(material.declared[rel]?.length > 0, rel);
   }
   assert.ok(material.runtime['all.js'].exports.length > 0 || material.declared['all.js'].length > 0);
-  assert.deepEqual(gate(material, none, noLedger), { problems: [], extensions: [], notes: [], ledgered: [] });
+  const support = material.files.filter(f => f.startsWith('labs/behaviors/'))
+    .map(f => `${f}: support modules at Material's path; no labs tags; not a documented API`);
+  assert.ok(support.length > 0);
+  assert.deepEqual(gate(material, none, noLedger), { problems: [], extensions: support, notes: [], ledgered: [] });
 });
 
 test('against @material/web itself, every committed pending name is reported as already exported', () => {
@@ -51,7 +55,8 @@ test('the built Substance package passes: everything not pending matches, extens
   const r = gate(substance);
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.ledgered, []);
-  for (const e of r.extensions) assert.match(e, /: (root barrel|class-only entry)/);
+  for (const e of r.extensions) assert.match(e, /: (root barrel|class-only entry|support modules at Material's path)/);
+  assert.ok(r.extensions.includes('labs/behaviors/mixin.js: support modules at Material\'s path; no labs tags; not a documented API'));
   assert.ok(r.extensions.includes('index.js: root barrel (generated; @material/web has no root entry)'));
   // Every module the package builds that the inventory lists is compared, and the comparison loaded each one.
   for (const rel of substance.files.filter(f => Object.hasOwn(inv.importSurface.modules, f))) {
@@ -131,14 +136,15 @@ test('negative: a missing module, a missing or extra export and an unloadable mo
     ['import-surface all.js: runtime export MdExtra extra']);
 });
 
-test('negative: an unlisted public module fails; class-only entries, the root barrel and internal modules do not', () => {
+test('negative: an unlisted public module fails; class-only entries, the root barrel, labs/behaviors and internal modules do not', () => {
   const run = files => gate({ ...material, files: [...material.files, ...files] }, none, noLedger);
   assert.deepEqual(run(['divider/extra.js']).problems, ['import-surface divider/extra.js: a public module @material/web 2.5.0 '
     + 'does not publish and no listed Substance extension (move it under internal/ or list the extension)']);
-  const r = run(['index.js', 'divider/class.js', 'divider/internal/helper.js', 'internal/registration.js']);
+  const r = run(['index.js', 'divider/class.js', 'divider/internal/helper.js', 'internal/registration.js', 'labs/behaviors/x.js']);
   assert.deepEqual(r.problems, []);
-  assert.deepEqual(r.extensions, ['index.js: root barrel (generated; @material/web has no root entry)',
-    'divider/class.js: class-only entry (the class without registration)']);
+  assert.deepEqual(r.extensions.filter(e => !material.files.includes(e.split(':')[0])), ['index.js: root barrel (generated; @material/web has no root entry)',
+    'divider/class.js: class-only entry (the class without registration)',
+    'labs/behaviors/x.js: support modules at Material\'s path; no labs tags; not a documented API']);
   assert.ok(isPublicModule('testing/harness.js') && !isPublicModule('testing/internal/x.js') && !isPublicModule('labs/x.js'));
 });
 

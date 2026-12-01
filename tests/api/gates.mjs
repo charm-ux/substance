@@ -136,6 +136,12 @@ export const EXTENSIONS = Object.freeze([
   { kind: 'class-only entry (the class without registration)', test: rel => rel === 'class.js' || rel.endsWith('/class.js') },
 ]);
 
+// Modules at a path the inventory's rule keeps private, listed rather than passed silently: the form mixins Material's
+// components import from `labs/behaviors/`, kept at Material's path so Material's `.d.ts` imports resolve alike.
+export const SUPPORT_MODULES = Object.freeze([
+  { kind: 'support modules at Material\'s path; no labs tags; not a documented API', test: rel => rel.startsWith('labs/behaviors/') },
+]);
+
 /**
  * Pending is per module and export name, so aggregate modules (all.js, common.js) shrink one component at a time. A pending
  * name may be missing (it must be: one exported everywhere the inventory expects it is a problem); any other difference
@@ -183,6 +189,8 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
   }
   settle('import-surface', diffs, () => false, ledger, out);
   for (const rel of files) {
+    const support = SUPPORT_MODULES.find(e => e.test(rel));
+    if (support) out.extensions.push(`${rel}: ${support.kind}`);
     if (!isPublicModule(rel) || Object.hasOwn(modules, rel)) continue;
     const ext = EXTENSIONS.find(e => e.test(rel));
     if (ext) out.extensions.push(`${rel}: ${ext.kind}`);
@@ -221,6 +229,70 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 // - The analyzer's Lit deny-lists: with `litelement: true` Substance's analyzer drops the members named `properties` and
 //   `styles` and Lit's lifecycle methods (render, update, updated, ...) from every class, so they can never appear on
 //   Substance's side. The same plugins, imported from the installed analyzer, are run over Material's manifest first.
+// - The analyzer's core method deny-list: whatever the config, it drops the custom element callbacks (`CORE_DENIED`:
+//   connectedCallback, ...) from every class. That plugin, imported from the installed analyzer, is run over Material's
+//   manifest too. Unlike the Lit names, these stay required at run time: the presence rule below still checks them, and
+//   their signatures are compared on the `.d.ts` (below). @charm-ux/core's CharmElement defines connectedCallback, so
+//   presence alone cannot catch a port that drops Material's override; its behaviour is for the behaviour tests.
+// - Member types are compared on the `.d.ts`, not on the manifest's type text (Material's generator writes some types
+//   other than its own `.d.ts` declares them, `string` for a getter declared `string | null`, and type text differs in
+//   quotes, union order and inferred forms). TypeScript consumers compile against the `.d.ts`, so for every member
+//   Material's `.d.ts` declares with a type on the tag class (inherited ones, mixin members, and the custom element and Lit
+//   callbacks the deny-lists drop from the manifests included; private members have no type there),
+//   `declarationChecks` (tests/api/support.mjs) reads Substance's built `.d.ts` and Material's in one TypeScript program
+//   (strict, strictNullChecks, strictFunctionTypes). A member missing from Substance's `.d.ts`, or a `.d.ts` comparison
+//   missing for a tag, is a difference. The declaration properties compared (the member rule):
+//   - key: the same name on the same side (instance or static), resolved: a unique symbol key is that symbol (each
+//     package's own at the same module path, or the same lib symbol); a string key is not a symbol key of the same text
+//     and is quoted when it could read as one; a constant of a literal type is its value; a key two members share fails;
+//   - kind: method or property; field or accessor (getter, setter or both);
+//   - modifiers: optional, readonly (a getter alone is readonly), public, protected or private (an accessor's getter and
+//     setter each), abstract;
+//   - types: a property's type and any setter's type; a method's overloads in order, each with abstract, its type
+//     parameters (paired by position: modifiers const, in and out, constraint, default), its this parameter, every
+//     parameter (type, optional, rest), its type predicate (kind, parameter, type) and its return type, separately
+//     (method parameters are bivariant even under strictFunctionTypes);
+//   - polymorphic this: TypeScript reads a member with this replaced by the class, so a member declared with `this` is
+//     compared again as declared, where this only matches this;
+//   - the class itself (key `new`): abstract; its constructors, each with its accessibility (an implicit one has its
+//     base class's) and the signature parts above; call signatures merged into it; the index signatures of its instances
+//     and of its static side;
+//   - the tag map (key `tag map`): the package's `.d.ts` files hold exactly one HTMLElementTagNameMap entry for the tag
+//     (in a `declare global` block or a global declaration file), in the tag module, not optional, not readonly, typed
+//     as the class's instance type (not `typeof` the class), as Material's do.
+//   Types are compared form by form, an explicit list; mutual assignability is used only between primitives and
+//   literals (it lets any match everything and compares method parameters bivariantly), and every position of both
+//   types is walked: any, unknown and never are counted at every occurrence and must occur alike (there is no escape),
+//   and a form not on the list is a difference that names it (fail closed). The handled forms:
+//   - any, unknown, never: only themselves;
+//   - primitives (string, number, bigint, symbol, void, undefined, null, object) and literals (string, number, bigint,
+//     boolean, enum): mutually assignable;
+//   - unique symbol: each package's own at the same module path;
+//   - union, intersection: each member matches one on the other side;
+//   - polymorphic this: only this;
+//   - type parameter: the same one, or the other signature's at the same position; indexed access, template literal:
+//     only the same type;
+//   - alias instantiation: the same alias with equivalent arguments, else compared as the type it stands for;
+//   - generic reference (Array, Promise, lit's PropertyValueMap) and tuple: the same declaration (for a tuple: arity,
+//     optional and rest elements, readonly), each type argument or element equivalent;
+//   - class: each package's class of one tag, or a class each package declares at the same module path. The class of a
+//     tag that is not pending in this gate is taken as itself (it is gated in its own right); any other (a controller,
+//     an internal base such as the FocusRing in `PropertyValues<FocusRing>`, a pending tag's class) must match on every
+//     member Material's `.d.ts` declares on it, by the member rule;
+//   - interface: one from outside both packages (HTMLElement) only itself; one each package declares at the same module
+//     path, by structure;
+//   - object type (type literal, function type, object literal) and mapped type (Record, Partial): by structure.
+//   By structure: the same properties (by key, each by the member rule); the same call and construct signatures (as
+//   above, abstract included); the same index signatures (key type, readonly, type). A pair of types already being
+//   compared further up is taken as equivalent (the comparison in progress inspects all of it); past the depth bound,
+//   types are not equivalent.
+//   For these members the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does
+//   not declare keep the manifest text comparison. Not compared: parameter and type parameter names, documentation;
+//   members inherited from outside Material's package (LitElement's, HTMLElement's) and global augmentations other than
+//   the tag map; the types of exports no tag class member reaches (the import surface gate compares their names); the
+//   variance annotations of a generic interface's own type parameters. These fail: a generic tag class, a member
+//   inherited through a generic base and declared with `this`, a class or unique symbol declared at another module path
+//   than Material's.
 // - `readonly` is compared only where Material's manifest records it (its generator writes no `readonly` at 2.5.0).
 // - An attribute's `default` is the analyzer's copy of its field's default (compared on the member); it is checked to equal
 //   that field's default instead of being compared with Material, which records none on attributes.
@@ -241,8 +313,9 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   deny-list names, `DENIED` below). A missing one is a `run-time member <name> missing` difference.
 // - A Substance member or attribute that Material's manifest lacks is not failed when Material's class has it at run time
 //   (a chain name; an attribute it observes); it is listed.
-// - Not compared for such members (no record exists): the kind, type text, default and method signature. A class field
-//   (not on the prototype) that Material sets only in a mixin's constructor is not on the chain and so is not required.
+// - Not compared for such members in the manifest (no record exists): the kind, type text, default and method signature;
+//   their types and signatures are compared on the `.d.ts` (above). A class field (not on the prototype) that Material
+//   sets only in a mixin's constructor is not on the chain and so is not required.
 //
 // Beyond the manifest, each tag is checked at run time against Material's: importing its module defines the tag as the
 // exported class; the class observes exactly the attributes Material's does (Lit's `observedAttributes`); and its reactive
@@ -257,6 +330,10 @@ const CORE = '@charm-ux/core';
 // The names the analyzer's Lit deny-list plugins drop (checked against the installed analyzer's plugins by a test).
 export const DENIED = Object.freeze(['properties', 'styles', 'requestUpdate', 'createRenderRoot', 'scheduleUpdate',
   'performUpdate', 'shouldUpdate', 'update', 'render', 'firstUpdated', 'updated', 'willUpdate']);
+// The names the analyzer's core method deny-list drops from the manifest (checked against the installed analyzer's plugin by
+// a test). Not excluded from the run-time presence rule.
+export const CORE_DENIED = Object.freeze(['connectedCallback', 'disconnectedCallback', 'attributeChangedCallback',
+  'adoptedCallback']);
 const LIT_STATICS = new Set(['elementProperties', 'elementStyles', 'finalized']);
 
 /** The run-time chain names Material's class must share with Substance's (see the rules above). */
@@ -268,6 +345,8 @@ export function requiredChainNames(chain, flatMaterial) {
     return !/^(_\$|__)/.test(name) && !(isStatic && LIT_STATICS.has(name)) && !DENIED.includes(name) && !priv.has(key);
   });
 }
+// The manifest's type text fields of a member, not compared for members whose types are compared on the `.d.ts`.
+const TYPE_TEXT = ['type', 'parameters', 'return'];
 const CATEGORIES = ['member', 'attribute', 'event', 'slot', 'css-part', 'css-property'];
 // Listed when Substance documents them beyond Material's manifest. An event is backed by a product test (see above).
 const DOCUMENTED = new Set(['event', 'slot', 'css-part', 'css-property']);
@@ -308,7 +387,7 @@ export function itemsOf(decl) {
   return items;
 }
 
-/** Material's manifest, indexed and with the analyzer's Lit deny-lists applied (a deep copy; the input is not changed). */
+/** Material's manifest, indexed and with the analyzer's deny-lists applied (a deep copy; the input is not changed). */
 export function prepareMaterial(manifest, denyPlugins) {
   const indexed = m => {
     const index = new Map();
@@ -364,9 +443,10 @@ export function candidateTags(manifest) {
 /**
  * The differences between Material's flattened declaration and Substance's for one tag: {diffs: [{item, detail}],
  * extensions: [text], privateExcluded: {material, substance}}. `runtime` is what Material's class has at run time
- * ({chain, observed} from the probe), the evidence for members and attributes its manifest does not record.
+ * ({chain, observed} from the probe), the evidence for members and attributes its manifest does not record. `onDts`: the
+ * member keys whose types are compared on the `.d.ts` instead (see the rule above).
  */
-export function diffDeclarations(material, candidate, runtime = { chain: [], observed: [] }) {
+export function diffDeclarations(material, candidate, runtime = { chain: [], observed: [] }, onDts = new Set()) {
   const diffs = [];
   const extensions = [];
   if (material.name !== candidate.name) diffs.push({ item: 'class name', detail: `${candidate.name} != ${material.name}` });
@@ -385,6 +465,7 @@ export function diffDeclarations(material, candidate, runtime = { chain: [], obs
       for (const f of FIELDS[cat]) {
         if (cat === 'member' && f === 'readonly' && !Object.hasOwn(want.fields, 'readonly')) continue;
         if (cat === 'attribute' && f === 'default' && !Object.hasOwn(want.fields, 'default')) continue;
+        if (cat === 'member' && TYPE_TEXT.includes(f) && onDts.has(key)) continue;
         const x = JSON.stringify(want.fields[f] ?? null);
         const y = JSON.stringify(got.fields[f] ?? null);
         if (x !== y) diffs.push({ item: `${cat} ${key} ${f}`, detail: `${y} != ${x}` });
@@ -417,9 +498,11 @@ const runtimeShaped = r => Array.isArray(r?.observed) && Array.isArray(r.chain)
 /**
  * `material`: prepareMaterial(...); `manifest`: Substance's custom-elements.json (or null); `registration` and
  * `materialRegistration`: tag -> probe result ({exported, defined, same, observed, properties, chain} | {error}) for
- * Substance and Material.
+ * Substance and Material; `declarations`: Substance's `.d.ts` comparison, tag -> member key -> null or the difference
+ * (declarationChecks in tests/api/support.mjs).
  */
-export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration, eventTests }) {
+export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration, declarations, eventTests }) {
+  if (declarations === null || typeof declarations !== 'object') throw new Error('api: no .d.ts comparison for the manifest gate');
   const out = result();
   const backed = eventTestProblems(eventTests, inv);
   out.problems.push(...backed.problems);
@@ -449,6 +532,9 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
       list.push({ item: 'run-time shape unreadable', detail: 'observed attributes, reactive properties or prototype chain' });
     }
     const found = byTag.get(t.tag) ?? [];
+    const checks = declarations[t.tag];
+    if (checks === null || typeof checks !== 'object') list.push({ item: '.d.ts comparison missing' });
+    for (const [key, diff] of Object.entries(checks ?? {})) if (diff !== null) list.push({ item: `member ${key} .d.ts`, detail: diff });
     if (runtimeShaped(reg) && JSON.stringify(reg.observed) !== JSON.stringify(runtime.observed)) {
       list.push({ item: 'observed attributes', detail: `${reg.observed.join(' ')} != ${runtime.observed.join(' ')}` });
     }
@@ -478,11 +564,12 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
       if (!backed.entries.has(id)) out.problems.push(`manifest ${t.tag}: event ${name} has no backing product test in ${EVENT_TESTS}`);
       unused.delete(id);
     }
-    const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime);
+    const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime, new Set(Object.keys(checks ?? {})));
     list.push(...d);
     if (!waiting.has(t.tag)) {
       out.extensions.push(...extensions.map(e => `${t.tag} ${e}`));
-      out.notes.push(`${t.tag}: private members not compared: ${privateExcluded.material} in material, ${privateExcluded.substance} in substance`);
+      out.notes.push(`${t.tag}: private members not compared: ${privateExcluded.material} in material, ${privateExcluded.substance} in substance;`
+        + ` ${Object.keys(checks ?? {}).length} members compared on the .d.ts`);
     }
   }
   for (const tag of byTag.keys()) {

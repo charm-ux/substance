@@ -17,7 +17,6 @@
       "MdCircularProgress",
       "MdDialog",
       "MdElevatedButton",
-      "MdElevation",
       "MdFab",
       "MdFilledButton",
       "MdFilledField",
@@ -27,7 +26,6 @@
       "MdFilledTonalButton",
       "MdFilledTonalIconButton",
       "MdFilterChip",
-      "MdFocusRing",
       "MdIcon",
       "MdIconButton",
       "MdInputChip",
@@ -43,7 +41,6 @@
       "MdOutlinedTextField",
       "MdPrimaryTab",
       "MdRadio",
-      "MdRipple",
       "MdSecondaryTab",
       "MdSelectOption",
       "MdSlider",
@@ -140,9 +137,6 @@
     "dialog/harness.js": [
       "DialogHarness"
     ],
-    "elevation/elevation.js": [
-      "MdElevation"
-    ],
     "fab/branded-fab.js": [
       "FabSize",
       "MdBrandedFab"
@@ -163,9 +157,6 @@
     ],
     "field/outlined-field.js": [
       "MdOutlinedField"
-    ],
-    "focus/md-focus-ring.js": [
-      "MdFocusRing"
     ],
     "icon/icon.js": [
       "MdIcon"
@@ -234,9 +225,6 @@
     ],
     "radio/radio.js": [
       "MdRadio"
-    ],
-    "ripple/ripple.js": [
-      "MdRipple"
     ],
     "select/filled-select.js": [
       "MdFilledSelect"
@@ -314,7 +302,6 @@
     "md-circular-progress",
     "md-dialog",
     "md-elevated-button",
-    "md-elevation",
     "md-fab",
     "md-filled-button",
     "md-filled-field",
@@ -324,7 +311,6 @@
     "md-filled-tonal-button",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
-    "md-focus-ring",
     "md-icon",
     "md-icon-button",
     "md-input-chip",
@@ -340,7 +326,6 @@
     "md-outlined-text-field",
     "md-primary-tab",
     "md-radio",
-    "md-ripple",
     "md-secondary-tab",
     "md-select-option",
     "md-slider",
@@ -358,7 +343,6 @@
     "md-circular-progress",
     "md-dialog",
     "md-elevated-button",
-    "md-elevation",
     "md-fab",
     "md-filled-button",
     "md-filled-field",
@@ -368,7 +352,6 @@
     "md-filled-tonal-button",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
-    "md-focus-ring",
     "md-icon",
     "md-icon-button",
     "md-input-chip",
@@ -384,7 +367,6 @@
     "md-outlined-text-field",
     "md-primary-tab",
     "md-radio",
-    "md-ripple",
     "md-secondary-tab",
     "md-select-option",
     "md-slider",
@@ -403,7 +385,6 @@
     "md-circular-progress",
     "md-dialog",
     "md-elevated-button",
-    "md-elevation",
     "md-fab",
     "md-filled-button",
     "md-filled-icon-button",
@@ -412,7 +393,6 @@
     "md-filled-tonal-button",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
-    "md-focus-ring",
     "md-icon",
     "md-icon-button",
     "md-input-chip",
@@ -427,7 +407,6 @@
     "md-outlined-text-field",
     "md-primary-tab",
     "md-radio",
-    "md-ripple",
     "md-secondary-tab",
     "md-select-option",
     "md-slider",

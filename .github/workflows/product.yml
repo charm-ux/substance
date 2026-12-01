@@ -201,11 +201,11 @@ jobs:
           mkdir -p .airig/ci
           pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
           echo 'install: passed'
-      # The upstream library's own tests run in Chromium.
+      # The upstream library's own tests run in Chromium, Firefox and WebKit.
       - name: Check the image against the lockfile's Playwright
         env:
-          ENGINE: chromium
-        run: node scripts/ci/playwright-image.mjs "$ENGINE"
+          ENGINES: chromium firefox webkit
+        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done
       - name: Download the build output
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

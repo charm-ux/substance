@@ -2,5 +2,5 @@
 '@charm-ux/substance': patch
 ---
 
-Document `md-divider`'s CSS custom properties (`--md-divider-color`, `--md-divider-thickness`) in the custom elements
-manifest, as Material's docs page lists them.
+Document the CSS custom properties that Material's docs pages list for `md-divider`, `md-ripple`, `md-focus-ring` and
+`md-elevation` in the custom elements manifest (`@cssprop`).
