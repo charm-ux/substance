@@ -1531,10 +1531,10 @@
       "webkit": {
         "Ripple > basic > initializes as a test-ripple": "passed",
         "Ripple > basic > removes hover class on pointer leave": "passed",
-        "Ripple > basic > removes pressed class on end press": "passed",
+        "Ripple > basic > removes pressed class on end press": "failed: TypeError: Illegal constructor in /tests/upstream/material-web-2.5.0/testing/harness.js (line 665)",
         "Ripple > basic > responds to keyboard click after mouse click": "passed",
         "Ripple > basic > sets hover class on pointer enter": "passed",
-        "Ripple > basic > sets pressed class on begin press": "passed",
+        "Ripple > basic > sets pressed class on begin press": "failed: TypeError: Illegal constructor in /tests/upstream/material-web-2.5.0/testing/harness.js (line 665)",
         "Ripple > basic > stops hovering when disabled": "passed"
       }
     },
@@ -2287,8 +2287,8 @@
     },
     "webkit": {
       "errors": 0,
-      "failed": 0,
-      "passed": 589,
+      "failed": 2,
+      "passed": 587,
       "skipped": 0,
       "specs": 589
     }
