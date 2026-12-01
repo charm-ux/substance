@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  assessTokenDiff, changedProperties, checkComponent, diffStyles, innermostFallback, probeFor, tokensFromInventory,
+  assessTokenDiff, changedProperties, checkComponent, createPartMeter, diffStyles, innermostFallback, PART_READS_PER_TEST, probeFor,
+  stateChunks, statesPerTest, tokenDiff, tokensFromInventory,
 } from './token-diff.mjs';
 
 test('tokensFromInventory reads the divider entry of inventory/tokens.json', () => {
@@ -110,4 +111,71 @@ test('checkComponent accepts nested shadow and light-DOM parts and interaction s
     { ...good, states: { default: { markup: '<md-x></md-x>', interact: 'drag' } } },
     { ...good, states: { default: { markup: '<md-x></md-x>', other: 1 } } },
   ]) assert.throws(() => checkComponent(bad), /token-diff component/);
+});
+
+// A component with `parts` parts and `states` states named s1, s2, ...
+const sized = (parts, states) => ({ tag: 'md-x', entries: { reference: '/a', candidate: '/b' },
+  parts: Object.fromEntries(Array.from({ length: parts }, (_, i) => [`p${i + 1}`, i ? { shadow: `.p${i + 1}` } : {}])),
+  states: Object.fromEntries(Array.from({ length: states }, (_, i) => [`s${i + 1}`, { markup: '<md-x></md-x>' }])) });
+
+test('statesPerTest fits floor(budget / parts) states in a test, at least one, and refuses a bad budget', () => {
+  assert.equal(PART_READS_PER_TEST, 120);
+  assert.equal(statesPerTest(sized(10, 12)), 12);
+  assert.equal(statesPerTest(sized(26, 15)), 4);
+  assert.equal(statesPerTest(sized(35, 15)), 3);
+  assert.equal(statesPerTest(sized(120, 3)), 1);
+  assert.throws(() => statesPerTest(sized(121, 3)), /parts: more than 120/);
+  assert.equal(statesPerTest(sized(10, 12), 25), 2);
+  for (const bad of [0, -1, 1.5, '120']) assert.throws(() => statesPerTest(sized(10, 12), bad), /budget/);
+  assert.throws(() => statesPerTest({ ...sized(10, 12), states: {} }), /token-diff component/);
+});
+
+test('stateChunks splits the states in order into the fewest, most even chunks that fit, each labelled', () => {
+  // 10 parts: 12 states fit in one test.
+  assert.deepEqual(stateChunks(sized(10, 12)).map(c => c.label), ['every state']);
+  assert.deepEqual(stateChunks(sized(10, 12))[0].states, Object.keys(sized(10, 12).states));
+  // 26 parts: at most 4 states, so 15 states in 4 chunks of 4, 4, 4, 3.
+  const chunks = stateChunks(sized(26, 15));
+  assert.deepEqual(chunks.map(c => c.states.length), [4, 4, 4, 3]);
+  assert.deepEqual(chunks.flatMap(c => c.states), Object.keys(sized(26, 15).states));
+  assert.deepEqual(chunks.map(c => c.label), ['states s1, s2, s3, s4', 'states s5, s6, s7, s8', 'states s9, s10, s11, s12', 'states s13, s14, s15']);
+  // 15 parts: at most 8, so 25 states in 4 chunks of 7, 6, 6, 6 (not 8, 8, 8, 1).
+  assert.deepEqual(stateChunks(sized(15, 25)).map(c => c.states.length), [7, 6, 6, 6]);
+  // As many parts as the budget: one state per test.
+  assert.deepEqual(stateChunks(sized(120, 3)).map(c => c.label), ['states s1', 'states s2', 'states s3']);
+  assert.throws(() => stateChunks(sized(10, 12), 0), /budget/);
+});
+
+test('a part meter adds every diff of a test to one budget, across components, and restarts with the next test', () => {
+  const meter = createPartMeter();
+  // A chunk of four 26-part states (104 reads) fits; a fifth state of the same test does not.
+  for (let i = 1; i <= 4; i++) assert.equal(meter.charge(sized(26, 15), 'test-a'), 26 * i);
+  assert.throws(() => meter.charge(sized(26, 15), 'test-a'), /would read 130 part styles .*over PART_READS_PER_TEST \(120\).*stateChunks/);
+  // The budget counts part reads, not calls: one 100-part diff and then twenty one-part diffs fit, the twenty-first does not.
+  assert.equal(meter.charge(sized(100, 1), 'test-b'), 100);
+  for (let i = 1; i <= 20; i++) meter.charge(sized(1, 1), 'test-b');
+  assert.throws(() => meter.charge(sized(1, 1), 'test-b'), /would read 121 part styles/);
+  // The next test starts again, and a whole budget's worth of parts fits in one diff.
+  assert.equal(meter.charge(sized(120, 3), 'test-c'), 120);
+  assert.throws(() => meter.charge(sized(1, 1), 'test-c'), /would read 121 part styles/);
+  assert.throws(() => meter.charge(sized(1, 1), ''), /test key/);
+  for (const bad of [0, -1, 1.5, '120']) assert.throws(() => createPartMeter(bad), /budget/);
+});
+
+test('part meters do not share counts, and checkComponent refuses a component with more parts than the budget', () => {
+  const a = createPartMeter();
+  const b = createPartMeter();
+  for (let i = 0; i < 3; i++) a.charge(sized(40, 1), 'test');
+  // Charging another meter, with another key or the same one, leaves the first meter's count alone.
+  b.charge(sized(40, 1), 'other');
+  b.charge(sized(40, 1), 'test');
+  assert.throws(() => a.charge(sized(40, 1), 'test'), /would read 160 part styles/);
+  assert.throws(() => a.charge(sized(121, 1), 'fresh'), /token-diff component: parts: more than 120/);
+  assert.throws(() => { a.charge = () => 0; }, TypeError);
+});
+
+test('tokenDiff charges the running test before touching a page, and refuses to run outside a Playwright test', async () => {
+  const untouchable = new Proxy({}, { get() { throw new Error('page touched'); } });
+  await assert.rejects(tokenDiff({ reference: untouchable, candidate: untouchable }, sized(2, 1), { state: 's1' }),
+    /tokenDiff runs only inside a Playwright test/);
 });

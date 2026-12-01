@@ -208,8 +208,8 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   const [, special, specialCount, otherCount] = shardArg;
   assert.match(browser, new RegExp(`name: browser \\(\\$\\{\\{ matrix\\.engine \\}\\}, shard \\$\\{\\{ matrix\\.shard \\}\\} of \\$\\{\\{ matrix\\.engine == '${special}' && ${specialCount} \\|\\| ${otherCount} \\}\\}\\)\n`));
   const count = engine => Number(engine === special ? specialCount : otherCount);
-  // Chromium and Firefox in four shards; WebKit, the slowest engine, in five so that it is not the slowest leg.
-  assert.deepEqual(Object.fromEntries(engines.map(e => [e, count(e)])), { chromium: 4, firefox: 4, webkit: 5 });
+  // Firefox, the slowest engine, in eight shards; Chromium and WebKit in six: twenty jobs, one wave of runners (see product.yml).
+  assert.deepEqual(Object.fromEntries(engines.map(e => [e, count(e)])), { chromium: 6, firefox: 8, webkit: 6 });
   assert.equal(axis.length, Math.max(...engines.map(count)));
   const legs = engines.flatMap(e => axis.map(s => `${e} ${s}`)).filter(leg => !excluded.includes(leg));
   for (const leg of excluded) assert.ok(engines.flatMap(e => axis.map(s => `${e} ${s}`)).includes(leg), `${leg} is a matrix leg`);
