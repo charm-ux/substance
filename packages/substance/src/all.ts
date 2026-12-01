@@ -9,6 +9,8 @@ import './button/outlined-button.js';
 import './button/text-button.js';
 import './divider/divider.js';
 import './elevation/elevation.js';
+import './field/filled-field.js';
+import './field/outlined-field.js';
 import './focus/md-focus-ring.js';
 import './ripple/ripple.js';
 
@@ -19,5 +21,7 @@ export * from './button/outlined-button.js';
 export * from './button/text-button.js';
 export * from './divider/divider.js';
 export * from './elevation/elevation.js';
+export * from './field/filled-field.js';
+export * from './field/outlined-field.js';
 export * from './focus/md-focus-ring.js';
 export * from './ripple/ripple.js';

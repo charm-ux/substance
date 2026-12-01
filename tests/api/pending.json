@@ -17,7 +17,6 @@
       "MdCircularProgress",
       "MdDialog",
       "MdFab",
-      "MdFilledField",
       "MdFilledIconButton",
       "MdFilledSelect",
       "MdFilledTextField",
@@ -31,7 +30,6 @@
       "MdListItem",
       "MdMenu",
       "MdMenuItem",
-      "MdOutlinedField",
       "MdOutlinedIconButton",
       "MdOutlinedSelect",
       "MdOutlinedTextField",
@@ -122,15 +120,6 @@
     ],
     "fab/harness.js": [
       "FabHarness"
-    ],
-    "field/filled-field.js": [
-      "MdFilledField"
-    ],
-    "field/harness.js": [
-      "FieldHarness"
-    ],
-    "field/outlined-field.js": [
-      "MdOutlinedField"
     ],
     "icon/icon.js": [
       "MdIcon"
@@ -265,7 +254,6 @@
     "md-circular-progress",
     "md-dialog",
     "md-fab",
-    "md-filled-field",
     "md-filled-icon-button",
     "md-filled-select",
     "md-filled-text-field",
@@ -279,7 +267,6 @@
     "md-list-item",
     "md-menu",
     "md-menu-item",
-    "md-outlined-field",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
@@ -301,7 +288,6 @@
     "md-circular-progress",
     "md-dialog",
     "md-fab",
-    "md-filled-field",
     "md-filled-icon-button",
     "md-filled-select",
     "md-filled-text-field",
@@ -315,7 +301,6 @@
     "md-list-item",
     "md-menu",
     "md-menu-item",
-    "md-outlined-field",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
