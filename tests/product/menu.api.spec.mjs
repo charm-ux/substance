@@ -918,8 +918,10 @@ test('after the anchor moves, reposition() moves the surface in every positionin
   const cases = {};
   for (const positioning of ['absolute', 'fixed', 'document', 'popover']) {
     const markup = CENTRED.replace('<md-menu ', `<md-menu positioning="${positioning}" `);
-    // The box holding the anchor (and the menu) moves.
-    const move = "stage.firstElementChild.style.left = '420px'; stage.firstElementChild.style.top = '120px';";
+    // The box holding the anchor (and the menu) moves near the bottom of the viewport, where the surface has no room
+    // below the anchor: only a recomputed position flips it above. (An absolute surface moves with the box by CSS alone,
+    // so the flip is what shows that reposition() recomputed it.)
+    const move = "stage.firstElementChild.style.left = '420px'; stage.firstElementChild.style.top = '470px';";
     cases[`${positioning} before`] = { markup };
     // Opened, then the anchor moves: the surface stays until reposition() is called.
     cases[`${positioning} moved`] = { markup, setup: '' };
@@ -951,7 +953,15 @@ test('after the anchor moves, reposition() moves the surface in every positionin
   }
   expect(candidate).toEqual(reference);
   for (const positioning of ['absolute', 'fixed', 'document', 'popover']) {
-    expect(reference[`${positioning} repositioned`].box, positioning).not.toEqual(reference[`${positioning} before`].box);
+    const { before, moved, repositioned } = Object.fromEntries(['before', 'moved', 'repositioned']
+      .map(k => [k, reference[`${positioning} ${k}`]]));
+    expect(repositioned.box, `${positioning}: repositioned differs from before`).not.toEqual(before.box);
+    // reposition() recomputes: its result differs from the moved surface's, in its box and in the controller's style.
+    expect(repositioned.box, `${positioning}: repositioned differs from moved`).not.toEqual(moved.box);
+    expect(repositioned.style, `${positioning}: repositioned style differs from moved`).not.toEqual(moved.style);
+    // Recomputed near the bottom, the surface flips above the anchor and fits in the viewport (600 px tall).
+    const [, top, , height] = repositioned.box;
+    expect(top + height <= 600, `${positioning}: repositioned into the viewport`).toBe(true);
   }
 });
 
