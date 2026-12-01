@@ -139,7 +139,7 @@ test('focused or populated floats the label: the floating label shows and the re
       el.focused = true;
       await el.updateComplete;
       // While the label animates, both labels are hidden but the floating one, which moves.
-      seen.push(visible(el));
+      seen.push(visible(el), el.shadowRoot.querySelector('.label.floating').getAnimations().length);
       await Promise.all(el.shadowRoot.querySelector('.label.floating').getAnimations().map(a => a.finished));
       await el.updateComplete;
       seen.push(visible(el));
@@ -157,9 +157,9 @@ test('focused or populated floats the label: the floating label shows and the re
     return out;
   }, TAGS);
   expect(reference).toEqual([
-    ['resting:shown floating:hidden', 'resting:hidden floating:shown', 'resting:hidden floating:shown', 'resting:hidden floating:shown',
+    ['resting:shown floating:hidden', 'resting:hidden floating:shown', 1, 'resting:hidden floating:shown', 'resting:hidden floating:shown',
       'resting:shown floating:hidden'],
-    ['floating:hidden resting:shown', 'floating:shown resting:hidden', 'floating:shown resting:hidden', 'floating:shown resting:hidden',
+    ['floating:hidden resting:shown', 'floating:shown resting:hidden', 1, 'floating:shown resting:hidden', 'floating:shown resting:hidden',
       'floating:hidden resting:shown'],
   ]);
   expect(candidate).toEqual(reference);
@@ -230,6 +230,53 @@ test('elements in the aria-describedby slot receive the supporting or error text
     seen.push(read());
     return seen;
   }, [['Help 2 / 8', true], ['Wrong 2 / 8', true], ['Wrong 5 / 8', true]]);
+});
+
+// Quirk: the field refreshes the slotted descriptions when supportingText, errorText, count or max change, or when the
+// slot's content changes, but not when error alone changes. Toggling only error swaps the visible text and its alert role,
+// while the hidden description keeps the previous text until a watched property changes.
+test('quirk: toggling only error leaves the aria-describedby description stale until a watched property changes', async ({ openPair }) => {
+  await same(openPair, async (stage, tags) => {
+    const out = [];
+    for (const tag of tags) {
+      stage.innerHTML = `<${tag} supporting-text="Help" error-text="Wrong" count="2" max="8"><input aria-describedby="d"><div id="d" slot="aria-describedby"></div></${tag}>`;
+      const el = stage.firstElementChild;
+      const d = el.querySelector('#d');
+      const settle = async () => {
+        await el.updateComplete;
+        await new Promise(resolve => requestAnimationFrame(() => resolve()));
+        await new Promise(resolve => setTimeout(resolve));
+        await el.updateComplete;
+      };
+      const read = () => {
+        const s = el.shadowRoot.querySelector('.supporting-text');
+        return [s.firstElementChild.textContent, s.getAttribute('role'), d.textContent.replace(/\s+/g, ' ').trim(), d.hidden];
+      };
+      await settle();
+      const seen = [read()];
+      el.error = true;
+      await settle();
+      seen.push(read());
+      // A watched property refreshes the description.
+      el.count = 3;
+      await settle();
+      seen.push(read());
+      el.error = false;
+      await settle();
+      seen.push(read());
+      el.supportingText = 'More help';
+      await settle();
+      seen.push(read());
+      out.push(seen);
+    }
+    return out;
+  }, TAGS.map(() => [
+    ['Help', null, 'Help 2 / 8', true],
+    ['Wrong', 'alert', 'Help 2 / 8', true],
+    ['Wrong', 'alert', 'Wrong 3 / 8', true],
+    ['Help', null, 'Wrong 3 / 8', true],
+    ['More help', null, 'More help 3 / 8', true],
+  ]), TAGS);
 });
 
 test('the field classes follow its state: error only while enabled, and disabling drops focus', async ({ openPair }) => {

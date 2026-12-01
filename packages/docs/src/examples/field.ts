@@ -64,7 +64,7 @@ export const examples: Example[] = [
   {
     name: 'required, counter and error',
     markup: `${WIDTH}
-<md-filled-field label="Name" required count="5" max="20" supporting-text="Your full name">
+<md-filled-field label="Name" required populated count="5" max="20" supporting-text="Your full name">
   <input value="Alice">
 </md-filled-field>
 <md-outlined-field label="Email" populated error error-text="Enter a valid address" supporting-text="Work email">
@@ -84,7 +84,7 @@ export const examples: Example[] = [
   {
     name: 'resizable',
     markup: `${WIDTH}
-<md-outlined-field label="Comments" resizable style="resize: both">
+<md-outlined-field label="Comments" resizable>
   <textarea rows="1"></textarea>
 </md-outlined-field>`,
   },

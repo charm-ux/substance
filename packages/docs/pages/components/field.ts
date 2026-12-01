@@ -66,7 +66,7 @@ const TOKENS: Record<string, [string, string][]> = {
 // The public properties both fields have (they share one base class), as Material's manifest lists them.
 const PROPERTIES: [string, string, string, string, string][] = [
   ['disabled', 'disabled', 'boolean', 'false', 'Whether the field is disabled. Disabling a focused field clears focused.'],
-  ['error', 'error', 'boolean', 'false', 'Whether the field shows its error state (ignored while disabled).'],
+  ['error', 'error', 'boolean', 'false', 'Whether the field shows its error state. While disabled, the error colours are dropped, but the error text still replaces the supporting text.'],
   ['focused', 'focused', 'boolean', 'false', 'Whether the field draws its focused state. The field does not track focus itself; set it from the content.'],
   ['label', 'label', 'string', "''", 'The floating label. Without one the field renders no label.'],
   ['noAsterisk', 'no-asterisk', 'boolean', 'false', 'Whether to leave out the asterisk a required field adds to its label.'],
@@ -76,7 +76,7 @@ const PROPERTIES: [string, string, string, string, string][] = [
   ['supportingText', 'supporting-text', 'string', "''", 'Text below the field that describes it.'],
   ['errorText', 'error-text', 'string', "''", 'Text that replaces the supporting text while in error, announced to screen readers.'],
   ['count', 'count', 'number', '-1', 'The current character count; with max, shows a counter.'],
-  ['max', 'max', 'number', '-1', 'The maximum character count; the counter shows when it and count are set.'],
+  ['max', 'max', 'number', '-1', 'The maximum character count; the counter shows when count is 0 or more and max is more than 0.'],
   ['hasStart', 'has-start', 'boolean', 'false', 'Whether the field has leading content in the start slot.'],
   ['hasEnd', 'has-end', 'boolean', 'false', 'Whether the field has trailing content in the end slot.'],
 ];
@@ -174,7 +174,8 @@ export class FieldPage extends LitElement {
 
         <h3 id="supporting-text">Supporting text, counter and error</h3>
         <p>
-          <code>supporting-text</code> shows below the field, and <code>count</code> with <code>max</code> shows a counter.
+          <code>supporting-text</code> shows below the field, and <code>count</code> with a positive <code>max</code> shows a
+          counter.
           In <code>error</code>, <code>error-text</code> replaces the supporting text and is announced to screen readers.
           A <code>required</code> field adds an asterisk to its label unless <code>no-asterisk</code> is set.
         </p>
@@ -189,7 +190,7 @@ export class FieldPage extends LitElement {
 
         <h2 id="accessibility">Accessibility</h2>
         <p>
-          The field's label is visual only: label the control itself, for example with <code>aria-label</code>. Elements
+          The field's label does not name the control: label the control itself, for example with <code>aria-label</code>. Elements
           placed in the <code>aria-describedby</code> slot receive the supporting or error text and the counter, and are
           hidden, so the control's <code>aria-describedby</code> can reference them. Call <code>reannounceError()</code> to
           announce unchanged error text again.
