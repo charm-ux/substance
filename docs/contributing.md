@@ -149,8 +149,10 @@ them in scratch copies with a synthetic `@material/web` stand-in.
     The CI job `upstream (material baseline)` runs this check. `--write-baseline` rewrites the file.
     Firefox and WebKit failures in it are upstream environment limits, each recorded with its failure line.
   - `pnpm test:upstream`, the product `upstream` stage, is the Substance gate. Every file not
-    listed in `tests/upstream/pending.json` runs against Substance's built output, and each spec
-    that passes in the baseline must pass. The pending list only shrinks: a pending file that now
+    listed in `tests/upstream/pending.json` runs against Substance's built output. Each must hold
+    exactly the baseline's specs, and each spec that passes or is skipped in the baseline must do
+    the same. A spec that fails in the baseline may fail or pass, but it must still run: it may not
+    vanish or become skipped. The pending list only shrinks: a pending file that now
     passes in full, or a listed file that is not vendored, blocks the gate. While every file is
     pending, nothing runs.
   - The one disclosed harness normalisation: upstream ran Jasmine 4, but the plugin bundles

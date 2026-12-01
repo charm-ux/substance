@@ -211,7 +211,8 @@ export function lockProblems(lock) {
   const listed = sorted([...lock.tests, ...lock.support]);
   if (!sameList(sorted(Object.keys(lock.files)), listed)) problems.push('lock: files are not exactly the tests and the support files');
   for (const [p, h] of Object.entries(lock.files)) if (typeof h !== 'string' || !SHA256.test(h)) problems.push(`lock: ${p} has no SHA-256`);
-  for (const p of lock.headerless) if (!(p in lock.files)) problems.push(`lock: headerless ${p} is not vendored`);
+  // Own keys only: an inherited name such as `constructor` or `__proto__` is never a vendored file.
+  for (const p of lock.headerless) if (!Object.hasOwn(lock.files, p)) problems.push(`lock: headerless ${p} is not vendored`);
   return problems;
 }
 
@@ -237,7 +238,7 @@ export function verifyTree(root, lock) {
   const present = [];
   walk(dir, '', present, problems);
   const expected = Object.keys(lock.files);
-  for (const p of present) if (!(p in lock.files)) problems.push(`tree: ${p} is not in the lock`);
+  for (const p of present) if (!Object.hasOwn(lock.files, p)) problems.push(`tree: ${p} is not in the lock`);
   const bytes = new Map();
   for (const p of sorted(expected)) {
     if (!present.includes(p)) { problems.push(`tree: ${p} is missing`); continue; }

@@ -94,6 +94,9 @@ test('negative fixtures: missing, extra and non-regular files, a stripped header
     ['extra file', d => writeFileSync(path.join(d, SUITE, 'button/extra_test.ts'), 'x'), ['tree: button/extra_test.ts is not in the lock']],
     ['extra empty directory is fine, a file in it is not', d => { mkdirSync(path.join(d, SUITE, 'labs/x'), { recursive: true }); writeFileSync(path.join(d, SUITE, 'labs/x/a_test.ts'), ''); },
       ['tree: labs/x/a_test.ts is not in the lock']],
+    // Names an object inherits are ordinary names, at the suite's top level and below it.
+    ['inherited names', d => { for (const n of ['__proto__', 'constructor', 'toString', 'testing/hasOwnProperty']) writeFileSync(path.join(d, SUITE, n), 'x'); },
+      ['tree: __proto__ is not in the lock', 'tree: constructor is not in the lock', 'tree: testing/hasOwnProperty is not in the lock', 'tree: toString is not in the lock']],
     ['symlink', d => symlinkSync('harness.ts', path.join(d, SUITE, 'testing/link.ts')), ['tree: testing/link.ts is not a regular file or directory']],
     ['replaced by a symlink', d => { unlinkSync(path.join(d, SUITE, 'testing/forms.ts')); symlinkSync('harness.ts', path.join(d, SUITE, 'testing/forms.ts')); },
       ['tree: testing/forms.ts is not a regular file or directory', 'tree: testing/forms.ts is missing']],
@@ -124,6 +127,7 @@ test('negative fixtures: missing, extra and non-regular files, a stripped header
     ['the archive by tag', l => { l.archive = l.archive.replace(COMMIT, TAG); }, /not addressed by the commit SHA/],
     ['unsorted tests', l => { l.tests = [...l.tests].reverse(); }, /tests is not sorted/],
     ['an escaping path', l => { l.support = [...l.support, 'testing/../../x.ts'].sort(); }, /unsafe path/],
+    ['an inherited name listed headerless', l => { l.headerless = ['constructor']; }, /headerless constructor is not vendored/],
     ['headerless cleared', l => { l.headerless = []; }, /is-rtl_test\.ts lacks the upstream licence header/],
     ['a headed file listed headerless', l => { l.headerless = [...l.headerless, 'radio/radio_test.ts'].sort(); }, /radio_test\.ts has a header/],
   ];

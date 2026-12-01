@@ -46,6 +46,10 @@ test('tests/upstream/ holds exactly the known entries; anything else, a symlink 
       mkdirSync(path.join(d, 'suite'));
       symlinkSync(path.join(d, 'suite'), path.join(d, UPSTREAM, 'material-web-2.5.0'));
     }, ['tests/upstream/material-web-2.5.0 is not a regular directory']],
+    // Names an object inherits are ordinary names: they are never mistaken for known entries.
+    ['inherited names', d => { for (const n of ['__proto__', 'constructor', 'toString']) writeFileSync(path.join(d, UPSTREAM, n), 'x'); },
+      ['unexpected entry under tests/upstream/: __proto__', 'unexpected entry under tests/upstream/: constructor', 'unexpected entry under tests/upstream/: toString']],
+    ['an inherited name as a directory', d => mkdirSync(path.join(d, UPSTREAM, 'hasOwnProperty')), ['unexpected entry under tests/upstream/: hasOwnProperty']],
     ['a dangling symlink', d => symlinkSync(path.join(d, 'gone'), path.join(d, UPSTREAM, 'gone')), ['unexpected entry under tests/upstream/: gone']],
     ['a known name of the wrong kind', d => { rmSync(path.join(d, PENDING)); mkdirSync(path.join(d, PENDING)); }, ['tests/upstream/pending.json is not a regular file']],
     ['a missing entry', d => rmSync(path.join(d, BASELINE)), ['tests/upstream/baseline-material-web.json is missing']],
@@ -181,7 +185,7 @@ test('the pending ledger: sorted, unique, only vendored test files; it lists all
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the Substance gate: a spec passing in the baseline must pass; a pending file that now passes in full must leave the ledger', () => {
+test('the Substance gate: exactly the baseline\'s specs, each passing or skipped as there; a pending file that now passes in full must leave the ledger', () => {
   const baseline = { files: {
     'a_test.ts': { chromium: { pass: 'passed', skip: 'skipped', limit: 'failed: Touch is not defined' } },
     'b_test.ts': { chromium: { pass: 'passed' } },
@@ -197,7 +201,8 @@ test('the Substance gate: a spec passing in the baseline must pass; a pending fi
     ['a spec is added', { ...good, 'a_test.ts': { chromium: { ...good['a_test.ts'].chromium, extra: 'passed' } } }, ['b_test.ts'],
       ['a_test.ts chromium: spec not in the baseline: extra']],
     ['the file does not load', { ...good, 'a_test.ts': { chromium: { '(session error)': 'error: SyntaxError' } } }, ['b_test.ts'],
-      ['a_test.ts chromium: (session error): error: SyntaxError', 'a_test.ts chromium: pass: baseline passed; run absent', 'a_test.ts chromium: skip: baseline skipped; run absent']],
+      ['a_test.ts chromium: (session error): error: SyntaxError', 'a_test.ts chromium: pass: baseline passed; run absent', 'a_test.ts chromium: skip: baseline skipped; run absent',
+        'a_test.ts chromium: limit: baseline failed: Touch is not defined; run absent']],
     ['a pending file now passes in full', { ...good, 'b_test.ts': { chromium: { pass: 'passed' } } }, ['b_test.ts'],
       ['pending file now passes in full; remove it from tests/upstream/pending.json: b_test.ts']],
     ['no baseline for the engine', good, ['b_test.ts'], ['no baseline for a_test.ts webkit', 'no baseline for b_test.ts webkit'], ['chromium', 'webkit']],
@@ -208,4 +213,41 @@ test('the Substance gate: a spec passing in the baseline must pass; a pending fi
   }
   // Pending files never gate on their own failures.
   assert.deepEqual(gate(baseline, { 'a_test.ts': { chromium: { '(session error)': 'error: x' } } }, ['a_test.ts'], ['chromium']), []);
+});
+
+test('the Substance gate on the committed WebKit ripple exceptions: an upstream failure may fail or pass, never vanish or skip', () => {
+  const baseline = JSON.parse(readFileSync(path.join(root, BASELINE), 'utf8'));
+  const file = 'ripple/internal/ripple_test.ts';
+  const want = baseline.files[file].webkit;
+  const limits = Object.keys(want).filter(t => want[t].startsWith('failed:')).sort();
+  assert.deepEqual(limits, ['Ripple > basic > removes pressed class on end press', 'Ripple > basic > sets pressed class on begin press']);
+  const run = change => { const specs = { ...want }; change(specs); return { [file]: { webkit: specs } }; };
+  const check = (table, pending = []) => gate(baseline, table, pending, ['webkit']);
+  assert.deepEqual(check(run(() => {})), [], 'the baseline itself');
+  assert.deepEqual(check(run(s => { for (const t of limits) s[t] = 'passed'; })), [], 'the limits now pass');
+  assert.deepEqual(check(run(s => { s[limits[0]] = 'failed: another line'; })), [], 'a limit fails another way');
+  assert.deepEqual(check(run(s => { for (const t of limits) delete s[t]; })),
+    limits.map(t => `${file} webkit: ${t}: baseline ${want[t]}; run absent`), 'the limits vanish');
+  assert.deepEqual(check(run(s => { s[limits[1]] = 'skipped'; })), [`${file} webkit: ${limits[1]}: baseline ${want[limits[1]]}; run skipped`], 'a limit is skipped');
+  assert.deepEqual(check(run(s => { s[limits[0]] = 'error: SyntaxError'; })),
+    [`${file} webkit: ${limits[0]}: error: SyntaxError`, `${file} webkit: ${limits[0]}: baseline ${want[limits[0]]}; run error: SyntaxError`], 'a limit errors');
+  // Pending: passing in full needs the complete spec set, so an incomplete run is not reported as ready to leave.
+  assert.deepEqual(check(run(() => {}), [file]), [`pending file now passes in full; remove it from ${PENDING}: ${file}`]);
+  assert.deepEqual(check(run(s => { for (const t of limits) delete s[t]; }), [file]), []);
+  assert.deepEqual(check(run(s => { s[limits[0]] = 'skipped'; }), [file]), []);
+});
+
+test('spec titles and file names an object inherits are ordinary keys in the table, the comparison and the gate', () => {
+  const names = ['__proto__', 'constructor', 'toString'];
+  const { table, problems } = tabulate(names.map(t => r('a_test.ts', 'chromium', t, 'passed')), ['a_test.ts'], ['chromium']);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(Object.keys(table['a_test.ts'].chromium).sort(), names);
+  const baseline = { files: { 'a_test.ts': { chromium: { real: 'passed' } } } };
+  assert.deepEqual(gate(baseline, table, [], ['chromium']), [
+    ...names.map(t => `a_test.ts chromium: spec not in the baseline: ${t}`), 'a_test.ts chromium: real: baseline passed; run absent']);
+  assert.deepEqual(gate({ files: {} }, { constructor: { chromium: { x: 'passed' } } }, [], ['chromium']), ['no baseline for constructor chromium']);
+  const doc = engines => ({ upstream: {}, engines, files: { 'a_test.ts': { chromium: { constructor: 'passed' } } } });
+  const other = structuredClone(doc(['chromium']));
+  other.files['a_test.ts'].chromium = { real: 'passed' };
+  assert.deepEqual(compareBaseline(other, doc(['chromium'])), ['["a_test.ts","chromium","constructor",null,"passed"]', '["a_test.ts","chromium","real","passed",null]']);
 });

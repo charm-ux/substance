@@ -10,9 +10,10 @@
 //                       upstream does not skip itself. --write-baseline rewrites that file from the run instead.
 //   (default)           the Substance gate (scripts/verify-product.mjs passes --no-build): the vendored test files that
 //                       tests/upstream/pending.json does not list run against Substance's built output in Chromium (or
-//                       --engines), and every spec that passes in the baseline must pass. The pending list only shrinks: a
-//                       pending file that now passes in full blocks until it is removed, and so does a listed file that is
-//                       not vendored. While every file is pending nothing runs (the lock is still verified).
+//                       --engines). Each must hold exactly the baseline's specs; every spec that passes or is skipped in
+//                       the baseline must do the same, and one that fails there may fail or pass but must still run. The
+//                       pending list only shrinks: a pending file that now passes in full blocks until it is removed, and
+//                       so does a listed file that is not vendored. While every file is pending nothing runs (the lock is still verified).
 //
 // Only fixed `test:upstream:` lines are printed: totals, and on a mismatch the differing specs (upstream test titles and
 // first failure lines, never paths). Raw runner output stays in the ignored .airig/upstream/ scratch folder.
@@ -40,6 +41,10 @@ export const ENTRIES = Object.freeze({
   'conformance.test.mjs': 'file',
 });
 const MAX_DIFF_LINES = 400;
+// Own keys only, everywhere a name comes from the filesystem or a spec title: `constructor`, `toString` and `__proto__`
+// are ordinary names here, never inherited members.
+const own = (obj, key) => (obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined);
+const put = (obj, key, value) => Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
 
 /** Problems with what tests/upstream/ holds: [] only when it is a real directory with exactly the known entries. Lookup failures throw. */
 export function inputProblems(root) {
@@ -50,7 +55,7 @@ export function inputProblems(root) {
   const problems = [];
   const names = readdirSync(dir).sort();
   for (const name of names) {
-    const kind = ENTRIES[name];
+    const kind = own(ENTRIES, name);
     const entry = lstatSync(path.join(dir, name));
     if (!kind) problems.push(`unexpected entry under ${UPSTREAM}/: ${name}`);
     else if (kind === 'directory' ? !entry.isDirectory() : !entry.isFile()) problems.push(`${UPSTREAM}/${name} is not a regular ${kind}`);
@@ -114,7 +119,7 @@ export function tabulate(results, files, engines) {
   }
   for (const [key, outs] of groups) {
     const [file, engine, title] = JSON.parse(key);
-    outs.sort().forEach((o, i) => { table[file][engine][i ? `${title} [#${i + 1}]` : title] = o; });
+    outs.sort().forEach((o, i) => { put(table[file][engine], i ? `${title} [#${i + 1}]` : title, o); });
   }
   for (const file of Object.keys(table)) {
     for (const engine of engines) if (!Object.keys(table[file][engine]).length) problems.push(`no results: ${file} ${engine}`);
@@ -169,10 +174,10 @@ export function compareBaseline(committed, run) {
   const b = run.files;
   for (const file of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
     for (const engine of run.engines) {
-      const x = a[file]?.[engine] ?? {};
-      const y = b[file]?.[engine] ?? {};
+      const x = own(own(a, file), engine) ?? {};
+      const y = own(own(b, file), engine) ?? {};
       for (const title of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) {
-        if (x[title] !== y[title]) lines.push(JSON.stringify([file, engine, title, x[title] ?? null, y[title] ?? null]));
+        if (own(x, title) !== own(y, title)) lines.push(JSON.stringify([file, engine, title, own(x, title) ?? null, own(y, title) ?? null]));
       }
     }
   }
@@ -202,9 +207,11 @@ export function pendingProblems(pending, lock) {
 }
 
 /**
- * The Substance gate over a run of `files` in `engines`: for each file that is not pending, every spec that passes (or
- * is skipped by upstream) in the baseline must do the same, with no spec missing or added and no file error; a pending
- * file that now does all of that ("passes in full") must leave the ledger.
+ * The Substance gate over a run of `files` in `engines`. For each file that is not pending, the run must hold exactly
+ * the baseline's specs (none missing, none added) with no file error. A spec that passes or is skipped in the baseline
+ * must do the same. A spec that fails in the baseline (an upstream environment limit) may fail or pass, but it must
+ * still run: it may not vanish or become skipped. A pending file that now meets all of that ("passes in full") must
+ * leave the ledger.
  */
 export function gate(baseline, table, pending, engines) {
   const problems = [];
@@ -212,16 +219,18 @@ export function gate(baseline, table, pending, engines) {
     const isPending = pending.includes(file);
     let full = true;
     for (const engine of engines) {
-      const want = baseline.files?.[file]?.[engine];
-      const got = table[file][engine];
+      const want = own(own(own(baseline, 'files'), file), engine);
+      const got = own(own(table, file), engine) ?? {};
       if (!want) { problems.push(`no baseline for ${file} ${engine}`); full = false; continue; }
       const issues = [];
       for (const [title, o] of Object.entries(got)) {
         if (o.startsWith('error:')) issues.push(`${file} ${engine}: ${title}: ${o}`);
-        else if (!(title in want)) issues.push(`${file} ${engine}: spec not in the baseline: ${title}`);
+        else if (!Object.hasOwn(want, title)) issues.push(`${file} ${engine}: spec not in the baseline: ${title}`);
       }
       for (const [title, o] of Object.entries(want)) {
-        if ((o === 'passed' || o === 'skipped') && got[title] !== o) issues.push(`${file} ${engine}: ${title}: baseline ${o}; run ${got[title] ?? 'absent'}`);
+        const run = own(got, title);
+        const ok = o === 'passed' || o === 'skipped' ? run === o : run === 'passed' || (typeof run === 'string' && run.startsWith('failed:'));
+        if (!ok) issues.push(`${file} ${engine}: ${title}: baseline ${o}; run ${run ?? 'absent'}`);
       }
       if (issues.length) { full = false; if (!isPending) problems.push(...issues); }
     }
