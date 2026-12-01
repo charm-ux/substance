@@ -1,0 +1,5 @@
+---
+'@charm-ux/substance': minor
+---
+
+Add the text fields, matching `@material/web` 2.5.0: `md-filled-text-field` and `md-outlined-text-field` (`textfield/filled-text-field.js` and `textfield/outlined-text-field.js`, classes `MdFilledTextField` and `MdOutlinedTextField`, and the `TextFieldType` type), with their properties and reflection, the `leading-icon` and `trailing-icon` slots, the `input`, `change` and `select` events, textareas, prefix and suffix text, the character counter, form association (value, reset and state restore) and constraint validation with the error shown in the field, and every `--md-filled-text-field-*` and `--md-outlined-text-field-*` token with the same fallbacks. `textfield/harness.js` and the `labs/behaviors` support modules the text fields use (`on-report-validity.js` and `validators/text-field-validator.js`) are included. `textfield/class.js` exports the two classes without registering them (a Substance extension). `all.js` registers and exports both text fields, and `common.js` the outlined one, as in `@material/web`. The docs site has a text field page with live examples.

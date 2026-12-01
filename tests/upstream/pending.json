@@ -26,10 +26,6 @@
     "slider/slider_test.ts",
     "switch/internal/switch_test.ts",
     "switch/switch_test.ts",
-    "tabs/tabs_test.ts",
-    "textfield/filled-text-field_test.ts",
-    "textfield/harness_test.ts",
-    "textfield/internal/text-field_test.ts",
-    "textfield/outlined-text-field_test.ts"
+    "tabs/tabs_test.ts"
   ]
 }

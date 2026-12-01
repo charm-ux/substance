@@ -11,6 +11,20 @@
         "test": "md-checkbox dispatches input and change when the user toggles it"
       }
     },
+    "md-filled-text-field": {
+      "change": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "input": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "select": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      }
+    },
     "md-focus-ring": {
       "visibility-changed": {
         "spec": "tests/product/focus-ring.events.spec.mjs",
@@ -45,6 +59,20 @@
       "close-menu": {
         "spec": "tests/product/menu.api.spec.mjs",
         "test": "clicking an item dispatches close-menu with its reason and path, closes the menu and restores focus to the anchor"
+      }
+    },
+    "md-outlined-text-field": {
+      "change": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "input": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "select": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
       }
     },
     "md-radio": {
