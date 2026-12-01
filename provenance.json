@@ -1,6 +1,10 @@
 {
   "packages/substance/src/all.ts": "own",
   "packages/substance/src/common.ts": "own",
+  "packages/substance/src/divider/class.ts": { "kind": "adapted", "upstream": "divider/divider.js" },
+  "packages/substance/src/divider/divider.ts": { "kind": "adapted", "upstream": "divider/divider.js" },
+  "packages/substance/src/divider/internal/divider-styles.cssresult.ts": { "kind": "adapted", "upstream": "divider/internal/divider-styles.cssresult.js" },
+  "packages/substance/src/divider/internal/divider.ts": { "kind": "adapted", "upstream": "divider/internal/divider.js" },
   "packages/substance/src/elevation/class.ts": { "kind": "adapted", "upstream": "elevation/elevation.js" },
   "packages/substance/src/elevation/elevation.ts": { "kind": "adapted", "upstream": "elevation/elevation.js" },
   "packages/substance/src/elevation/internal/elevation-styles.cssresult.ts": { "kind": "adapted", "upstream": "elevation/internal/elevation-styles.cssresult.js" },

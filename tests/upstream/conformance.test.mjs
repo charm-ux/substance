@@ -31,12 +31,13 @@ const cli = (dir, ...args) => spawnSync(process.execPath, [path.join(dir, SCRIPT
 
 // The vendored test files that run against Substance: those of the components and internal modules that have landed, and
 // the testing/ helper tests, which need only lit (a direct dependency). The pending ledger is everything else.
-const RUNNING = ['elevation/elevation_test.ts', 'focus/internal/focus-ring_test.ts', 'focus/md-focus-ring_test.ts',
-  'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts', 'internal/controller/is-rtl_test.ts',
-  'internal/controller/string-converter_test.ts', 'internal/events/dispatch-hooks_test.ts',
-  'internal/events/form-label-activation_test.ts', 'internal/events/redispatch-event_test.ts',
-  'internal/motion/animation_test.ts', 'ripple/internal/ripple_test.ts', 'ripple/ripple_test.ts',
-  'testing/skip-animations_test.ts', 'testing/table/internal/test-table_test.ts', 'testing/tokens_test.ts'];
+const RUNNING = ['divider/divider_test.ts', 'elevation/elevation_test.ts', 'focus/internal/focus-ring_test.ts',
+  'focus/md-focus-ring_test.ts', 'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts',
+  'internal/controller/is-rtl_test.ts', 'internal/controller/string-converter_test.ts',
+  'internal/events/dispatch-hooks_test.ts', 'internal/events/form-label-activation_test.ts',
+  'internal/events/redispatch-event_test.ts', 'internal/motion/animation_test.ts', 'ripple/internal/ripple_test.ts',
+  'ripple/ripple_test.ts', 'testing/skip-animations_test.ts', 'testing/table/internal/test-table_test.ts',
+  'testing/tokens_test.ts'];
 
 test('the Substance gate: the lock is verified, and with every vendored file pending nothing runs', () => {
   // The run itself needs the built library and a browser (scripts/verify-product.mjs runs it in CI); here a copy of the

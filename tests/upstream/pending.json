@@ -21,7 +21,6 @@
     "chips/internal/suggestion-chip_test.ts",
     "chips/suggestion-chip_test.ts",
     "dialog/dialog_test.ts",
-    "divider/divider_test.ts",
     "fab/fab_test.ts",
     "field/filled-field_test.ts",
     "field/internal/field_test.ts",

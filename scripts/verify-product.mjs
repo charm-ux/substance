@@ -1,7 +1,8 @@
 // Raw build/browser output stays private in a fresh ignored folder; only counts, status and (on browser failures) the bounded,
-// redacted metadata lines of scripts/product-summary.mjs are printed. Until the first product spec lands (tests/product/
-// does not exist), the browser stages still run their digest and clean-source checks on the built site, then report
-// "no product specs yet: 0 specs, 0 failures" instead of running Playwright.
+// redacted metadata lines of scripts/product-summary.mjs are printed. While no component has landed (packages/substance/
+// src/all.ts registers nothing) and tests/product/ does not exist, the browser stages still run their digest and
+// clean-source checks on the built site, then report "no product specs yet: 0 specs, 0 failures" instead of running
+// Playwright. Once a component exists, a missing tests/product/ blocks instead.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,15 @@ import { clearTestedEvidence, sameSnapshot, snapshotTested, writeTestedEvidence 
 export const MIN_TESTS = 8;
 export const ENGINES = ['chromium', 'firefox', 'webkit'];
 export const PRODUCT_TESTS = 'tests/product';
+export const ALL_COMPONENTS = 'packages/substance/src/all.ts';
+
+// Whether any component has landed: packages/substance/src/all.ts (every component, the counterpart of
+// @material/web/all.js) holds a statement other than an empty `export {}`. Comments are ignored. Throws when the file
+// cannot be read, so the caller fails closed.
+export function hasComponents(root) {
+  const text = readFileSync(path.join(root, ALL_COMPONENTS), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  return text.split(';').map(s => s.trim()).some(s => s !== '' && !/^export\s*\{\s*\}$/.test(s));
+}
 
 function collect(suite, out) {
   for (const spec of suite?.specs ?? []) {
@@ -161,10 +171,16 @@ function main() {
   };
 
   // Zero specs only because there are none yet: as soon as tests/product/ exists in any form, Playwright runs it and the
-  // minimum test count applies. A path that cannot be inspected blocks.
+  // minimum test count applies. A path that cannot be inspected blocks, and so does a missing tests/product/ once a
+  // component has landed (or when that cannot be read), so the zero-spec path cannot come back by deleting the specs.
   let productTests = true;
   if (stage === 'all' || stage === 'browser') {
     try { productTests = probe(path.join(root, PRODUCT_TESTS)) !== null; } catch { return fail('blocked (product tests could not be inspected)'); }
+    if (!productTests) {
+      let components;
+      try { components = hasComponents(root); } catch { return fail('blocked (the component list could not be read)'); }
+      if (components) return fail('blocked (components exist but there are no product specs)');
+    }
   }
   if (!productTests) {
     if (!unchanged()) return fail('blocked (tested site changed during verification)');

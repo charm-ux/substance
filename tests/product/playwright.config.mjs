@@ -1,0 +1,34 @@
+import { defineConfig } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+const outputDir = process.env.SUBSTANCE_PRODUCT_OUT
+  ? process.env.SUBSTANCE_PRODUCT_OUT + '/artifacts'
+  : fileURLToPath(new URL('../../.airig/product/test-results', import.meta.url));
+
+// Build the library first (`pnpm --filter @charm-ux/substance run build`), or run `pnpm verify:product`, which builds
+// everything. The differential specs serve @material/web and Substance's built output themselves: Playwright routes a
+// reserved origin to support/serve.mjs, so no server listens and no port is used. When the first docs-site spec lands it
+// adds the docs preview here as the webServer, on SUBSTANCE_PRODUCT_PORT.
+export default defineConfig({
+  testDir: fileURLToPath(new URL('.', import.meta.url)),
+  testMatch: '*.spec.mjs',
+  outputDir,
+  forbidOnly: true,
+  // Tests, not files, are the unit of scheduling: CI's shards (`--shard`, one engine each; see .github/workflows/product.yml)
+  // take runs of tests in file order, equal by count, and scripts/verify-product.mjs requires at least eight tests in every
+  // shard. No spec uses beforeAll/afterAll hooks (support/fixtures.mjs uses a worker fixture instead), and no spec depends
+  // on the order of its tests or on another test's state.
+  fullyParallel: true,
+  // Hangs fail fast: a stuck test fails after 45 s and the whole run stops at 28 min, before scripts/verify-product.mjs
+  // kills the browser step at 30 min, so Playwright still writes its JSON report.
+  workers: process.env.CI ? 2 : undefined,
+  timeout: 45000,
+  globalTimeout: 28 * 60 * 1000,
+  reporter: 'list',
+  use: { trace: 'off', viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 },
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox', use: { browserName: 'firefox' } },
+    { name: 'webkit', use: { browserName: 'webkit' } },
+  ],
+});
