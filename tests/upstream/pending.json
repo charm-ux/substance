@@ -23,8 +23,6 @@
     "progress/circular-progress_test.ts",
     "progress/linear-progress_test.ts",
     "slider/slider_test.ts",
-    "switch/internal/switch_test.ts",
-    "switch/switch_test.ts",
     "tabs/tabs_test.ts"
   ]
 }

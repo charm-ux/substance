@@ -22,7 +22,6 @@
       "MdSecondaryTab",
       "MdSlider",
       "MdSuggestionChip",
-      "MdSwitch",
       "MdTabs"
     ],
     "chips/assist-chip.js": [
@@ -107,12 +106,6 @@
     "slider/slider.js": [
       "MdSlider"
     ],
-    "switch/harness.js": [
-      "SwitchHarness"
-    ],
-    "switch/switch.js": [
-      "MdSwitch"
-    ],
     "tabs/harness.js": [
       "TabHarness",
       "TabsHarness"
@@ -153,7 +146,6 @@
     "md-secondary-tab",
     "md-slider",
     "md-suggestion-chip",
-    "md-switch",
     "md-tabs"
   ],
   "tokens": [
@@ -175,7 +167,6 @@
     "md-secondary-tab",
     "md-slider",
     "md-suggestion-chip",
-    "md-switch",
     "md-tabs",
     "typography/md-typescale-styles.js"
   ],
@@ -198,7 +189,6 @@
     "md-secondary-tab",
     "md-slider",
     "md-suggestion-chip",
-    "md-switch",
     "md-tabs"
   ]
 }

@@ -23,6 +23,7 @@ import './ripple/ripple.js';
 import './select/filled-select.js';
 import './select/outlined-select.js';
 import './select/select-option.js';
+import './switch/switch.js';
 import './textfield/filled-text-field.js';
 import './textfield/outlined-text-field.js';
 
@@ -47,5 +48,6 @@ export * from './ripple/ripple.js';
 export * from './select/filled-select.js';
 export * from './select/outlined-select.js';
 export * from './select/select-option.js';
+export * from './switch/switch.js';
 export * from './textfield/filled-text-field.js';
 export * from './textfield/outlined-text-field.js';

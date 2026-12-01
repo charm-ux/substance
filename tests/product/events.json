@@ -168,6 +168,16 @@
         "spec": "tests/product/menu.api.spec.mjs",
         "test": "md-sub-menu dispatches request-activation on its item when Escape closes its menu, which closes only that menu"
       }
+    },
+    "md-switch": {
+      "change": {
+        "spec": "tests/product/switch.api.spec.mjs",
+        "test": "md-switch dispatches input and change when the user toggles it"
+      },
+      "input": {
+        "spec": "tests/product/switch.api.spec.mjs",
+        "test": "md-switch dispatches input and change when the user toggles it"
+      }
     }
   }
 }
