@@ -112,10 +112,14 @@ for (const [i, variant] of VARIANTS.entries()) {
         'noSpinner', 'pattern', 'placeholder', 'readOnly', 'multiple', 'step', 'type', 'autocomplete', 'name', 'disabled',
         'selectionDirection', 'selectionEnd', 'selectionStart', 'valueAsNumber', 'valueAsDate', 'form', 'validationMessage',
         'willValidate'];
-      // The validation message is the engine's own text, so only whether there is one is compared; an input's default
-      // selection direction is the platform's ('none' on macOS, 'forward' elsewhere).
+      // The validation message is the engine's own text, so only whether there is one is compared. An input's default
+      // selection direction is the platform's, so it is compared with a native <input>'s in the same engine.
+      const native = document.createElement('input');
+      stage.append(native);
+      const nativeDirection = native.selectionDirection;
+      native.remove();
       const read = node => Object.fromEntries(props.map(p => [p, p === 'validationMessage' ? node[p] !== ''
-        : p === 'selectionDirection' && ['none', 'forward'].includes(node[p]) ? 'platform default'
+        : p === 'selectionDirection' && node[p] !== null ? (node[p] === nativeDirection ? 'native default' : node[p])
           : Number.isNaN(node[p]) ? 'NaN' : node[p] ?? null]));
       const defaults = read(el);
       defaults.labels = el.labels.length;
@@ -153,7 +157,7 @@ for (const [i, variant] of VARIANTS.entries()) {
       defaults: { error: false, errorText: '', label: '', noAsterisk: false, required: false, value: '', prefixText: '', suffixText: '',
         hasLeadingIcon: false, hasTrailingIcon: false, supportingText: '', textDirection: '', rows: 2, cols: 20, inputMode: '',
         max: '', maxLength: -1, min: '', minLength: -1, noSpinner: false, pattern: '', placeholder: '', readOnly: false,
-        multiple: false, step: '', type: 'text', autocomplete: '', name: '', disabled: false, selectionDirection: 'platform default',
+        multiple: false, step: '', type: 'text', autocomplete: '', name: '', disabled: false, selectionDirection: 'native default',
         selectionEnd: 0, selectionStart: 0, valueAsNumber: 'NaN', valueAsDate: null, form: null, validationMessage: false,
         willValidate: true, labels: 0, validity: true },
       attributes: ['inputmode=', 'type=text', 'autocomplete='],
@@ -174,7 +178,8 @@ for (const [i, variant] of VARIANTS.entries()) {
 
 test('the text fields dispatch input, change and select from their inner input as @material/web does', async ({ openPair }) => {
   await sameWithInput(openPair, async page => {
-    await render(page, TAGS.map(t => `<${t} label="L"></${t}>`).join(''));
+    // A button after the fields, so Tab from the last one moves focus to it in every engine.
+    await render(page, `${TAGS.map(t => `<${t} label="L"></${t}>`).join('')}<button>after</button>`);
     await page.evaluate(() => {
       window.seen = [];
       // Listened on the document, so whether each one bubbles out of the stage and composes is seen.
@@ -320,7 +325,7 @@ test('required: an empty text field is invalid with the native message; reportVa
     const shown = [field.error, field.errorText];
     el.value = 'ok';
     await el.updateComplete;
-    // Typing a value does not clear the reported error until validity is reported again.
+    // Setting a value does not clear the reported error until validity is reported again.
     const stale = [field.error, field.errorText];
     const again = [el.reportValidity()];
     await el.updateComplete;
@@ -435,6 +440,171 @@ test('a form submission with an invalid text field is blocked and shows the erro
     // A successful submission clears the reported error.
     return { blocked, submitted, after: a.shadowRoot.querySelector('.field').error };
   }, { blocked: [0, true, false, false, false], submitted: 1, after: false });
+});
+
+test('reporting validity focuses the reported text field: alone, or the first invalid one of a form; a fixed form clears the errors', async ({ openPair }) => {
+  await same(openPair, async stage => {
+    stage.innerHTML = `<button id="other">other</button><md-outlined-text-field id="lone" label="L" required></md-outlined-text-field>
+      <form><md-filled-text-field label="A" required></md-filled-text-field>
+      <md-outlined-text-field label="B" required></md-outlined-text-field></form>`;
+    const lone = stage.querySelector('#lone');
+    const form = stage.querySelector('form');
+    const [a, b] = form.children;
+    const all = [lone, a, b];
+    await Promise.all(all.map(el => el.updateComplete));
+    const settle = async () => {
+      await Promise.all(all.map(el => el.updateComplete));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await Promise.all(all.map(el => el.updateComplete));
+    };
+    const name = el => el?.id || el?.getAttribute?.('label') || el?.localName || null;
+    const focus = () => [name(document.activeElement), document.activeElement?.shadowRoot?.activeElement?.localName ?? null];
+    const errors = () => [a, b].map(el => el.shadowRoot.querySelector('.field').error);
+    const other = stage.querySelector('#other');
+    const out = {};
+    // A lone text field that is not focused: its own reportValidity() focuses it.
+    other.focus();
+    out.lone = [lone.reportValidity()];
+    await settle();
+    out.lone.push(...focus(), lone.shadowRoot.querySelector('.field').error);
+    // Two invalid text fields in a form: form.reportValidity() focuses only the first, and both show their errors.
+    other.focus();
+    out.formReport = [form.reportValidity()];
+    await settle();
+    out.formReport.push(...focus(), ...errors());
+    // The same through a submission that is blocked.
+    other.focus();
+    form.requestSubmit();
+    await settle();
+    out.formSubmit = [...focus(), ...errors()];
+    // Fixed: form.reportValidity() passes and clears both errors.
+    a.value = 'x';
+    b.value = 'y';
+    await settle();
+    out.fixed = [form.reportValidity()];
+    await settle();
+    out.fixed.push(...errors());
+    // An invalid event that is not trusted (dispatched by a script) is ignored: no error is shown.
+    const fresh = document.createElement('md-filled-text-field');
+    fresh.required = true;
+    stage.append(fresh);
+    await fresh.updateComplete;
+    fresh.dispatchEvent(new Event('invalid', { cancelable: true }));
+    await fresh.updateComplete;
+    out.synthetic = [fresh.validity.valid, fresh.shadowRoot.querySelector('.field').error];
+    return out;
+  }, {
+    lone: [false, 'lone', 'input', true],
+    formReport: [false, 'A', 'input', true, true],
+    formSubmit: ['A', 'input', true, true],
+    fixed: [true, false, false],
+    synthetic: [false, false],
+  });
+});
+
+// Every type @material/web's TextFieldType lists, typed into with the real keyboard: the native control it renders,
+// the value, the input and change events, and the selection where the native type supports one. Selection support is
+// stated, and the result is also compared with a native <input> (or <textarea>) of the same type in the same engine.
+const TYPED = [
+  ['text', 'abc'], ['email', 'user'], ['number', '42'], ['password', 'hunter'], ['search', 'query'], ['tel', '555'],
+  ['url', 'https://example.com'], ['textarea', 'line'],
+];
+test('every supported input type renders its native control and takes typed input with input and change events', async ({ openPair }) => {
+  await sameWithInput(openPair, async page => {
+    await render(page, `${TYPED.map(([type]) => `<md-outlined-text-field type="${type}" label="L"></md-outlined-text-field>`).join('')}
+      <button>after</button>`);
+    await page.evaluate(() => {
+      window.seen = [];
+      for (const type of ['input', 'change']) {
+        document.addEventListener(type, e => {
+          if (e.target.localName === 'md-outlined-text-field') window.seen.push(`${e.target.type} ${e.type}`);
+        });
+      }
+    });
+    const out = [];
+    for (const [i, [type, text]] of TYPED.entries()) {
+      await page.evaluate(i => document.querySelectorAll('#stage > *')[i].focus(), i);
+      await expect.poll(() => page.evaluate(i => document.activeElement === document.querySelectorAll('#stage > *')[i], i)).toBe(true);
+      await page.keyboard.type(text);
+      await expect.poll(() => valueAt(page, i)).toBe(text);
+      await page.keyboard.press('Tab');
+      await expect.poll(() => page.evaluate(() => window.seen.filter(e => e.endsWith(' change')).length)).toBe(i + 1);
+      out.push(await page.evaluate(async ({ i, type, text }) => {
+        const el = document.querySelectorAll('#stage > *')[i];
+        await el.updateComplete;
+        const control = el.shadowRoot.querySelector('.input');
+        const native = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+        if (type !== 'textarea') native.type = type;
+        native.value = text;
+        document.body.append(native);
+        const selection = node => {
+          try {
+            node.setSelectionRange(1, 2);
+            return [node.selectionStart, node.selectionEnd];
+          } catch (e) {
+            return e.name;
+          }
+        };
+        const result = {
+          type, control: control.localName, controlType: control.type, value: el.value, populated: el.shadowRoot.querySelector('.field').populated,
+          events: window.seen.filter(e => e.startsWith(`${type} `)), selection: selection(el),
+        };
+        result.asNative = JSON.stringify(result.selection) === JSON.stringify(selection(native));
+        native.remove();
+        return result;
+      }, { i, type, text }));
+    }
+    return out;
+  }, TYPED.map(([type, text]) => ({
+    type, control: type === 'textarea' ? 'textarea' : 'input', controlType: type, value: text, populated: true,
+    events: [...[...text].map(() => `${type} input`), `${type} change`],
+    selection: ['email', 'number'].includes(type) ? 'InvalidStateError' : [1, 2], asNative: true,
+  })));
+});
+
+// The date and time types (Material's UnsupportedTextFieldType, which it renders all the same): the inner input has the
+// type a native <input> of that type has in the same engine (an engine without the type falls back to text), and value,
+// valueAsNumber, valueAsDate, stepUp() and the selection behave as on that native input.
+const DATED = [['date', '2024-01-02'], ['time', '10:30'], ['datetime-local', '2024-01-02T10:30'], ['month', '2024-01'], ['week', '2024-W02']];
+test('the date and time types render their native input, and value, valueAsNumber, valueAsDate, stepUp() and selection behave as on it', async ({ openPair }) => {
+  await same(openPair, async (stage, dated) => {
+    const out = [];
+    for (const [type, value] of dated) {
+      stage.innerHTML = `<md-outlined-text-field type="${type}" label="L"></md-outlined-text-field><input type="${type}">`;
+      const el = stage.firstElementChild;
+      const native = stage.lastElementChild;
+      await el.updateComplete;
+      const control = el.shadowRoot.querySelector('.input');
+      const read = node => {
+        const date = node.valueAsDate;
+        let selection;
+        try {
+          node.setSelectionRange(0, 1);
+          selection = [node.selectionStart, node.selectionEnd];
+        } catch (e) {
+          selection = e.name;
+        }
+        return [node.value, String(node.valueAsNumber), date ? date.toISOString() : null, selection];
+      };
+      const step = node => {
+        try {
+          node.stepUp();
+          return node.value;
+        } catch (e) {
+          return e.name;
+        }
+      };
+      el.value = value;
+      native.value = value;
+      await el.updateComplete;
+      const set = JSON.stringify(read(el)) === JSON.stringify(read(native));
+      const stepped = [step(el), step(native)];
+      await el.updateComplete;
+      out.push({ type, controlType: control.type === native.type, set,
+        stepped: stepped[0] === stepped[1], populated: el.shadowRoot.querySelector('.field').populated });
+    }
+    return out;
+  }, DATED.map(([type]) => ({ type, controlType: true, set: true, stepped: true, populated: true })), DATED);
 });
 
 test('quirk: a disabled fieldset disables the text field, which stays disabled when the fieldset is enabled again', async ({ openPair }) => {
@@ -555,22 +725,34 @@ test('quirk: number fields step from 0 with stepUp(), stepDown() and the arrow k
 
 test('select(), setSelectionRange() and setRangeText() act on the inner input', async ({ openPair }) => {
   await same(openPair, async stage => {
-    stage.innerHTML = '<md-filled-text-field value="hello world"></md-filled-text-field>';
+    stage.innerHTML = '<md-filled-text-field value="hello world"></md-filled-text-field><input value="hello world">';
     const el = stage.firstElementChild;
+    const native = stage.lastElementChild;
     await el.updateComplete;
-    // The direction of a selection made without one is the platform's ('none' on macOS, 'forward' elsewhere).
-    const sel = () => [el.selectionStart, el.selectionEnd,
-      ['none', 'forward'].includes(el.selectionDirection) ? 'platform default' : el.selectionDirection];
+    // The direction of a selection made without one is the platform's, so it is compared with a native <input>'s after
+    // the same call in the same engine.
+    const sel = () => [el.selectionStart, el.selectionEnd, el.selectionDirection === native.selectionDirection ? 'as native'
+      : el.selectionDirection];
     el.select();
+    native.select();
     const all = sel();
     el.setSelectionRange(1, 3, 'backward');
-    const range = sel();
+    native.setSelectionRange(1, 3, 'backward');
+    const range = [el.selectionStart, el.selectionEnd, el.selectionDirection];
     el.selectionStart = 0;
     el.setRangeText('HE');
     const immediate = [el.value, el.shadowRoot.querySelector('.input').value];
     await el.updateComplete;
-    return { all, range, immediate, after: el.value };
-  }, { all: [0, 11, 'platform default'], range: [1, 3, 'backward'], immediate: ['HElo world', 'HElo world'], after: 'HElo world' });
+    const after = el.value;
+    // The four-argument form replaces the given range and sets the selection as selectMode says.
+    el.setRangeText('__', 2, 4, 'select');
+    const ranged = [el.value, el.selectionStart, el.selectionEnd];
+    el.setRangeText('!', 0, 0, 'end');
+    ranged.push(el.value, el.selectionStart, el.selectionEnd);
+    await el.updateComplete;
+    return { all, range, immediate, after, ranged };
+  }, { all: [0, 11, 'as native'], range: [1, 3, 'backward'], immediate: ['HElo world', 'HElo world'], after: 'HElo world',
+    ranged: ['HE__ world', 2, 4, '!HE__ world', 1, 1] });
 });
 
 test('icons: slotting an icon sets has-leading-icon or has-trailing-icon and lays out the field ends', async ({ openPair }) => {
