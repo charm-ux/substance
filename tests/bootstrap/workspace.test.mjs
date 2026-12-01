@@ -66,9 +66,10 @@ function checkSubstancePackage(pkg) {
   assert.equal(pkg.types, './dist/index.d.ts');
   assert.deepEqual(pkg.exports, substanceExports);
   assert.deepEqual(pkg.files, ['dist', 'custom-elements.json', 'THIRD_PARTY_NOTICES.md']);
-  // Exact pins; lit comes through core. @lit/context is the one approved addition (@material/web 2.5.0 depends on it).
+  // Exact pins. @lit/context (@material/web 2.5.0 depends on it) and lit 3.3.3 (the components import lit directly, as
+  // @material/web does; the same version core resolves, so one copy) are the approved additions to core.
   // @material/web declares no side-effect-free modules, so neither does Substance.
-  assert.deepEqual(pkg.dependencies, { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6' });
+  assert.deepEqual(pkg.dependencies, { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', lit: '3.3.3' });
   assert.equal(pkg.sideEffects, undefined);
   for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) assert.match(version, /^\d+\.\d+\.\d+$/, name);
   for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
@@ -83,9 +84,12 @@ test('substance package keeps identity, privacy, license, import surface and pub
   for (const unsafe of [{ private: false }, { license: 'MIT' }, { name: '@material/web' },
     { exports: { ...substanceExports, './scratch': './.airig/private.txt' } }, { exports: { ...substanceExports, './react': './dist/react/index.js' } },
     { files: ['dist', '.airig'] }, { scripts: { publish: 'npm publish' } },
-    { dependencies: { '@charm-ux/core': '^0.5.2', '@lit/context': '1.1.6' } }, { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '^1.1.6' } },
-    { dependencies: { '@charm-ux/core': '0.5.2' } }, { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', react: '19.2.0' } },
-    { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', tslib: '2.8.1' } }, { sideEffects: false }]) {
+    { dependencies: { '@charm-ux/core': '^0.5.2', '@lit/context': '1.1.6', lit: '3.3.3' } },
+    { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '^1.1.6', lit: '3.3.3' } },
+    { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', lit: '^3.3.3' } },
+    { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6' } },
+    { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', lit: '3.3.3', react: '19.2.0' } },
+    { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', lit: '3.3.3', tslib: '2.8.1' } }, { sideEffects: false }]) {
     assert.throws(() => checkSubstancePackage({ ...pkg, ...unsafe }), undefined, JSON.stringify(unsafe));
   }
 });
@@ -97,11 +101,19 @@ test('substance builds only the Material surface: no React, CDN, autoloader, tra
   assert.match(pkg.scripts.build, /sync\.mjs barrel && tsc -p tsconfig\.json && pnpm run analyze && node \.\.\/\.\.\/scripts\/sync\.mjs notices packages\/substance\/THIRD_PARTY_NOTICES\.md$/);
 });
 
-test('all.ts and common.ts export nothing until components land', () => {
-  for (const f of ['all.ts', 'common.ts']) {
-    const code = read(`packages/substance/src/${f}`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').trim();
-    assert.equal(code, 'export {};', f);
-  }
+// all.ts imports and re-exports each landed component module, as @material/web/all.js does (only modules all.js has);
+// common.ts stays empty until one of @material/web/common.js's components lands.
+test('all.ts registers and re-exports landed components as @material/web/all.js does; common.ts exports nothing yet', () => {
+  const code = f => read(`packages/substance/src/${f}`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').trim();
+  assert.equal(code('common.ts'), 'export {};');
+  const statements = code('all.ts').split(';').map(x => x.trim()).filter(Boolean);
+  const imports = statements.filter(x => x.startsWith('import ')).map(x => /^import '(\.\/[\w/-]+\.js)'$/.exec(x)?.[1]);
+  const exports = statements.filter(x => x.startsWith('export ')).map(x => /^export \* from '(\.\/[\w/-]+\.js)'$/.exec(x)?.[1]);
+  assert.equal(imports.length + exports.length, statements.length, 'only side-effect imports and star re-exports');
+  assert.ok(imports.length > 0 && imports.every(Boolean) && exports.every(Boolean));
+  assert.deepEqual(exports, imports);
+  const material = read('node_modules/@material/web/all.js');
+  for (const m of imports) assert.ok(material.includes(`import '${m}';`) && material.includes(`export * from '${m}';`), m);
 });
 
 test('docs package is private, builds the library first, and depends on the workspace package', () => {

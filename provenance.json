@@ -1,4 +1,10 @@
 {
   "packages/substance/src/all.ts": "own",
-  "packages/substance/src/common.ts": "own"
+  "packages/substance/src/common.ts": "own",
+  "packages/substance/src/divider/class.ts": { "kind": "adapted", "upstream": "divider/divider.js" },
+  "packages/substance/src/divider/divider.ts": { "kind": "adapted", "upstream": "divider/divider.js" },
+  "packages/substance/src/divider/internal/divider-styles.cssresult.ts": { "kind": "adapted", "upstream": "divider/internal/divider-styles.cssresult.js" },
+  "packages/substance/src/divider/internal/divider.ts": { "kind": "adapted", "upstream": "divider/internal/divider.js" },
+  "packages/substance/src/internal/registration.ts": "own",
+  "packages/substance/src/internal/substance-element.ts": "own"
 }

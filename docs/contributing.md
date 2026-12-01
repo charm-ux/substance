@@ -52,8 +52,8 @@ which needs separate human review as a protected change; remove the override onc
 ## Adding a component
 
 The packages are `packages/substance` (the library, `@charm-ux/substance`) and `packages/docs` (the Litro documentation
-site, `@substance/docs`). No component has landed yet; the component workflow and its coverage gate arrive with the first
-component and are documented here then.
+site, `@substance/docs`). `md-divider` is the first component and the pilot of the workflow below; the full component
+workflow and its coverage gate are documented here as the remaining gates land.
 
 - Modules follow `@material/web` 2.5.0's layout: `src/<path>.ts` builds to `dist/<path>.js`, importable as
   `@charm-ux/substance/<path>.js` (the package's `./*.js` export, because `@material/web` publishes every module by path).
@@ -64,9 +64,33 @@ component and are documented here then.
   `all.js`; it is a Substance extension (`@material/web` has no root entry), so it is never listed as a Material import
   path. Also the custom elements manifest (`packages/substance/custom-elements.json`, written by `cem analyze`) and the
   two shipped copies of `THIRD_PARTY_NOTICES.md` (written by `scripts/sync.mjs notices`).
-- Until the first product spec lands (`tests/product/` does not exist), the browser stages of `verify:product` check the
-  built output and report "no product specs yet: 0 specs, 0 failures"; as soon as `tests/product/` exists, Playwright runs
-  it and the minimum test count below applies.
+- Elements extend `SubstanceElement` (`src/internal/substance-element.ts`: core's `CharmElement` with the platform `dir`
+  property and without core's `ready` event, as on `@material/web`'s elements) and register through `defineElement`
+  (`src/internal/registration.ts`: native and idempotent; an existing definition of the tag wins and nothing throws).
+  Each component has a class-only entry, `src/<component>/class.ts` (a Substance extension), which the registering
+  module re-exports. Adapted files carry the licence header and a `provenance.json` entry (see "Licence and provenance").
+- When a component's vendored upstream tests pass against Substance in every engine where the baseline passes, remove
+  them from `tests/upstream/pending.json` (the upstream gate requires it).
+- Product specs (`tests/product/`, Playwright, Chromium, Firefox and WebKit) are differential: each renders the same
+  markup with `@material/web` 2.5.0 and with Substance's built output in two pages of the same browser context. The
+  helpers serve both libraries unbundled from a loopback server on an ephemeral port (`support/serve.mjs`, through the
+  worker fixture in `support/fixtures.mjs`), so build the library before running them:
+  - `<component>.diff.mjs` describes the component: entries, the parts whose computed styles are compared, the states
+    its styles distinguish (including RTL where the inline direction matters), its tokens from
+    `inventory/tokens.json`, tokens with no visible effect in a state (each with the state that shows it), and the
+    examples of its docs page.
+  - `<component>.tokens.spec.mjs` runs the token differential (`support/token-diff.mjs`, spec 6.2): for every token in
+    every state, the computed styles equal `@material/web`'s with the token unset and set, and the token changes the
+    rendering. `<component>.visual.spec.mjs` runs the visual differential (`support/visual-diff.mjs`, spec 6.5): a
+    pixel diff of every docs example, within the page's tolerance in `tests/product/visual-diff.config.json` (0 unless
+    the page has an entry; a non-zero tolerance needs a reason). `<component>.api.spec.mjs` checks the public API and
+    every matched quirk against both libraries.
+  - Negative controls are permanent tests on fixtures (`tests/product/fixtures/`, plain browser modules that register a
+    deliberately wrong subclass of the class-only entry), never edits to the component.
+- While no component is registered by `src/all.ts` and `tests/product/` does not exist, the browser stages of
+  `verify:product` check the built output and report "no product specs yet: 0 specs, 0 failures". Once a component
+  exists, a missing `tests/product/` blocks; when `tests/product/` exists, Playwright runs it and the minimum test count
+  applies to every CI shard.
 
 Set `SUBSTANCE_PRODUCT_PORT` (integer, 1024-65535, default 4321) to run the product tests on another port, so worktrees can
 verify in parallel.
