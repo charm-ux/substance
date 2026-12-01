@@ -46,6 +46,78 @@ test('lockfile exists', () => {
   assert.ok(existsSync(join(root, 'pnpm-lock.yaml')));
 });
 
+// The package's import surface follows @material/web 2.5.0, which has no exports map and publishes every module by path:
+// each module is importable as @charm-ux/substance/<path>.js. The package root (the generated barrel re-exporting all.js) is
+// a Substance extension; @material/web has no root entry.
+const substanceExports = {
+  '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+  './*.js': { types: './dist/*.d.ts', import: './dist/*.js' },
+  './custom-elements.json': './custom-elements.json',
+  './package.json': './package.json',
+};
+
+function checkSubstancePackage(pkg) {
+  assert.equal(pkg.name, '@charm-ux/substance');
+  assert.equal(pkg.private, true);
+  assert.equal(pkg.license, 'Apache-2.0');
+  assert.equal(pkg.type, 'module');
+  assert.equal(pkg.bin, undefined);
+  assert.equal(pkg.main, './dist/index.js');
+  assert.equal(pkg.types, './dist/index.d.ts');
+  assert.deepEqual(pkg.exports, substanceExports);
+  assert.deepEqual(pkg.files, ['dist', 'custom-elements.json', 'THIRD_PARTY_NOTICES.md']);
+  // Exact pins; lit comes through core. @material/web declares no side-effect-free modules, so neither does Substance.
+  assert.deepEqual(pkg.dependencies, { '@charm-ux/core': '0.5.2' });
+  assert.equal(pkg.sideEffects, undefined);
+  for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) assert.match(version, /^\d+\.\d+\.\d+$/, name);
+  for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
+    assert.doesNotMatch(name, /^(pre|post)|^(prepare|publish|release|version)$/);
+    assert.doesNotMatch(command, /publish|changeset tag|npm version/);
+  }
+}
+
+test('substance package keeps identity, privacy, license, import surface and publication locks', () => {
+  const pkg = json('packages/substance/package.json');
+  checkSubstancePackage(pkg);
+  for (const unsafe of [{ private: false }, { license: 'MIT' }, { name: '@material/web' },
+    { exports: { ...substanceExports, './scratch': './.airig/private.txt' } }, { exports: { ...substanceExports, './react': './dist/react/index.js' } },
+    { files: ['dist', '.airig'] }, { scripts: { publish: 'npm publish' } }, { dependencies: { '@charm-ux/core': '^0.5.2' } },
+    { dependencies: { '@charm-ux/core': '0.5.2', react: '19.2.0' } }, { sideEffects: false }]) {
+    assert.throws(() => checkSubstancePackage({ ...pkg, ...unsafe }), undefined, JSON.stringify(unsafe));
+  }
+});
+
+test('substance builds only the Material surface: no React, CDN, autoloader, translations or theme CSS outputs', () => {
+  const pkg = json('packages/substance/package.json');
+  const text = [JSON.stringify(pkg), read('packages/substance/custom-elements-manifest.config.mjs')].join('\n');
+  assert.doesNotMatch(text, /react|jsx|cdn|autoload|translations|themes\//i);
+  assert.match(pkg.scripts.build, /sync\.mjs barrel && tsc -p tsconfig\.json && pnpm run analyze && node \.\.\/\.\.\/scripts\/sync\.mjs notices packages\/substance\/THIRD_PARTY_NOTICES\.md$/);
+});
+
+test('all.ts and common.ts export nothing until components land', () => {
+  for (const f of ['all.ts', 'common.ts']) {
+    const code = read(`packages/substance/src/${f}`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').trim();
+    assert.equal(code, 'export {};', f);
+  }
+});
+
+test('docs package is private, builds the library first, and depends on the workspace package', () => {
+  const pkg = json('packages/docs/package.json');
+  assert.equal(pkg.name, '@substance/docs');
+  assert.equal(pkg.private, true);
+  assert.equal(pkg.license, 'Apache-2.0');
+  assert.equal(pkg.dependencies['@charm-ux/substance'], 'workspace:*');
+  assert.match(pkg.scripts.build, /^pnpm --filter @charm-ux\/substance run build && /);
+  for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })) {
+    if (name !== '@charm-ux/substance') assert.match(version, /^\d+\.\d+\.\d+$/, name);
+  }
+  assert.match(read('packages/docs/pages/index.ts'), /<h1>Substance<\/h1>/);
+});
+
+test('changelog is heading-only', () => {
+  assert.equal(read('packages/substance/CHANGELOG.md').trim(), '# @charm-ux/substance');
+});
+
 test('gitignore ignores scratch and does not conceal tracked security files', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'substance-ws-'));
   const env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: scratch, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_SYSTEM: devNull, GIT_CONFIG_NOSYSTEM: '1' };
@@ -131,7 +203,8 @@ test('AGENTS.md documents the contributor policy', () => {
 test('committed scaffold files contain no machine paths', () => {
   const home = ['/Us', 'ers/'].join('');
   const linux = ['/ho', 'me/'].join('');
-  for (const f of ['AGENTS.md', '.gitignore', 'package.json', 'pnpm-workspace.yaml', '.changeset/config.json', '.changeset/README.md']) {
+  for (const f of ['AGENTS.md', '.gitignore', 'package.json', 'pnpm-workspace.yaml', '.changeset/config.json', '.changeset/README.md',
+    'packages/substance/package.json', 'packages/docs/package.json']) {
     const t = read(f);
     assert.ok(!t.includes(home) && !t.includes(linux), f);
   }

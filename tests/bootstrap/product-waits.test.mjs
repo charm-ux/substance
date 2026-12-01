@@ -15,7 +15,7 @@ const productDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'product'
 const HELPER_CONTROLS = new Set(['loaded.spec.mjs']);
 // The files that hold product test bodies: every spec (a per-item split such as <name>.inherited-api.spec.mjs included) and
 // every support module that registers tests (support/inherited-api.mjs holds the inherited-API test bodies).
-// No product specs exist yet (they arrive with the packages): a missing directory holds no sources.
+// No product specs exist yet (they arrive with the first component): a missing directory holds no sources.
 export function productSources(dir) {
   if (!existsSync(dir)) return [];
   const read = names => names.sort().map(name => ({ name, text: readFileSync(join(dir, name), 'utf8') }));

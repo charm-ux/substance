@@ -6,7 +6,6 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { IMAGE_BROWSERS_PATH, ImageError, checkImage, imageName, installedPlaywright, lockedPlaywright } from '../../scripts/ci/playwright-image.mjs';
-import { noPackages } from '../../scripts/ci/build-output.mjs';
 
 const gate = new URL('../../scripts/ci-gate.mjs', import.meta.url);
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -466,10 +465,11 @@ test('product timeouts are ordered: global timeout < wrapper bound < step bound 
   const step = minutes(browser, /- name: Product verification[^\n]*\n\s+timeout-minutes: (\d+)/);
   const job = minutes(browser, /^ {4}timeout-minutes: (\d+)/m);
   assert.ok(kill < step && step < job, `${kill} < ${step} < ${job}`);
-  // The Playwright config arrives with the product specs and the packages; until then there is no browser run to bound.
+  // The Playwright config arrives with the product specs; until then there is no browser run to bound (verify-product.mjs
+  // runs Playwright as soon as tests/product/ exists, so the directory may not exist without the config).
   const configUrl = new URL('../product/playwright.config.mjs', import.meta.url);
   if (!existsSync(configUrl)) {
-    assert.ok(noPackages(fileURLToPath(new URL('../..', import.meta.url))), 'a package exists, so the product Playwright config must too');
+    assert.ok(!existsSync(new URL('../product', import.meta.url)), 'tests/product/ exists, so its Playwright config must too');
     return;
   }
   const global = minutes(readFileSync(configUrl, 'utf8'), /globalTimeout: (\d+) \* 60 \* 1000/);
@@ -721,9 +721,9 @@ test('every candidate-scope Gitleaks install restores the pinned archive by vers
   const key = `gitleaks-${gitleaks.GITLEAKS_VERSION}-linux-x64-${target.archiveSha256}`;
   const escape = value => value.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   const cached = new RegExp(`- name: Cache the pinned Gitleaks archive\\n {8}uses: actions/cache@[a-f0-9]{40}\\n {8}with:\\n {10}path: ${escape(dir)}\\n {10}key: ${escape(key)}$`);
-  // The Pages workflow arrives with packages/docs, and its entry here with it.
-  const expected = { ci: ['verify', 'site'], product: ['build'] };
-  for (const [name, text] of Object.entries({ ci: workflow, product })) {
+  const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  const expected = { ci: ['verify', 'site'], product: ['build'], pages: ['checks', 'build'] };
+  for (const [name, text] of Object.entries({ ci: workflow, product, pages })) {
     const installs = [];
     for (const job of [...text.replace(/^ {2}#.*\n/gm, '').matchAll(/\n {2}([a-z-]+):\n/g)].map(m => m[1])) {
       const body = jobOf(text, job);
@@ -755,8 +755,7 @@ test('every candidate-scope Gitleaks install restores the pinned archive by vers
 test('the committed workflows request no status or check writes, and only CI defines the required job', () => {
   const dir = new URL('../../.github/workflows/', import.meta.url);
   const files = readdirSync(dir).filter(name => /\.ya?ml$/.test(name)).sort();
-  // pages.yml arrives with packages/docs.
-  assert.deepEqual(files, ['ci.yml', 'product.yml']);
+  assert.deepEqual(files, ['ci.yml', 'pages.yml', 'product.yml']);
   for (const name of files) {
     const text = readFileSync(new URL(name, dir), 'utf8');
     // `agent-approvals` is a commit status any source may set: no workflow token may be able to set it.

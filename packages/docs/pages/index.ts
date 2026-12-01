@@ -1,0 +1,36 @@
+// The documentation home page. Original to Substance.
+import { LitElement, css, html } from 'lit';
+import { customElement } from 'lit/decorators.js';
+import { definePageData } from '@beatzball/litro';
+
+export const pageData = definePageData(async () => ({
+  seoTitle: 'Substance',
+  seoHead: '<meta name="description" content="Substance: a drop-in replacement for @material/web 2.5.0 built on @charm-ux/core (in development).">',
+}));
+
+@customElement('page-home')
+export class HomePage extends LitElement {
+  static override styles = css`
+    main {
+      max-width: 48rem;
+      margin: 0 auto;
+      padding: 4rem 1.5rem;
+      line-height: 1.5;
+    }
+  `;
+
+  override render() {
+    return html`
+      <main>
+        <h1>Substance</h1>
+        <p>
+          Substance is a drop-in replacement for <code>@material/web</code> 2.5.0: the same tags, classes, attributes,
+          events and design tokens, built on <code>@charm-ux/core</code>. It is in development, and no component has
+          landed yet.
+        </p>
+      </main>
+    `;
+  }
+}
+
+export default HomePage;

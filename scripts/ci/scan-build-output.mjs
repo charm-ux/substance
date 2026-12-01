@@ -9,22 +9,17 @@
 // from them and read back to the same bytes and digest. A change to the live trees during the scan therefore cannot reach
 // the upload, and the later jobs check the same digest on what they download. Bounded, non-following walk; only fixed
 // status lines are printed, never a path, finding or value.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { privacyScan, secretScan } from '../site/prepare.mjs';
-import { BuildOutputError, SHARED, buildDigest, collect, headSha, noPackages } from './build-output.mjs';
+import { BuildOutputError, SHARED, buildDigest, collect, headSha } from './build-output.mjs';
 
 export { LIMITS, SHARED } from './build-output.mjs';
 // The upload staging tree, and where each shared tree or file goes in it: the artifact root holds substance/dist, docs/dist
 // and the derived files at their package paths (substance/custom-elements.json, ...), and is downloaded into packages/.
 export const STAGING = '.airig/ci/product-build';
 export const STAGED = Object.freeze(SHARED.map(([tree, label]) => [tree.replace(/^packages\//, ''), label]));
-// While there are no packages (build-output.mjs) the output is empty, but the upload needs at least one file: the staging
-// tree then holds only this fixed marker, outside every shared label, so it is never part of the build digest. Downloaded
-// into packages/ it is ignored by git (.gitignore), so the later jobs still see a clean checkout.
-export const NO_PACKAGES_MARKER = '.no-packages-yet';
-export const NO_PACKAGES_TEXT = 'No package exists yet: the build output is empty.\n';
 
 const fail = code => { throw new BuildOutputError(code); };
 const same = (a, b) => a.length === b.length && a.every((f, i) => f.rel === b[i].rel && f.bytes.equals(b[i].bytes));
@@ -37,22 +32,6 @@ export async function scanBuildOutput(root, { expectDigest, sourceSha = headSha(
   if (!/^[0-9a-f]{64}$/.test(expectDigest ?? '')) fail('no-digest');
   const files = collect(root);
   if (buildDigest(files, sourceSha) !== expectDigest) fail('digest-mismatch');
-  if (!files.length) {
-    // Only reachable with no packages (collect fails `empty` otherwise): nothing to scan, the marker alone is staged.
-    if (!noPackages(root)) fail('empty');
-    const bytes = Buffer.from(NO_PACKAGES_TEXT);
-    await privacy([{ rel: NO_PACKAGES_MARKER, bytes }], root);
-    const mirror = mkdtempSync(path.join(root, '.airig/ci/build-scan-'));
-    try {
-      writeFileSync(path.join(mirror, NO_PACKAGES_MARKER), bytes, { flag: 'wx', mode: 0o600 });
-      await secrets(mirror);
-    } finally { rmSync(mirror, { recursive: true, force: true }); }
-    const staging = path.join(root, STAGING);
-    try { mkdirSync(staging, { mode: 0o700 }); } catch { fail('staging-exists'); }
-    writeFileSync(path.join(staging, NO_PACKAGES_MARKER), bytes, { flag: 'wx', mode: 0o600 });
-    if (readdirSync(staging).join() !== NO_PACKAGES_MARKER || collect(root).length || buildDigest([], sourceSha) !== expectDigest) fail('staging-changed');
-    return 0;
-  }
   await privacy(files, root);
   const mirror = mkdtempSync(path.join(root, '.airig/ci/build-scan-'));
   const mirrored = files.map(f => ({ ...f, rel: f.rel.endsWith('.svg') ? `${f.rel}.txt` : f.rel }));
@@ -89,8 +68,7 @@ if (import.meta.main) {
     if (argv.length !== 2 || argv[0] !== '--expect-digest') fail('usage');
     mkdirSync(path.join(root, '.airig/ci'), { recursive: true, mode: 0o700 });
     const n = await scanBuildOutput(root, { expectDigest: argv[1] });
-    process.stdout.write(n ? `build output scan: passed (${n} files staged for upload)\n`
-      : 'build output scan: passed (no packages yet: 0 files, only the empty-output marker staged for upload)\n');
+    process.stdout.write(`build output scan: passed (${n} files staged for upload)\n`);
   } catch (e) {
     // Only a bounded code from these scripts is printed; anything else is reported generically.
     const code = e instanceof BuildOutputError ? e.message : (typeof e?.code === 'string' && /^[a-z-]{1,40}$/.test(e.code) ? e.code : 'scan-failed');
