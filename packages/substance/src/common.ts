@@ -8,6 +8,9 @@ import './button/text-button.js';
 import './checkbox/checkbox.js';
 import './list/list.js';
 import './list/list-item.js';
+import './menu/menu.js';
+import './menu/menu-item.js';
+import './menu/sub-menu.js';
 
 export * from './button/filled-button.js';
 export * from './button/outlined-button.js';
@@ -15,3 +18,6 @@ export * from './button/text-button.js';
 export * from './checkbox/checkbox.js';
 export * from './list/list.js';
 export * from './list/list-item.js';
+export * from './menu/menu.js';
+export * from './menu/menu-item.js';
+export * from './menu/sub-menu.js';

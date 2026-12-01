@@ -126,16 +126,20 @@ test('the manifest gate\'s .d.ts comparison passes on the built base, and fails 
     'static getPropertyDescriptor': 'missing from the .d.ts',
     'static getPropertyOptions': 'kind property != method',
   };
+  // SubMenu declares its own firstUpdated without a parameter, as Material's does, so the base's typing does not reach
+  // md-sub-menu's: its firstUpdated matches on either base. Every other landed tag inherits the base's.
+  const ownFirstUpdated = new Set(['md-sub-menu']);
   for (const { tag } of gated) {
-    assert.equal(firstUpdated[tag].firstUpdated, 'parameters 0 != 1', tag);
+    const fu = ownFirstUpdated.has(tag) ? {} : { firstUpdated: 'parameters 0 != 1' };
+    assert.equal(firstUpdated[tag].firstUpdated, fu.firstUpdated, tag);
     assert.equal(coreBase[tag].dir, 'kind accessor (get set) != field', tag);
-    // Checkbox, FocusRing, Ripple, Field and ListItemEl, the internal classes their update (Field's updated, ListItemEl's
-    // willUpdate) takes as PropertyValues<...>, differ with it.
+    // Checkbox, FocusRing, Ripple, Field, ListItemEl and Menu, the internal classes their update (Field's updated,
+    // ListItemEl's and Menu's willUpdate) takes as PropertyValues<...>, differ with it.
     const { update, updated, willUpdate, ...rest } = previous[tag];
-    assert.ok(update === undefined || /^parameter 1 PropertyValueMap<(Checkbox|FocusRing|Ripple|Field)> != /.test(update), `${tag} ${update}`);
+    assert.ok(update === undefined || /^parameter 1 PropertyValueMap<(Checkbox|FocusRing|Ripple|Field|Menu)> != /.test(update), `${tag} ${update}`);
     assert.ok(updated === undefined || /^parameter 1 PropertyValueMap<Field> != /.test(updated), `${tag} ${updated}`);
-    assert.ok(willUpdate === undefined || /^parameter 1 PropertyValueMap<ListItemEl> != /.test(willUpdate), `${tag} ${willUpdate}`);
-    assert.deepEqual(rest, { firstUpdated: 'parameters 0 != 1', dir: 'kind accessor (get set) != field', ...statics, ...kept }, tag);
+    assert.ok(willUpdate === undefined || /^parameter 1 PropertyValueMap<(ListItemEl|Menu)> != /.test(willUpdate), `${tag} ${willUpdate}`);
+    assert.deepEqual(rest, { ...fu, dir: 'kind accessor (get set) != field', ...statics, ...kept }, tag);
   }
   // An extra member on the base fails every landed tag: a type-only optional method, a property.
   const close = 'protected findRootNode(element: HTMLElement): Document | ShadowRoot;';
