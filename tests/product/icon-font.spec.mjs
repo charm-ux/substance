@@ -4,8 +4,8 @@
 // since font loading is the engine's.
 import { entries } from './divider.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
-import { ICON_FONT_URL, ORIGIN } from './support/serve.mjs';
-import { iconFontReady, requireIconFont, visualDiff } from './support/visual-diff.mjs';
+import { googleFontsCss, ICON_FONT_URL, ORIGIN } from './support/serve.mjs';
+import { captureStage, iconFontReady, requireIconFont, visualDiff } from './support/visual-diff.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -77,6 +77,24 @@ test('a Google Fonts link for Material Symbols Outlined gets the pinned font; ot
   await pages.candidate.evaluate(dropDeclaredFace);
   await pages.candidate.evaluate(linkGoogleFonts, 'https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL@20..48,100..700,0..1');
   expect(await pages.candidate.evaluate(iconFontReady)).toBe(false);
+});
+
+test('a capture waits for the stage\'s font stylesheets, so the font check sees the faces they declare', async ({ context, openPair }) => {
+  // The Google Fonts stylesheet arrives late: its Material Symbols Outlined face must still be loaded when the capture is.
+  const late = 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL@20..48,100..700,0..1&late=1';
+  let answered = 0;
+  await context.route(late, async route => {
+    await new Promise(resolve => setTimeout(resolve, 750));
+    answered++;
+    return route.fulfill({ status: 200, contentType: 'text/css', body: googleFontsCss(late),
+      headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
+  });
+  const pages = await openPair(pair);
+  await captureStage(pages.reference, `<link href="${late}" rel="stylesheet"><md-divider></md-divider>`);
+  // The capture waited for the stylesheet (without the wait it is answered only after the capture), and the font is ready
+  // with the faces it declared.
+  expect(answered, 'the late stylesheet was answered before the capture finished').toBe(1);
+  expect(await pages.reference.evaluate(iconFontReady)).toBe(true);
 });
 
 test('no harness request leaves the harness origin and the routed Google Fonts stylesheet', async ({ context, openPair }) => {
