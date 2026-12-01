@@ -49,6 +49,27 @@ build or test ("no packages yet", "0 specs, 0 failures").
 Set `SUBSTANCE_PRODUCT_PORT` (integer, 1024-65535, default 4321) to run the product tests on another port, so worktrees can
 verify in parallel.
 
+## Licence and provenance
+
+Material Web 2.5.0 is Apache-2.0, so material taken from it follows spec section 5, checked by
+`tests/license/headers.test.mjs` (run it alone with `node --test "tests/license/*.test.mjs"`; Node 24 does not accept a
+directory argument) as part of `verify:source`:
+
+- `LICENSES/Apache-2.0.txt` is the Apache License 2.0 exactly as `@material/web` 2.5.0 ships it (SHA-256 pinned).
+- `provenance.json` maps every file under `packages/substance/src` that Git does not ignore to `own`, `adapted` or
+  `vendored`, keys in code-point order. An entry must name an existing, non-ignored regular file; a missing file is a
+  stale entry and fails, so delete or rename the entry with the file. Generated, ignored files (`src/index.ts`) need none.
+- An `adapted` file keeps upstream's copyright line (`Copyright <year> Google LLC`) and carries, in any comment style,
+  within its first 12 lines, exactly:
+  `Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.`
+  An `own` file must not carry that notice.
+- A `vendored` file must match its SHA-256 in a `tests/upstream/*.lock.json` (a path to sha256 map, the whole object or
+  its `files` member; keys repo-relative or relative to `tests/upstream/<lock name>/`). A malformed lock fails closed.
+
+Failures are reason codes with the path (`missing-entry`, `stale-entry`, `missing-header`, `missing-upstream-copyright`,
+`vendored-hash-mismatch`, `vendored-unlocked`, ...). The committed fixtures under `tests/license/fixtures/` are small
+repository roots for the gate's own tests, not product files.
+
 ## Explicit checks
 
 - `pnpm verify` runs `verify:source` then `verify:product`. `verify:product`
