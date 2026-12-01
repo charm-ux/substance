@@ -143,6 +143,14 @@ export const SUPPORT_MODULES = Object.freeze([
   { kind: 'support modules at Material\'s path; no labs tags; not a documented API', test: rel => rel.startsWith('labs/behaviors/') },
 ]);
 
+// The one labs element Substance ships, named rather than allowed by path: md-item, the layout element @material/web's
+// list-item, menu-item and select-option render, at Material's path. It has no tag in the manifest, no docs page and is
+// not one of the 43 tags. Any other labs module (Material's labs are out of scope, spec D1) fails the gate.
+export const LABS_ELEMENTS = Object.freeze([
+  { kind: 'md-item: labs element rendered by list-item/menu-item/select-option',
+    test: rel => rel === 'labs/item/item.js' || /^labs\/item\/internal\/[^/]+\.js$/.test(rel) },
+]);
+
 /**
  * Pending is per module and export name, so aggregate modules (all.js, common.js) shrink one component at a time. A pending
  * name may be missing (it must be: one exported everywhere the inventory expects it is a problem); any other difference
@@ -192,6 +200,9 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
   for (const rel of files) {
     const support = SUPPORT_MODULES.find(e => e.test(rel));
     if (support) out.extensions.push(`${rel}: ${support.kind}`);
+    const labs = LABS_ELEMENTS.find(e => e.test(rel));
+    if (labs) out.extensions.push(`${rel}: ${labs.kind}`);
+    else if (rel.startsWith('labs/') && !support) out.problems.push(`import-surface ${rel}: a labs module that is neither a listed support module nor the named md-item exception`);
     if (!isPublicModule(rel) || Object.hasOwn(modules, rel)) continue;
     const ext = EXTENSIONS.find(e => e.test(rel));
     if (ext) out.extensions.push(`${rel}: ${ext.kind}`);

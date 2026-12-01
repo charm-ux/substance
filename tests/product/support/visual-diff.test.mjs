@@ -1,9 +1,10 @@
-// The pure parts of the visual differential harness (support/visual-diff.mjs): PNG decoding, pixel comparison and the
-// tolerance configuration. PNGs are encoded here with Node built-ins, each filter type included.
+// The pure parts of the visual differential harness (support/visual-diff.mjs): PNG decoding, pixel comparison, the
+// tolerance configuration, and the stage settling run in the page (with stand-ins for the page globals). PNGs are encoded
+// here with Node built-ins, each filter type included.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';
-import { assessVisual, checkConfig, comparePixels, decodePng, loadConfig, PngError, toleranceFor } from './visual-diff.mjs';
+import { assessVisual, checkConfig, comparePixels, decodePng, loadConfig, PngError, settleStage, toleranceFor } from './visual-diff.mjs';
 
 const chunk = (type, data) => {
   const head = Buffer.alloc(8);
@@ -126,4 +127,115 @@ test('the committed tolerance config is valid and allows no difference on the di
   for (const [page, { maxDiffPixels, reason }] of Object.entries(config.pages)) {
     if (maxDiffPixels > 0) assert.ok(reason, page);
   }
+});
+
+// Stand-ins for the page: elements with a light DOM, an optional shadow root and animations; a log records every wait
+// and every finish in order. `onFrame(n)` runs on the nth frame (from 1), as frame-scheduled rendering would.
+function fakePage() {
+  const log = [];
+  const animation = (name, { endTime = 300, playbackRate = 1, onFinish } = {}) => {
+    const a = { name, playState: 'running', playbackRate, effect: { getComputedTiming: () => ({ endTime }) },
+      finish() { log.push(`finish ${name}`); a.playState = 'finished'; onFinish?.(); } };
+    return a;
+  };
+  const node = (localName, { children = [], shadow = null, animations = [] } = {}) => {
+    const el = { localName, children, animations, shadowRoot: null };
+    if (localName.includes('-')) {
+      Object.defineProperty(el, 'updateComplete', { get: () => Promise.resolve().then(() => log.push(`updated ${localName}`)) });
+    }
+    if (shadow) el.shadowRoot = root(shadow);
+    el.querySelectorAll = () => descendants(el);
+    el.getAnimations = ({ subtree } = {}) => (subtree ? [el, ...descendants(el)] : [el]).flatMap(n => n.animations);
+    return el;
+  };
+  const root = children => {
+    const r = { children };
+    r.querySelectorAll = () => descendants(r);
+    // A shadow root's getAnimations covers its own tree, not the shadow trees below it.
+    r.getAnimations = () => descendants(r).flatMap(n => n.animations);
+    return r;
+  };
+  const descendants = n => n.children.flatMap(c => [c, ...descendants(c)]);
+  let frames = 0;
+  const env = (stage, onFrame) => ({
+    stage,
+    fonts: { get ready() { log.push('fonts'); return Promise.resolve(); } },
+    registry: { whenDefined: name => { log.push(`defined ${name}`); return Promise.resolve(); } },
+    frame: () => { log.push('frame'); onFrame?.(++frames); return Promise.resolve(); },
+  });
+  return { log, animation, node, env };
+}
+
+test('settleStage finishes every finite animation in the stage and its shadow roots, and ends on a round with none', async () => {
+  const { log, animation, node, env } = fakePage();
+  const grow = animation('grow');
+  const fade = animation('fade');
+  const inner = animation('inner');
+  const spin = animation('spin', { endTime: Infinity });
+  const still = animation('still', { playbackRate: 0 });
+  const stage = node('div', { children: [
+    node('md-radio', { shadow: [node('svg', { animations: [grow] }), node('md-ripple', { shadow: [node('div', { animations: [inner] })] })] }),
+    node('span', { animations: [fade, spin, still] }),
+  ] });
+  await settleStage(env(stage));
+  assert.deepEqual([grow, fade, inner, spin, still].map(a => a.playState), ['finished', 'finished', 'finished', 'running', 'running']);
+  // Each round waits for every custom element (nested ones included) to be defined and updated, fonts and two frames,
+  // then looks; round one finishes what is pending, round two finds nothing and ends the wait.
+  const round = ['defined md-radio', 'defined md-ripple', 'updated md-radio', 'updated md-ripple', 'fonts', 'frame', 'frame'];
+  assert.deepEqual(log, [...round, 'finish fade', 'finish grow', 'finish inner', ...round]);
+});
+
+test('settleStage finishes an animation that finishing another one started, and ends after one round on a still stage', async () => {
+  const { log, animation, node, env } = fakePage();
+  const span = node('span');
+  const second = animation('second');
+  span.animations.push(animation('first', { onFinish: () => span.animations.push(second) }));
+  await settleStage(env(node('div', { children: [span] })));
+  assert.equal(second.playState, 'finished');
+  const round = ['fonts', 'frame', 'frame'];
+  assert.deepEqual(log, [...round, 'finish first', ...round, 'finish second', ...round]);
+
+  const still = fakePage();
+  await settleStage(still.env(still.node('div', { children: [still.node('p')] })));
+  assert.deepEqual(still.log, round);
+});
+
+test('settleStage catches an animation started in its last frames', async () => {
+  // A still stage whose second frame starts a finite animation, as frame-scheduled rendering can: the frames are part
+  // of the round, so the round that ran them does not end the wait.
+  const { log, animation, node, env } = fakePage();
+  const span = node('span');
+  const late = animation('late');
+  await settleStage(env(node('div', { children: [span] }), n => { if (n === 2) span.animations.push(late); }));
+  assert.equal(late.playState, 'finished');
+  assert.deepEqual(log, ['fonts', 'frame', 'frame', 'finish late', 'fonts', 'frame', 'frame']);
+});
+
+test('settleStage waits for a custom element that appears during a round, and for one with an update pending', async () => {
+  const { log, node, env } = fakePage();
+  const stage = node('div');
+  const late = node('md-late');
+  await settleStage(env(stage, n => { if (n === 1) stage.children.push(late); }));
+  assert.deepEqual(log, ['fonts', 'frame', 'frame', 'defined md-late', 'updated md-late', 'fonts', 'frame', 'frame']);
+
+  const pending = fakePage();
+  const busy = pending.node('md-busy');
+  busy.isUpdatePending = true;
+  await settleStage(pending.env(pending.node('div', { children: [busy] }), n => { if (n === 2) busy.isUpdatePending = false; }));
+  const round = ['defined md-busy', 'updated md-busy', 'fonts', 'frame', 'frame'];
+  // The first round ends with no update pending (the second frame finished it), so one round is enough; while it is
+  // pending, rounds go on.
+  assert.deepEqual(pending.log, round);
+  const stuck = fakePage();
+  const never = stuck.node('md-never');
+  never.isUpdatePending = true;
+  await assert.rejects(settleStage(stuck.env(stuck.node('div', { children: [never] }))), /still animating or rendering after 10 rounds/);
+});
+
+test('settleStage throws rather than capture a stage that keeps animating', async () => {
+  const { animation, node, env } = fakePage();
+  const span = node('span');
+  const restart = () => span.animations.push(animation('again', { onFinish: restart }));
+  restart();
+  await assert.rejects(settleStage(env(node('div', { children: [span] }))), /still animating or rendering after 10 rounds/);
 });

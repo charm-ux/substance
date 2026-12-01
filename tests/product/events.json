@@ -17,6 +17,12 @@
         "test": "md-focus-ring dispatches visibility-changed whenever visible changes"
       }
     },
+    "md-list-item": {
+      "request-activation": {
+        "spec": "tests/product/list.api.spec.mjs",
+        "test": "md-list-item dispatches request-activation when it is focused while inactive, and the list activates it"
+      }
+    },
     "md-radio": {
       "change": {
         "spec": "tests/product/radio.api.spec.mjs",

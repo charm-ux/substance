@@ -33,13 +33,15 @@ const cli = (dir, ...args) => spawnSync(process.execPath, [path.join(dir, SCRIPT
 // the testing/ helper tests, which need only lit (a direct dependency). The pending ledger is everything else.
 const RUNNING = ['button/elevated-button_test.ts', 'button/filled-button_test.ts', 'button/filled-tonal-button_test.ts',
   'button/internal/button_test.ts', 'button/outlined-button_test.ts', 'button/text-button_test.ts',
-  'checkbox/checkbox_test.ts', 'checkbox/internal/checkbox_test.ts', 'divider/divider_test.ts', 'elevation/elevation_test.ts', 'focus/internal/focus-ring_test.ts',
+  'checkbox/checkbox_test.ts', 'checkbox/internal/checkbox_test.ts', 'divider/divider_test.ts', 'elevation/elevation_test.ts',
+  'field/filled-field_test.ts', 'field/internal/field_test.ts', 'field/outlined-field_test.ts', 'focus/internal/focus-ring_test.ts',
   'focus/md-focus-ring_test.ts', 'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts',
   'internal/controller/is-rtl_test.ts', 'internal/controller/string-converter_test.ts',
   'internal/events/dispatch-hooks_test.ts', 'internal/events/form-label-activation_test.ts',
-  'internal/events/redispatch-event_test.ts', 'internal/motion/animation_test.ts', 'radio/radio_test.ts',
-  'ripple/internal/ripple_test.ts', 'ripple/ripple_test.ts', 'testing/skip-animations_test.ts',
-  'testing/table/internal/test-table_test.ts', 'testing/tokens_test.ts'];
+  'internal/events/redispatch-event_test.ts', 'internal/motion/animation_test.ts', 'list/list-item_test.ts',
+  'list/list_test.ts', 'radio/radio_test.ts', 'ripple/internal/ripple_test.ts',
+  'ripple/ripple_test.ts', 'testing/skip-animations_test.ts', 'testing/table/internal/test-table_test.ts',
+  'testing/tokens_test.ts'];
 
 test('the Substance gate: the lock is verified, and with every vendored file pending nothing runs', () => {
   // The run itself needs the built library and a browser (scripts/verify-product.mjs runs it in CI); here a copy of the
