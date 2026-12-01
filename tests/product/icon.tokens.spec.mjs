@@ -1,10 +1,10 @@
 // md-icon, token differential (spec 6.2, behavioural): for every public token md-icon reads, in every state its styles
 // distinguish, Substance's computed styles equal @material/web 2.5.0's with the token unset and with it set, and the
-// token visibly changes the rendering. The negative controls prove the harness catches a wrong fallback: fixtures that
+// token visibly changes the rendering. One test per token per chunk of states (stateChunks). The negative controls prove the harness catches a wrong fallback: fixtures that
 // register a deliberately wrong md-icon must fail it.
 import { component, entries, noEffect, probe, tokens } from './icon.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
-import { assessTokenDiff, probeFor, tokenDiff } from './support/token-diff.mjs';
+import { assessTokenDiff, probeFor, stateChunks, tokenDiff } from './support/token-diff.mjs';
 
 const states = Object.keys(component.states);
 const options = { noEffect, states };
@@ -16,22 +16,26 @@ test('the md-icon token list from the inventory is not empty and every token has
   for (const [token, fallbacks] of tokens) expect(valueFor(token, fallbacks), token).toBeTruthy();
 });
 
-for (const state of states) {
-  test(`md-icon ${state}: the computed styles equal @material/web's with no token set`, async ({ openPair }) => {
-    const result = await tokenDiff(await openPair(pair), component, { state });
-    expect(assessTokenDiff(result, options)).toEqual([]);
+for (const chunk of stateChunks(component)) {
+  test(`md-icon: the computed styles equal @material/web's with no token set, in ${chunk.label}`, async ({ openPair }) => {
+    const pages = await openPair(pair);
+    const problems = [];
+    for (const state of chunk.states) problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state }), options));
+    expect(problems).toEqual([]);
   });
 }
 
 for (const [token, fallbacks] of tokens) {
   const value = valueFor(token, fallbacks);
-  test(`md-icon: ${token} has the same effect as in @material/web, in every state`, async ({ openPair }) => {
-    expect(value, 'a probe value for the token').toBeTruthy();
-    const pages = await openPair(pair);
-    const problems = [];
-    for (const state of states) problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state, token, value }), options));
-    expect(problems).toEqual([]);
-  });
+  for (const chunk of stateChunks(component)) {
+    test(`md-icon: ${token} has the same effect as in @material/web, in ${chunk.label}`, async ({ openPair }) => {
+      expect(value, 'a probe value for the token').toBeTruthy();
+      const pages = await openPair(pair);
+      const problems = [];
+      for (const state of chunk.states) problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state, token, value }), options));
+      expect(problems).toEqual([]);
+    });
+  }
 }
 
 // Negative controls. Each fixture registers Substance's class-only md-icon (icon/class.js) with one rule appended that a

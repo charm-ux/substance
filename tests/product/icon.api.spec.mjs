@@ -122,6 +122,17 @@ test('quirk: aria-hidden set as the ariaHidden property before connection follow
   }, [null, 'true']);
 });
 
+test('quirk: an aria-label or role on the host does not stop md-icon hiding itself', async ({ openPair }) => {
+  await same(openPair, async stage => {
+    stage.innerHTML = '<md-icon aria-label="settings">settings</md-icon>'
+      + '<md-icon role="img" aria-label="home">home</md-icon>'
+      + '<md-icon aria-label="send" aria-hidden="false">send</md-icon>';
+    const icons = [...stage.children];
+    await Promise.all(icons.map(i => i.updateComplete));
+    return icons.map(i => [i.getAttribute('aria-label'), i.getAttribute('role'), i.getAttribute('aria-hidden')]);
+  }, [['settings', null, 'true'], ['home', 'img', 'true'], ['send', null, null]]);
+});
+
 test('md-icon has no public properties of its own: ligature text, code points and svg children are plain content', async ({ openPair }) => {
   await same(openPair, async stage => {
     stage.innerHTML = '<md-icon>settings</md-icon><md-icon>&#xe834;</md-icon><md-icon><svg viewBox="0 0 48 48"></svg></md-icon>';

@@ -3,8 +3,9 @@
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the text of docs/components/icon.md, abridged (no images, interactive demo or catalog markup) and written as
- * a Litro page; each HTML example renders live in its own frame with Substance. A note says the site does not load the
- * Material Symbols font outside the theming example, which links it as Material's page does.
+ * a Litro page; each HTML example renders live in its own frame with Substance. A section says how apps load the font
+ * (self-hosted, or from Google Fonts); the site serves its own copy of Material Symbols Outlined, so the example frames
+ * leave out the theming example's Google Fonts links, which the code under the frame shows verbatim.
  */
 import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
@@ -19,15 +20,19 @@ export const pageData = definePageData(async () => ({
 
 const byName = new Map(examples.map(e => [e.name, e]));
 
-// An example document: Substance's browser runtime and the example's markup, verbatim. Each example has its own document
-// so that its styles and font links (the theming example's) apply to it alone, as in the visual differential.
+// A Google Fonts stylesheet link in an example's markup (the theming example has three), with its line break.
+const GOOGLE_FONTS_LINK = /<link\b[^>]*\bhref="https:\/\/fonts\.googleapis\.com\/[^"]*"[^>]*>\n?/g;
+
+// An example document: Substance's browser runtime and the example's markup, verbatim except for Google Fonts links:
+// this site loads no third-party font or stylesheet, and serves Material Symbols Outlined itself (with the site
+// stylesheet). Each example has its own document so that its styles apply to it alone, as in the visual differential.
 function exampleDocument(example: Example): string {
   return [
     '<!doctype html><html lang="en"><head><meta charset="utf-8">',
     `<link rel="stylesheet" href="${withBase('/_litro/substance.css')}">`,
     `<script type="module" src="${withBase('/_litro/substance.js')}"></script>`,
     '<style>body { margin: 8px; }</style></head><body>',
-    example.markup,
+    example.markup.replace(GOOGLE_FONTS_LINK, ''),
     '</body></html>',
   ].join('');
 }
@@ -48,6 +53,15 @@ function code(text: string) {
 }
 
 const FONT = (family: string) => `<link href="https://fonts.googleapis.com/icon?family=${family}" rel="stylesheet">`;
+
+// Self-hosting the font: the variable Material Symbols Outlined file, declared with @font-face (as this site does).
+const SELF_HOSTED = `@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url('/fonts/material-symbols-outlined.woff2') format('woff2');
+}`;
 
 const TOKENS: [string, string][] = [
   ['--md-icon-font', "'Material Symbols Outlined'"],
@@ -115,10 +129,23 @@ export class IconPage extends LitElement {
           <li><a href="https://m3.material.io/styles/icons">Design article</a></li>
           <li><a href="#api">API Documentation</a></li>
         </ul>
+
+        <h2 id="font">Loading the font</h2>
         <p>
-          This site does not load the Material Symbols font, except in the theming example, which links it as Material's
-          page does: elsewhere, icons given by name or code point show as plain text in the page's font, and SVG icons
-          render as they are.
+          <code>md-icon</code> draws icons given by name or code point with the Material Symbols font, which it does not
+          load itself: your app loads it, as with Material Web. Without it, those icons show as plain text in the page's
+          font; SVG icons need no font.
+        </p>
+        <p>
+          Either self-host the font, for example the variable <code>material-symbols-outlined.woff2</code> from the
+          <a href="https://www.npmjs.com/package/material-symbols"><code>material-symbols</code></a> npm package, declared
+          with <code>@font-face</code>:
+        </p>
+        ${code(SELF_HOSTED)}
+        <p>or link it from Google Fonts, as shown for each style below.</p>
+        <p>
+          This site self-hosts Material Symbols Outlined and makes no request to Google Fonts. The theming example's frame
+          leaves out the Google Fonts links shown in its code, so its Rounded and Sharp rows show the icon names as text.
         </p>
 
         <h2 id="usage">Usage</h2>
