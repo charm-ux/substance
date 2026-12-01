@@ -1,0 +1,568 @@
+{
+  "count": 65,
+  "license": "Apache-2.0",
+  "modules": {
+    "all.js": {
+      "declarationExports": [
+        "CloseMenuEvent",
+        "CloseReason",
+        "Corner",
+        "FabSize",
+        "FabVariant",
+        "FocusState",
+        "ListItem",
+        "ListItemType",
+        "MdAssistChip",
+        "MdBrandedFab",
+        "MdCheckbox",
+        "MdChipSet",
+        "MdCircularProgress",
+        "MdDialog",
+        "MdDivider",
+        "MdElevatedButton",
+        "MdElevation",
+        "MdFab",
+        "MdFilledButton",
+        "MdFilledField",
+        "MdFilledIconButton",
+        "MdFilledSelect",
+        "MdFilledTextField",
+        "MdFilledTonalButton",
+        "MdFilledTonalIconButton",
+        "MdFilterChip",
+        "MdFocusRing",
+        "MdIcon",
+        "MdIconButton",
+        "MdInputChip",
+        "MdLinearProgress",
+        "MdList",
+        "MdListItem",
+        "MdMenu",
+        "MdMenuItem",
+        "MdOutlinedButton",
+        "MdOutlinedField",
+        "MdOutlinedIconButton",
+        "MdOutlinedSelect",
+        "MdOutlinedTextField",
+        "MdPrimaryTab",
+        "MdRadio",
+        "MdRipple",
+        "MdSecondaryTab",
+        "MdSelectOption",
+        "MdSlider",
+        "MdSubMenu",
+        "MdSuggestionChip",
+        "MdSwitch",
+        "MdTabs",
+        "MdTextButton",
+        "Menu",
+        "MenuItem",
+        "SelectOption",
+        "TextFieldType"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "CloseReason",
+        "Corner",
+        "FocusState",
+        "MdAssistChip",
+        "MdBrandedFab",
+        "MdCheckbox",
+        "MdChipSet",
+        "MdCircularProgress",
+        "MdDialog",
+        "MdDivider",
+        "MdElevatedButton",
+        "MdElevation",
+        "MdFab",
+        "MdFilledButton",
+        "MdFilledField",
+        "MdFilledIconButton",
+        "MdFilledSelect",
+        "MdFilledTextField",
+        "MdFilledTonalButton",
+        "MdFilledTonalIconButton",
+        "MdFilterChip",
+        "MdFocusRing",
+        "MdIcon",
+        "MdIconButton",
+        "MdInputChip",
+        "MdLinearProgress",
+        "MdList",
+        "MdListItem",
+        "MdMenu",
+        "MdMenuItem",
+        "MdOutlinedButton",
+        "MdOutlinedField",
+        "MdOutlinedIconButton",
+        "MdOutlinedSelect",
+        "MdOutlinedTextField",
+        "MdPrimaryTab",
+        "MdRadio",
+        "MdRipple",
+        "MdSecondaryTab",
+        "MdSelectOption",
+        "MdSlider",
+        "MdSubMenu",
+        "MdSuggestionChip",
+        "MdSwitch",
+        "MdTabs",
+        "MdTextButton"
+      ]
+    },
+    "button/elevated-button.js": {
+      "exports": [
+        "MdElevatedButton"
+      ]
+    },
+    "button/filled-button.js": {
+      "exports": [
+        "MdFilledButton"
+      ]
+    },
+    "button/filled-tonal-button.js": {
+      "exports": [
+        "MdFilledTonalButton"
+      ]
+    },
+    "button/harness.js": {
+      "exports": [
+        "ButtonHarness"
+      ]
+    },
+    "button/outlined-button.js": {
+      "exports": [
+        "MdOutlinedButton"
+      ]
+    },
+    "button/text-button.js": {
+      "exports": [
+        "MdTextButton"
+      ]
+    },
+    "checkbox/checkbox.js": {
+      "exports": [
+        "MdCheckbox"
+      ]
+    },
+    "checkbox/harness.js": {
+      "exports": [
+        "CheckboxHarness"
+      ]
+    },
+    "chips/assist-chip.js": {
+      "exports": [
+        "MdAssistChip"
+      ]
+    },
+    "chips/chip-set.js": {
+      "exports": [
+        "MdChipSet"
+      ]
+    },
+    "chips/filter-chip.js": {
+      "exports": [
+        "MdFilterChip"
+      ]
+    },
+    "chips/harness.js": {
+      "exports": [
+        "ChipHarness"
+      ]
+    },
+    "chips/input-chip.js": {
+      "exports": [
+        "MdInputChip"
+      ]
+    },
+    "chips/suggestion-chip.js": {
+      "exports": [
+        "MdSuggestionChip"
+      ]
+    },
+    "common.js": {
+      "declarationExports": [
+        "CloseMenuEvent",
+        "CloseReason",
+        "Corner",
+        "FocusState",
+        "ListItem",
+        "ListItemType",
+        "MdAssistChip",
+        "MdCheckbox",
+        "MdChipSet",
+        "MdCircularProgress",
+        "MdDialog",
+        "MdFilledButton",
+        "MdFilterChip",
+        "MdIcon",
+        "MdIconButton",
+        "MdLinearProgress",
+        "MdList",
+        "MdListItem",
+        "MdMenu",
+        "MdMenuItem",
+        "MdOutlinedButton",
+        "MdOutlinedSelect",
+        "MdOutlinedTextField",
+        "MdPrimaryTab",
+        "MdRadio",
+        "MdSelectOption",
+        "MdSubMenu",
+        "MdTabs",
+        "MdTextButton",
+        "Menu",
+        "MenuItem",
+        "SelectOption",
+        "TextFieldType"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "CloseReason",
+        "Corner",
+        "FocusState",
+        "MdAssistChip",
+        "MdCheckbox",
+        "MdChipSet",
+        "MdCircularProgress",
+        "MdDialog",
+        "MdFilledButton",
+        "MdFilterChip",
+        "MdIcon",
+        "MdIconButton",
+        "MdLinearProgress",
+        "MdList",
+        "MdListItem",
+        "MdMenu",
+        "MdMenuItem",
+        "MdOutlinedButton",
+        "MdOutlinedSelect",
+        "MdOutlinedTextField",
+        "MdPrimaryTab",
+        "MdRadio",
+        "MdSelectOption",
+        "MdSubMenu",
+        "MdTabs",
+        "MdTextButton"
+      ]
+    },
+    "dialog/dialog.js": {
+      "exports": [
+        "MdDialog"
+      ]
+    },
+    "dialog/harness.js": {
+      "exports": [
+        "DialogHarness"
+      ]
+    },
+    "divider/divider.js": {
+      "exports": [
+        "MdDivider"
+      ]
+    },
+    "elevation/elevation.js": {
+      "exports": [
+        "MdElevation"
+      ]
+    },
+    "fab/branded-fab.js": {
+      "declarationExports": [
+        "FabSize",
+        "MdBrandedFab"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "MdBrandedFab"
+      ]
+    },
+    "fab/fab.js": {
+      "declarationExports": [
+        "FabSize",
+        "FabVariant",
+        "MdFab"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "MdFab"
+      ]
+    },
+    "fab/harness.js": {
+      "exports": [
+        "FabHarness"
+      ]
+    },
+    "field/filled-field.js": {
+      "exports": [
+        "MdFilledField"
+      ]
+    },
+    "field/harness.js": {
+      "exports": [
+        "FieldHarness"
+      ]
+    },
+    "field/outlined-field.js": {
+      "exports": [
+        "MdOutlinedField"
+      ]
+    },
+    "focus/md-focus-ring.js": {
+      "exports": [
+        "MdFocusRing"
+      ]
+    },
+    "icon/icon.js": {
+      "exports": [
+        "MdIcon"
+      ]
+    },
+    "iconbutton/filled-icon-button.js": {
+      "exports": [
+        "MdFilledIconButton"
+      ]
+    },
+    "iconbutton/filled-tonal-icon-button.js": {
+      "exports": [
+        "MdFilledTonalIconButton"
+      ]
+    },
+    "iconbutton/harness.js": {
+      "exports": [
+        "IconButtonHarness"
+      ]
+    },
+    "iconbutton/icon-button.js": {
+      "exports": [
+        "MdIconButton"
+      ]
+    },
+    "iconbutton/outlined-icon-button.js": {
+      "exports": [
+        "MdOutlinedIconButton"
+      ]
+    },
+    "list/harness.js": {
+      "declarationExports": [
+        "HandledListKeys",
+        "ListHarness",
+        "ListItemHarness"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "ListHarness",
+        "ListItemHarness"
+      ]
+    },
+    "list/list-item.js": {
+      "declarationExports": [
+        "ListItemType",
+        "MdListItem"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "MdListItem"
+      ]
+    },
+    "list/list.js": {
+      "exports": [
+        "MdList"
+      ]
+    },
+    "menu/harness.js": {
+      "exports": [
+        "MenuHarness",
+        "MenuItemHarness"
+      ]
+    },
+    "menu/menu-item.js": {
+      "declarationExports": [
+        "CloseMenuEvent",
+        "MdMenuItem",
+        "MenuItem"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "MdMenuItem"
+      ]
+    },
+    "menu/menu.js": {
+      "declarationExports": [
+        "CloseMenuEvent",
+        "CloseReason",
+        "Corner",
+        "FocusState",
+        "ListItem",
+        "MdMenu",
+        "Menu",
+        "MenuItem"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "CloseReason",
+        "Corner",
+        "FocusState",
+        "MdMenu"
+      ]
+    },
+    "menu/sub-menu.js": {
+      "exports": [
+        "MdSubMenu"
+      ]
+    },
+    "progress/circular-progress.js": {
+      "exports": [
+        "MdCircularProgress"
+      ]
+    },
+    "progress/harness.js": {
+      "exports": [
+        "CircularProgressHarness",
+        "LinearProgressHarness"
+      ]
+    },
+    "progress/linear-progress.js": {
+      "exports": [
+        "MdLinearProgress"
+      ]
+    },
+    "radio/harness.js": {
+      "exports": [
+        "RadioHarness"
+      ]
+    },
+    "radio/radio.js": {
+      "exports": [
+        "MdRadio"
+      ]
+    },
+    "ripple/ripple.js": {
+      "exports": [
+        "MdRipple"
+      ]
+    },
+    "select/filled-select.js": {
+      "exports": [
+        "MdFilledSelect"
+      ]
+    },
+    "select/harness.js": {
+      "exports": [
+        "SelectHarness"
+      ]
+    },
+    "select/outlined-select.js": {
+      "exports": [
+        "MdOutlinedSelect"
+      ]
+    },
+    "select/select-option.js": {
+      "declarationExports": [
+        "MdSelectOption",
+        "SelectOption"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "MdSelectOption"
+      ]
+    },
+    "slider/harness.js": {
+      "exports": [
+        "SliderHarness"
+      ]
+    },
+    "slider/slider.js": {
+      "exports": [
+        "MdSlider"
+      ]
+    },
+    "switch/harness.js": {
+      "exports": [
+        "SwitchHarness"
+      ]
+    },
+    "switch/switch.js": {
+      "exports": [
+        "MdSwitch"
+      ]
+    },
+    "tabs/harness.js": {
+      "exports": [
+        "TabHarness",
+        "TabsHarness"
+      ]
+    },
+    "tabs/primary-tab.js": {
+      "exports": [
+        "MdPrimaryTab"
+      ]
+    },
+    "tabs/secondary-tab.js": {
+      "exports": [
+        "MdSecondaryTab"
+      ]
+    },
+    "tabs/tabs.js": {
+      "exports": [
+        "MdTabs"
+      ]
+    },
+    "testing/harness.js": {
+      "declarationExports": [
+        "ElementWithHarness",
+        "Harness",
+        "HarnessElement",
+        "isElementWithHarness"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "Harness",
+        "isElementWithHarness"
+      ]
+    },
+    "testing/transform-pseudo-classes.js": {
+      "exports": [
+        "defaultTransformPseudoClasses",
+        "getTransformedPseudoClass",
+        "transformPseudoClasses"
+      ]
+    },
+    "textfield/filled-text-field.js": {
+      "declarationExports": [
+        "MdFilledTextField",
+        "TextFieldType"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "MdFilledTextField"
+      ]
+    },
+    "textfield/harness.js": {
+      "exports": [
+        "TextFieldHarness"
+      ]
+    },
+    "textfield/outlined-text-field.js": {
+      "declarationExports": [
+        "MdOutlinedTextField",
+        "TextFieldType"
+      ],
+      "declarationsDiffer": true,
+      "exports": [
+        "MdOutlinedTextField"
+      ]
+    },
+    "typography/md-typescale-styles.cssresult.js": {
+      "exports": [
+        "default",
+        "styles"
+      ]
+    },
+    "typography/md-typescale-styles.js": {
+      "exports": [
+        "styles"
+      ]
+    }
+  },
+  "source": "@material/web 2.5.0"
+}

@@ -71,6 +71,27 @@ component and are documented here then.
 Set `SUBSTANCE_PRODUCT_PORT` (integer, 1024-65535, default 4321) to run the product tests on another port, so worktrees can
 verify in parallel.
 
+## Material Web inventories
+
+`inventory/` holds the contract of `@material/web` 2.5.0, derived from the installed package (the published tarball's
+contents, never the upstream repository) by `scripts/inventory/material-web.mjs`:
+
+- `tags.json`: the 43 custom elements the non-labs modules define, each with its `Md*` class, defining module and
+  Material docs page (`null` for the two field tags, which have no page).
+- `import-surface.json`: the 65 importable modules of spec section 3.1 (63 public modules plus `testing/harness.js` and
+  `testing/transform-pseudo-classes.js`), each with its runtime export names. Where the `.d.ts` exports more (types),
+  the entry also lists `declarationExports` and sets `declarationsDiffer`.
+- `tokens.json`: every public `var(--md-*, <fallback>)` the compiled non-labs styles read (1,658 distinct names), per
+  component, keyed by the tag without its `md-` prefix (`divider`, `filled-button`), with the stylesheets in the
+  element's cascade order; the typography styles are under `styleModules`. Private `--_*` properties are not tokens.
+  Fallbacks are normalised only by whitespace (the rule is the file's `fallbackRule` field). A name a component reads
+  with more than one fallback (a few per-corner shape tokens upstream) records the sorted array of them.
+
+`node scripts/inventory/material-web.mjs check` compares the committed files with a fresh generation; `write`
+regenerates them. `tests/inventory/inventory.test.mjs` requires them to match byte for byte, to hold exactly those
+counts, and to agree with independent sources (the manifest, the modules' namespaces, the TypeScript checker, a plain
+scan of the styles). The files are derived Apache-2.0 data; their notice is in `THIRD_PARTY_NOTICES.md`.
+
 ## Licence and provenance
 
 Material Web 2.5.0 is Apache-2.0, so material taken from it follows spec section 5, checked by

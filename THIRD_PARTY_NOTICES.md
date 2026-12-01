@@ -299,3 +299,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   `internal/controller/is-rtl_test.ts`, which has no header upstream and is vendored as is (Copyright Google LLC,
   Apache-2.0).
 - These files are test inputs only. They are not part of any package or site artifact.
+
+## Material Web 2.5.0 inventories (`@material/web` 2.5.0)
+
+- Source: the published `@material/web` 2.5.0 npm package (its `.js`, `.d.ts`, compiled stylesheets and
+  `custom-elements.json`).
+- License: Apache License 2.0. The license text is the same as this repository's `LICENSE`. The package has no
+  `NOTICE` file.
+- Files: `inventory/tags.json`, `inventory/import-surface.json` and `inventory/tokens.json`. These are data derived
+  from the package by `scripts/inventory/material-web.mjs`: tag, class and module names, export names, and CSS custom
+  property names with their fallback values (Copyright Google LLC, Apache-2.0). Each file records its source and
+  license in its `source` and `license` fields.
+- These files are test inputs only. They are not part of any package or site artifact.
