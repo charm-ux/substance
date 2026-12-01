@@ -4,3 +4,6 @@
 # the packages.
 packages/docs/catalog.jsonl merge=union
 packages/substance/package.json merge=union
+# Vendored upstream files are pinned by the SHA-256 of their exact bytes (tests/upstream/material-web-2.5.0.lock.json):
+# never convert their line endings on checkout or commit.
+tests/upstream/material-web-2.5.0/** -text

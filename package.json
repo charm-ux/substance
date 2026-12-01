@@ -23,7 +23,17 @@
   },
   "devDependencies": {
     "@changesets/cli": "2.29.8",
+    "@material/web": "2.5.0",
     "@playwright/test": "1.64.1",
-    "typescript": "5.9.3"
+    "@web/dev-server-esbuild": "1.0.3",
+    "@web/test-runner": "0.20.2",
+    "@web/test-runner-playwright": "0.11.0",
+    "typescript": "5.9.3",
+    "web-test-runner-jasmine": "0.2.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "inflation": "2.0.0"
+    }
   }
 }

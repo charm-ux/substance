@@ -162,7 +162,7 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   assert.doesNotMatch(text, /: write|id-token|secrets\.|continue-on-error|\|\| true/);
   for (const match of text.matchAll(/uses: (\S+)/g)) assert.match(match[1], /^[\w.-]+\/[\w.-]+@[a-f0-9]{40}$/, match[1]);
   const jobs = [...text.replace(/^ {2}#.*\n/gm, '').matchAll(/\n {2}([a-z-]+):\n/g)].map(m => m[1]);
-  assert.deepEqual(jobs, ['build', 'browser', 'upstream']);
+  assert.deepEqual(jobs, ['build', 'browser', 'upstream', 'upstream-baseline']);
   for (const name of jobs) {
     const body = jobOf(text, name);
     assert.doesNotMatch(body, /^ {4}if:/m, `${name} is never skipped`);
@@ -221,6 +221,12 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   assert.match(browser, /pnpm verify:product --stage browser --engine "\$ENGINE" --shard "\$SHARD" --expect-digest "\$DIGEST"/);
   assert.match(browser, /ENGINE: \$\{\{ matrix\.engine \}\}/);
   assert.match(upstream, /pnpm verify:product --stage upstream --expect-digest "\$DIGEST"/);
+  // The upstream baseline runs @material/web's own tests against @material/web itself, in every engine, and compares the
+  // outcomes with the committed baseline: no build output, no digest, never a rewrite of the baseline.
+  const baseline = jobOf(text, 'upstream-baseline');
+  assert.match(baseline, /^ {4}name: upstream \(material baseline\)\n/m);
+  assert.doesNotMatch(baseline, /needs:|download-artifact|DIGEST|verify:product|--write-baseline|--engines/);
+  assert.equal([...baseline.matchAll(/node scripts\/upstream-conformance\.mjs --target material >/g)].length, 1);
 });
 
 // The browser and upstream jobs run in the official Playwright image, pinned by digest and tagged with the lockfile's
@@ -232,21 +238,24 @@ test('product browser jobs run in the official Playwright image for the lockfile
   const image = `${imageName(locked).replaceAll('.', '\\.')}@sha256:[0-9a-f]{64}`;
   const container = new RegExp(`^ {4}container:\\n {6}image: (${image})\\n {6}options: --init --user 1001 --shm-size=2g\\n {4}env:\\n {6}PLAYWRIGHT_BROWSERS_PATH: /ms-playwright\\n`, 'm');
   const images = [];
-  for (const [name, engine] of [['browser', '${{ matrix.engine }}'], ['upstream', 'chromium']]) {
+  // The upstream baseline runs every engine in one job, so it checks the image for each of them in turn.
+  const each = engines => `- name: Check the image against the lockfile's Playwright\n        env:\n          ENGINES: ${engines}\n        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done\n`;
+  const one = engine => `- name: Check the image against the lockfile's Playwright\n        env:\n          ENGINE: ${engine}\n        run: node scripts/ci/playwright-image.mjs "$ENGINE"\n`;
+  for (const [name, check, run] of [['browser', one('${{ matrix.engine }}'), 'pnpm verify:product --stage'], ['upstream', one('chromium'), 'pnpm verify:product --stage'],
+    ['upstream-baseline', each('chromium firefox webkit'), 'node scripts/upstream-conformance.mjs']]) {
     const body = jobOf(product, name);
     const match = container.exec(body);
     assert.ok(match, `${name}: the pinned image for Playwright ${locked}, a non-root user and the image's browsers path`);
     images.push(match[1]);
     assert.equal([...body.matchAll(/^ {4}container:/gm)].length, 1);
     // The image is checked against the lockfile's Playwright after the install and before any browser runs.
-    const check = `- name: Check the image against the lockfile's Playwright\n        env:\n          ENGINE: ${engine}\n        run: node scripts/ci/playwright-image.mjs "$ENGINE"\n`;
     assert.ok(body.includes(check), `${name}: image check step`);
     assert.ok(body.indexOf('Public frozen dependency install') < body.indexOf(check));
-    assert.ok(body.indexOf(check) < body.indexOf('pnpm verify:product --stage'));
+    assert.ok(body.indexOf(check) < body.indexOf(run));
   }
-  assert.equal(images[0], images[1], 'one image for every browser job');
-  assert.equal([...product.matchAll(/^ {4}container:/gm)].length, 2, 'only the browser and upstream jobs use the image');
-  assert.equal([...product.matchAll(/mcr\.microsoft\.com\//g)].length, 2);
+  assert.equal(new Set(images).size, 1, 'one image for every browser job');
+  assert.equal([...product.matchAll(/^ {4}container:/gm)].length, 3, 'only the browser, upstream and upstream baseline jobs use the image');
+  assert.equal([...product.matchAll(/mcr\.microsoft\.com\//g)].length, 3);
   assert.doesNotMatch(jobOf(product, 'build'), /container:|PLAYWRIGHT_BROWSERS_PATH/, 'the build and its scans run on the runner, as before');
   // Nothing installs system packages or engines at run time, and no engine cache can shadow the image's builds.
   const code = product.replace(/^\s*#.*\n/gm, '');
@@ -428,6 +437,27 @@ for (const [label, body, name, prefix, log, published] of stepCases) {
     }
   });
 }
+
+// The upstream baseline step prints only the runner's fixed `test:upstream:` lines (totals; on a mismatch the differing
+// specs, bounded) and its own status line; the raw output stays private, and a failure blocks.
+test('upstream baseline step keeps raw output private, prints only fixed lines and blocks on failure', () => {
+  const script = stepRun(jobOf(product, 'upstream-baseline'), 'Upstream baseline (the upstream library\'s own tests against the upstream library)');
+  assert.ok(script, 'actual step must be testable');
+  for (const code of [0, 1]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'substance-ci-'));
+    try {
+      mkdirSync(path.join(dir, 'bin'));
+      const secret = ['', 'home', 'u' + 'ser', 'work'].join('/');
+      writeFileSync(path.join(dir, 'bin/node'),
+        `#!/bin/sh\necho "cwd ${secret}"\necho "test:upstream: material webkit: 62 files"\necho "SyntaxError at ${secret}/x.mjs:1" >&2\nexit ${code}\n`, { mode: 0o755 });
+      const r = spawnSync('sh', ['-e', '-c', script], { cwd: dir, encoding: 'utf8',
+        env: { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
+      assert.equal(r.status, code);
+      assert.equal(`${r.stdout}${r.stderr}`.trim(), `test:upstream: material webkit: 62 files\nupstream baseline: ${code ? 'blocked; private evidence retained' : 'passed'}`);
+      assert.match(readFileSync(path.join(dir, '.airig/ci/upstream-baseline.log'), 'utf8'), /SyntaxError/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
 
 test('build step publishes only the digest, keeps all command output private and blocks on failure or a missing digest', () => {
   const script = stepRun(jobOf(product, 'build'), 'Build the library and the docs once');

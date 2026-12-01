@@ -285,3 +285,17 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Material Web 2.5.0 tests (`@material/web` 2.5.0)
+
+- Source: https://github.com/material-components/material-web, tag `v2.5.0`, commit
+  `b4de401eb665ec63474f39319a4ba8f2145974cc`.
+- License: Apache License 2.0. The license text is the same as this repository's `LICENSE`. The upstream repository
+  has no `NOTICE` file at that commit.
+- Files: `tests/upstream/material-web-2.5.0/**`. These are copied unmodified, byte for byte. They are the commit's
+  non-labs `*_test.ts` files and the `testing/` helpers those tests use, pinned by SHA-256 in
+  `tests/upstream/material-web-2.5.0.lock.json`. Every file keeps its upstream copyright and license header
+  (`Copyright <year> Google LLC`, `SPDX-License-Identifier: Apache-2.0`). The exception is
+  `internal/controller/is-rtl_test.ts`, which has no header upstream and is vendored as is (Copyright Google LLC,
+  Apache-2.0).
+- These files are test inputs only. They are not part of any package or site artifact.
