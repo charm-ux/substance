@@ -20,6 +20,7 @@ import './menu/menu-item.js';
 import './menu/sub-menu.js';
 import './radio/radio.js';
 import './ripple/ripple.js';
+import './switch/switch.js';
 import './textfield/filled-text-field.js';
 import './textfield/outlined-text-field.js';
 
@@ -41,5 +42,6 @@ export * from './menu/menu-item.js';
 export * from './menu/sub-menu.js';
 export * from './radio/radio.js';
 export * from './ripple/ripple.js';
+export * from './switch/switch.js';
 export * from './textfield/filled-text-field.js';
 export * from './textfield/outlined-text-field.js';

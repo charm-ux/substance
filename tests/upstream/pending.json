@@ -24,8 +24,6 @@
     "progress/linear-progress_test.ts",
     "select/select_test.ts",
     "slider/slider_test.ts",
-    "switch/internal/switch_test.ts",
-    "switch/switch_test.ts",
     "tabs/tabs_test.ts"
   ]
 }
