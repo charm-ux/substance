@@ -196,7 +196,27 @@ export async function settleStage(env) {
   throw new Error(`visual diff: the stage is still animating or rendering after ${ROUNDS} rounds`);
 }
 
-// In the page: renders `markup` in a fresh stage, waits until it is settled (settleStage), and returns a PNG of it.
+// In the page (passed to page.evaluate, so it uses nothing from this module): loads the icon font every harness page
+// declares (support/serve.mjs) and reports whether it is ready: document.fonts.check passes and a declared face of the
+// family has loaded. check() alone passes when no face of the family is declared at all, so both are required. `env`
+// replaces document.fonts in the harness's own tests.
+export async function iconFontReady(env) {
+  const family = 'Material Symbols Outlined';
+  const spec = `24px "${family}"`;
+  const fonts = env?.fonts ?? document.fonts;
+  try { await fonts.load(spec); } catch { return false; }
+  const faces = [...fonts].filter(f => f.family.replace(/^["']|["']$/g, '') === family);
+  return fonts.check(spec) === true && faces.some(f => f.status === 'loaded');
+}
+
+// Fails the capture unless the icon font is ready in the page (iconFontReady): an icon that falls back to text would
+// otherwise compare equal in both pages without testing the glyphs.
+export async function requireIconFont(page) {
+  if (!(await page.evaluate(iconFontReady))) throw new Error('visual diff: the Material Symbols Outlined font is not loaded in the page');
+}
+
+// In the page: renders `markup` in a fresh stage, waits until it is settled (settleStage), and returns a PNG of it. The
+// capture fails closed unless the icon font is loaded (requireIconFont).
 export async function captureStage(page, markup) {
   await page.evaluate(async markup => {
     await window.harnessReady;
@@ -209,6 +229,7 @@ export async function captureStage(page, markup) {
     document.body.replaceChildren(stage);
   }, markup);
   await page.evaluate(settleStage);
+  await requireIconFont(page);
   return page.locator('#stage').screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
 }
 

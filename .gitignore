@@ -26,3 +26,5 @@ packages/substance/src/index.ts
 packages/substance/custom-elements.json
 packages/substance/THIRD_PARTY_NOTICES.md
 packages/docs/public/THIRD_PARTY_NOTICES.md
+# Copied from the pinned material-symbols devDependency by the docs build (scripts/sync.mjs font)
+packages/docs/public/fonts/

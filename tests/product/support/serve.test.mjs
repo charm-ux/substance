@@ -1,11 +1,12 @@
 // The harness request handler (support/serve.mjs): package resolution, import rewriting, the served trees and responses.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  createHarnessHandler, exportsTarget, fileFor, ORIGIN, packageTarget, pageHtml, resolveBare, ResolveError, rewriteImports, ROOT, splitBare,
+  createHarnessHandler, exportsTarget, fileFor, googleFontsCss, ICON_FONT_FACE, ICON_FONT_URL, ORIGIN, packageTarget, pageHtml, resolveBare, ResolveError, rewriteImports, ROOT, splitBare,
 } from './serve.mjs';
 
 test('splitBare splits package names and subpaths and rejects non-bare specifiers', () => {
@@ -104,4 +105,30 @@ test('the handler serves a library module with its bare imports rewritten to the
   assert.equal(get('/lib/material/../../package.json').status, 404);
   assert.equal(get('/lib/material/divider/divider.js', 'POST').status, 405);
   assert.equal(handle(new URL('https://example.com/lib/material/divider/divider.js')).status, 404);
+});
+
+test('the handler serves the pinned icon font, and every harness page declares it', async () => {
+  const { PINNED_FONT } = await import('../../../scripts/site/pinned-asset.mjs');
+  const handle = createHarnessHandler();
+  const res = handle(new URL(ICON_FONT_URL, ORIGIN));
+  assert.equal(ICON_FONT_URL, '/fonts/material-symbols-outlined.woff2');
+  assert.equal(res.status, 200);
+  assert.equal(res.contentType, 'font/woff2');
+  assert.equal(res.body.length, PINNED_FONT.size);
+  assert.equal(createHash('sha256').update(res.body).digest('hex'), PINNED_FONT.sha256);
+  assert.equal(handle(new URL(ICON_FONT_URL, ORIGIN), 'POST').status, 405);
+  // Nothing else under /fonts/, and no other file of the font package.
+  for (const p of ['/fonts/material-symbols-rounded.woff2', '/fonts/', '/fonts/material-symbols-outlined.woff2/x']) assert.equal(handle(new URL(p, ORIGIN)).status, 404, p);
+  assert.equal(ICON_FONT_FACE, "@font-face{font-family:'Material Symbols Outlined';font-style:normal;font-weight:100 700;"
+    + `font-display:block;src:url(${ORIGIN}/fonts/material-symbols-outlined.woff2) format('woff2')}`);
+  assert.ok(pageHtml(['/lib/material/divider/divider.js']).includes(`<style>${ICON_FONT_FACE}</style>`));
+});
+
+test('Google Fonts stylesheet requests get the pinned face for Material Symbols Outlined and nothing for any other family', () => {
+  const css = family => googleFontsCss(`https://fonts.googleapis.com/css2?family=${family}`);
+  assert.equal(css('Material+Symbols+Outlined:opsz,wght,FILL@20..48,100..700,0..1'), `${ICON_FONT_FACE}\n`);
+  assert.equal(googleFontsCss('https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined'), `${ICON_FONT_FACE}\n`);
+  for (const other of ['Material+Symbols+Rounded:opsz,wght,FILL@20..48,100..700,0..1', 'Material+Symbols+Sharp', 'Roboto:wght@400', 'Material+Icons']) {
+    assert.equal(css(other), '', other);
+  }
 });
