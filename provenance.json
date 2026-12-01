@@ -103,6 +103,12 @@
   "packages/substance/src/ripple/internal/ripple-styles.cssresult.ts": { "kind": "adapted", "upstream": "ripple/internal/ripple-styles.cssresult.js" },
   "packages/substance/src/ripple/internal/ripple.ts": { "kind": "adapted", "upstream": "ripple/internal/ripple.js" },
   "packages/substance/src/ripple/ripple.ts": { "kind": "adapted", "upstream": "ripple/ripple.js" },
+  "packages/substance/src/switch/class.ts": "own",
+  "packages/substance/src/switch/harness.ts": { "kind": "adapted", "upstream": "switch/harness.js" },
+  "packages/substance/src/switch/internal/md-switch.ts": { "kind": "adapted", "upstream": "switch/switch.js" },
+  "packages/substance/src/switch/internal/switch-styles.cssresult.ts": { "kind": "adapted", "upstream": "switch/internal/switch-styles.cssresult.js" },
+  "packages/substance/src/switch/internal/switch.ts": { "kind": "adapted", "upstream": "switch/internal/switch.js" },
+  "packages/substance/src/switch/switch.ts": { "kind": "adapted", "upstream": "switch/switch.js" },
   "packages/substance/src/testing/harness.ts": { "kind": "adapted", "upstream": "testing/harness.js" },
   "packages/substance/src/testing/transform-pseudo-classes.ts": { "kind": "adapted", "upstream": "testing/transform-pseudo-classes.js" }
 }

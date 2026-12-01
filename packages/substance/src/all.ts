@@ -17,6 +17,7 @@ import './list/list.js';
 import './list/list-item.js';
 import './radio/radio.js';
 import './ripple/ripple.js';
+import './switch/switch.js';
 
 export * from './button/elevated-button.js';
 export * from './button/filled-button.js';
@@ -33,3 +34,4 @@ export * from './list/list.js';
 export * from './list/list-item.js';
 export * from './radio/radio.js';
 export * from './ripple/ripple.js';
+export * from './switch/switch.js';

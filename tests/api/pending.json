@@ -35,7 +35,6 @@
       "MdSlider",
       "MdSubMenu",
       "MdSuggestionChip",
-      "MdSwitch",
       "MdTabs",
       "Menu",
       "MenuItem",
@@ -174,12 +173,6 @@
     "slider/slider.js": [
       "MdSlider"
     ],
-    "switch/harness.js": [
-      "SwitchHarness"
-    ],
-    "switch/switch.js": [
-      "MdSwitch"
-    ],
     "tabs/harness.js": [
       "TabHarness",
       "TabsHarness"
@@ -239,7 +232,6 @@
     "md-slider",
     "md-sub-menu",
     "md-suggestion-chip",
-    "md-switch",
     "md-tabs"
   ],
   "tokens": [
@@ -269,7 +261,6 @@
     "md-slider",
     "md-sub-menu",
     "md-suggestion-chip",
-    "md-switch",
     "md-tabs",
     "typography/md-typescale-styles.js"
   ],
@@ -300,7 +291,6 @@
     "md-slider",
     "md-sub-menu",
     "md-suggestion-chip",
-    "md-switch",
     "md-tabs"
   ]
 }

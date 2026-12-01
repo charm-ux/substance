@@ -32,6 +32,16 @@
         "spec": "tests/product/radio.api.spec.mjs",
         "test": "md-radio dispatches change and then input when the user selects it"
       }
+    },
+    "md-switch": {
+      "change": {
+        "spec": "tests/product/switch.api.spec.mjs",
+        "test": "md-switch dispatches input and change when the user toggles it"
+      },
+      "input": {
+        "spec": "tests/product/switch.api.spec.mjs",
+        "test": "md-switch dispatches input and change when the user toggles it"
+      }
     }
   }
 }

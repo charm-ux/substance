@@ -5,6 +5,7 @@
     "divider": { "maxDiffPixels": 0 },
     "field": { "maxDiffPixels": 0 },
     "list": { "maxDiffPixels": 0 },
-    "radio": { "maxDiffPixels": 0 }
+    "radio": { "maxDiffPixels": 0 },
+    "switch": { "maxDiffPixels": 0 }
   }
 }

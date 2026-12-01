@@ -40,8 +40,8 @@ const RUNNING = ['button/elevated-button_test.ts', 'button/filled-button_test.ts
   'internal/events/dispatch-hooks_test.ts', 'internal/events/form-label-activation_test.ts',
   'internal/events/redispatch-event_test.ts', 'internal/motion/animation_test.ts', 'list/list-item_test.ts',
   'list/list_test.ts', 'radio/radio_test.ts', 'ripple/internal/ripple_test.ts',
-  'ripple/ripple_test.ts', 'testing/skip-animations_test.ts', 'testing/table/internal/test-table_test.ts',
-  'testing/tokens_test.ts'];
+  'ripple/ripple_test.ts', 'switch/internal/switch_test.ts', 'switch/switch_test.ts', 'testing/skip-animations_test.ts',
+  'testing/table/internal/test-table_test.ts', 'testing/tokens_test.ts'];
 
 test('the Substance gate: the lock is verified, and with every vendored file pending nothing runs', () => {
   // The run itself needs the built library and a browser (scripts/verify-product.mjs runs it in CI); here a copy of the
