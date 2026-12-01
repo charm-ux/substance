@@ -47,6 +47,16 @@
         "test": "clicking an item dispatches close-menu with its reason and path, closes the menu and restores focus to the anchor"
       }
     },
+    "md-radio": {
+      "change": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      },
+      "input": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      }
+    },
     "md-sub-menu": {
       "activate-typeahead": {
         "spec": "tests/product/menu.api.spec.mjs",
