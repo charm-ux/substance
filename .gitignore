@@ -26,7 +26,3 @@ packages/substance/src/index.ts
 packages/substance/custom-elements.json
 packages/substance/THIRD_PARTY_NOTICES.md
 packages/docs/public/THIRD_PARTY_NOTICES.md
-
-# The marker CI's build artifact carries while no package exists yet (scripts/ci/scan-build-output.mjs); downloaded
-# into packages/
-packages/.no-packages-yet

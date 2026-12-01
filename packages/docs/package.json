@@ -1,0 +1,30 @@
+{
+  "name": "@substance/docs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Private Litro static documentation site for Substance.",
+  "type": "module",
+  "imports": {
+    "#litro/page-manifest": "./server/stubs/page-manifest.ts"
+  },
+  "scripts": {
+    "build": "pnpm --filter @charm-ux/substance run build && node ../../scripts/sync.mjs notices packages/docs/public/THIRD_PARTY_NOTICES.md && litro generate",
+    "build:prefixed": "node scripts/build-prefixed.mjs",
+    "preview": "node ./scripts/preview.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@beatzball/litro": "0.17.4",
+    "@charm-ux/substance": "workspace:*",
+    "@lit-labs/ssr": "3.3.1",
+    "@lit-labs/ssr-client": "1.1.8",
+    "h3": "1.15.11",
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "16.18.126",
+    "nitropack": "2.13.5",
+    "vite": "8.1.6"
+  }
+}

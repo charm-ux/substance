@@ -1,12 +1,12 @@
 // Raw build/browser output stays private in a fresh ignored folder; only counts, status and (on browser failures) the bounded,
-// redacted metadata lines of scripts/product-summary.mjs are printed. While the packages are not in the repository yet
-// (scripts/ci/build-output.mjs) every stage still runs its source and digest checks, then reports that it has nothing to
-// build, test or record ("no packages yet", "0 specs, 0 failures") instead of failing on the missing output.
+// redacted metadata lines of scripts/product-summary.mjs are printed. Until the first product spec lands (tests/product/
+// does not exist), the browser stages still run their digest and clean-source checks on the built site, then report
+// "no product specs yet: 0 specs, 0 failures" instead of running Playwright.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDigest, collect as collectBuild, noPackages, probe } from './ci/build-output.mjs';
+import { buildDigest, collect as collectBuild, probe } from './ci/build-output.mjs';
 import { summarizeReport } from './product-summary.mjs';
 import { clearTestedEvidence, sameSnapshot, snapshotTested, writeTestedEvidence } from './site/tested.mjs';
 
@@ -120,20 +120,8 @@ function main() {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (`pnpm@${version}` !== pkg.packageManager) return fail('pinned pnpm required');
 
-  let empty;
-  try { empty = noPackages(root); } catch { return fail('blocked (package directories could not be inspected)'); }
-  let tested = null;
-  if (empty && (stage === 'all' || stage === 'build')) {
-    process.stdout.write('verify:product: no packages yet: nothing to build\n');
-    if (stage === 'build') {
-      sources.push(sourceState(root));
-      if (!sources.every(x => x.clean && x.sha === sources[0].sha)) return fail('blocked (source not clean and unchanged across the build)');
-      let digest;
-      try { digest = buildDigest(collectBuild(root), sources[0].sha); } catch { return fail('blocked (build output could not be read)'); }
-      process.stdout.write(`verify:product: build digest ${digest}\n`);
-      return;
-    }
-  } else if (stage === 'all' || stage === 'build') {
+  let tested;
+  if (stage === 'all' || stage === 'build') {
     if (!step('library-build', ['--filter', '@charm-ux/substance', 'run', 'build'])) return fail('blocked');
     // The SSG build generates the ignored route/manifest type inputs the typecheck needs.
     // The project-site build runs first: it leaves dist/static-prefixed and then the root build restores dist/static.
@@ -161,38 +149,33 @@ function main() {
     // A later CI stage: the build job's whole output, unchanged, on a clean checkout of the same commit, or nothing runs.
     if (!sources[0].clean) return fail('blocked (source not clean)');
     if (currentBuild(root) !== args.digest) return fail('blocked (build output differs from the build stage output)');
-    if (!empty) {
-      try { tested = snapshotTested(root); } catch { return fail('blocked (tested site could not be captured)'); }
-    }
+    try { tested = snapshotTested(root); } catch { return fail('blocked (tested site could not be captured)'); }
   }
 
   // When a stage ends, the tested site must still be exactly the captured bytes and, in CI, the whole build output and the
   // source must still match the build digest.
   const unchanged = () => {
-    if (empty) {
-      try { if (!noPackages(root)) return false; } catch { return false; }
-      return stage === 'all' || currentBuild(root) === args.digest;
-    }
     let after;
     try { after = snapshotTested(root); } catch { return false; }
     return sameSnapshot(tested, after) && (stage === 'all' || currentBuild(root) === args.digest);
   };
 
-  if (empty && (stage === 'all' || stage === 'browser')) {
-    // Zero specs only because there are none: product tests that exist (tests/product/ in any form) and cannot run without
-    // a package block instead of being reported as 0.
-    let productTests;
+  // Zero specs only because there are none yet: as soon as tests/product/ exists in any form, Playwright runs it and the
+  // minimum test count applies. A path that cannot be inspected blocks.
+  let productTests = true;
+  if (stage === 'all' || stage === 'browser') {
     try { productTests = probe(path.join(root, PRODUCT_TESTS)) !== null; } catch { return fail('blocked (product tests could not be inspected)'); }
-    if (productTests) return fail(`blocked (${PRODUCT_TESTS}/ exists but there is no package to run it against)`);
-    if (!unchanged()) return fail('blocked (build output changed during verification)');
-    process.stdout.write(`verify:product: no packages yet: 0 specs, 0 failures (${engines.join(', ')}${args.shard ? `, shard ${args.shard}` : ''})\n`);
+  }
+  if (!productTests) {
+    if (!unchanged()) return fail('blocked (tested site changed during verification)');
+    process.stdout.write(`verify:product: no product specs yet: 0 specs, 0 failures (${engines.join(', ')}${args.shard ? `, shard ${args.shard}` : ''})\n`);
     if (stage === 'browser') {
       process.stdout.write(`verify:product: passed (${args.engine}, shard ${args.shard})\n`);
       return;
     }
   }
 
-  if (!empty && (stage === 'all' || stage === 'browser')) {
+  if (productTests && (stage === 'all' || stage === 'browser')) {
     for (const engine of engines) {
       const probe = spawnSync(process.execPath, ['--input-type=module', '-e',
         `import { ${engine} } from '@playwright/test'; process.stdout.write(${engine}.executablePath())`],
@@ -238,14 +221,6 @@ function main() {
       return;
     }
   }
-  if (empty) {
-    if (!unchanged()) return fail('blocked (build output changed during verification)');
-    sources.push(sourceState(root));
-    if (stage === 'evidence' && !sources.every(x => x.clean && x.sha === sources[0].sha)) return fail('blocked (source not clean and unchanged)');
-    process.stdout.write('verify:product: no packages yet: no tested site, no evidence recorded\n');
-    if (stage === 'all') process.stdout.write('verify:product: passed (no packages yet)\n');
-    return;
-  }
   // Success evidence only if the tested bytes are still exactly the captured bytes.
   if (!unchanged()) return fail('blocked (tested site changed during verification)');
   sources.push(sourceState(root));
@@ -256,7 +231,7 @@ function main() {
     process.stdout.write('verify:product: evidence recorded for the tested site\n');
     return;
   }
-  process.stdout.write('verify:product: passed (Chromium, Firefox and WebKit)\n');
+  process.stdout.write(productTests ? 'verify:product: passed (Chromium, Firefox and WebKit)\n' : 'verify:product: passed (no product specs yet)\n');
   if (!evidenceOk) process.stdout.write('verify:product: note: source was not clean and unchanged at every boundary; no publication evidence recorded\n');
 }
 

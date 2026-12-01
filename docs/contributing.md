@@ -42,12 +42,66 @@ Every other dependency change is made with the package manager (or a wrapper aro
 
 ## Adding a component
 
-The packages (`packages/substance` and `packages/docs`) are not in the repository yet; the component workflow, its
-coverage gate and its generated files arrive with them and are documented here then. Until then every package stage of
-`verify:product`, the build-output scan and site preparation run their source checks and report that there is nothing to
-build or test ("no packages yet", "0 specs, 0 failures").
+The packages are `packages/substance` (the library, `@charm-ux/substance`) and `packages/docs` (the Litro documentation
+site, `@substance/docs`). No component has landed yet; the component workflow and its coverage gate arrive with the first
+component and are documented here then.
+
+- Modules follow `@material/web` 2.5.0's layout: `src/<path>.ts` builds to `dist/<path>.js`, importable as
+  `@charm-ux/substance/<path>.js` (the package's `./*.js` export, because `@material/web` publishes every module by path).
+  `src/all.ts` and `src/common.ts` are the counterparts of `@material/web/all.js` and `common.js`; each component adds
+  its modules there when it lands.
+- Derived at build time and ignored by git, so parallel branches never edit them:
+  `packages/substance/src/index.ts` (written by `scripts/sync.mjs barrel`), the package root, which only re-exports
+  `all.js`; it is a Substance extension (`@material/web` has no root entry), so it is never listed as a Material import
+  path. Also the custom elements manifest (`packages/substance/custom-elements.json`, written by `cem analyze`) and the
+  two shipped copies of `THIRD_PARTY_NOTICES.md` (written by `scripts/sync.mjs notices`).
+- Until the first product spec lands (`tests/product/` does not exist), the browser stages of `verify:product` check the
+  built output and report "no product specs yet: 0 specs, 0 failures"; as soon as `tests/product/` exists, Playwright runs
+  it and the minimum test count below applies.
+
 Set `SUBSTANCE_PRODUCT_PORT` (integer, 1024-65535, default 4321) to run the product tests on another port, so worktrees can
 verify in parallel.
+
+## Licence and provenance
+
+Material Web 2.5.0 is Apache-2.0, so material taken from it follows spec section 5, checked by
+`tests/license/headers.test.mjs` (run it alone with `node --test "tests/license/*.test.mjs"`; Node 24 does not accept a
+directory argument) as part of `verify:source`:
+
+- `LICENSES/Apache-2.0.txt` is the Apache License 2.0 exactly as `@material/web` 2.5.0 ships it (SHA-256 pinned).
+- `provenance.json` gives every file under `packages/substance/src` that Git does not ignore an entry, with keys sorted
+  (JavaScript's default string sort, which is code-point order for ASCII paths):
+
+  ```json
+  {
+    "packages/substance/src/components/button/button.ts": { "kind": "adapted", "upstream": "button/internal/button.js" },
+    "packages/substance/src/utilities/own.ts": "own",
+    "tests/upstream/material-web-2.5.0/button/button_test.ts": "vendored"
+  }
+  ```
+
+  `own` and `vendored` are plain strings. An adapted entry is an object with exactly `kind` and `upstream`, where `upstream`
+  is the file's path inside the published `@material/web` 2.5.0 package. An entry must name an existing, non-ignored
+  regular file. A missing file is a stale entry and fails, so delete or rename the entry together with the file.
+  Generated, ignored files (`src/index.ts`) need no entry.
+- An `adapted` file carries, in any comment style and within its first 12 lines, exactly
+  `Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.`
+  It also carries, verbatim, every `Copyright` and `SPDX-License-Identifier` line from the first 12 lines of
+  `node_modules/@material/web/<upstream>`. That comparison needs the package: once the root `package.json` lists
+  `@material/web` in `devDependencies`, it must be installed at exactly 2.5.0, otherwise the gate fails
+  (`upstream-package-missing`, `upstream-package-version`). Until then every adapted entry fails `upstream-unverifiable`.
+  An `own` file must not carry the modification notice.
+- A `vendored` file must match its SHA-256 in a `tests/upstream/*.lock.json`. A lock is a path-to-sha256 map: either the
+  whole object, or its `files` member when it has one, in which case other members are metadata. Each value is a string
+  of 64 lowercase hex characters, optionally prefixed with `sha256:` or `sha256-`. A key starting with `tests/upstream/`
+  is repo-relative; any other key is relative to `tests/upstream/<lock name>/`. A malformed lock fails closed.
+- The gate lists files through Git and fails closed if Git cannot list them completely, for example an unreadable
+  directory.
+
+Failures are reason codes with the path (`missing-entry`, `stale-entry`, `missing-header`, `upstream-copyright-missing`,
+`upstream-spdx-missing`, `upstream-missing`, `vendored-hash-mismatch`, `vendored-unlocked`, ...). The committed fixtures
+under `tests/license/fixtures/` are small repository roots for the gate's own tests, not product files. The tests run
+them in scratch copies with a synthetic `@material/web` stand-in.
 
 ## Explicit checks
 

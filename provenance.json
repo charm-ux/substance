@@ -1,0 +1,4 @@
+{
+  "packages/substance/src/all.ts": "own",
+  "packages/substance/src/common.ts": "own"
+}
