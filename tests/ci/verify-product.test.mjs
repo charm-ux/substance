@@ -84,6 +84,7 @@ esac
     copyFileSync(path.join(realRoot, 'scripts/verify-product.mjs'), path.join(dir, 'scripts/verify-product.mjs'));
     mkdirSync(path.join(dir, 'scripts/site'));
     copyFileSync(path.join(realRoot, 'scripts/site/tested.mjs'), path.join(dir, 'scripts/site/tested.mjs'));
+    copyFileSync(path.join(realRoot, 'scripts/site/pinned-asset.mjs'), path.join(dir, 'scripts/site/pinned-asset.mjs'));
     mkdirSync(path.join(dir, 'scripts/ci'));
     copyFileSync(path.join(realRoot, 'scripts/ci/build-output.mjs'), path.join(dir, 'scripts/ci/build-output.mjs'));
     copyFileSync(path.join(realRoot, 'scripts/product-summary.mjs'), path.join(dir, 'scripts/product-summary.mjs'));

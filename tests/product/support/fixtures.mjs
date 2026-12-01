@@ -2,10 +2,16 @@
 // its origin in each test's browser context, and a pair of pages in that context, one per library. A worker fixture
 // rather than a beforeAll hook, so each spec's tests stay independently schedulable across CI shards.
 import { test as base } from '@playwright/test';
-import { createHarnessHandler, ORIGIN } from './serve.mjs';
+import { createHarnessHandler, googleFontsCss, ORIGIN } from './serve.mjs';
 
 export const MATERIAL = '/lib/material/';
 export const SUBSTANCE = '/lib/substance/';
+
+// Google Fonts, as the docs examples link it, is answered by support/serve.mjs's googleFontsCss (the pinned font for
+// Material Symbols Outlined, an empty stylesheet for anything else), and its font files are never fetched. The same answers
+// in both pages, and nothing reaches the network.
+const GOOGLE_FONTS_CSS = 'https://fonts.googleapis.com/**';
+const GOOGLE_FONTS_FILES = 'https://fonts.gstatic.com/**';
 
 // Opens a harness page that imports `entries` (server paths such as '/lib/material/divider/divider.js') and waits until
 // they have loaded. A module that fails to load fails here.
@@ -26,6 +32,9 @@ export const test = base.extend({
       const { status, contentType, body } = harness(new URL(request.url()), request.method());
       return route.fulfill({ status, contentType, body, headers: { 'cache-control': 'no-store' } });
     });
+    await context.route(GOOGLE_FONTS_CSS, route => route.fulfill({ status: 200, contentType: 'text/css; charset=utf-8',
+      body: googleFontsCss(route.request().url()), headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } }));
+    await context.route(GOOGLE_FONTS_FILES, route => route.abort());
     await use(context);
   },
   // Two pages in the same context, so the same engine, viewport and run: the reference (@material/web) and the

@@ -2,16 +2,21 @@
 //
 //   node scripts/sync.mjs barrel           write the package root barrel, packages/substance/src/index.ts
 //   node scripts/sync.mjs notices <copy>   write a shipped copy of the third-party notices
+//   node scripts/sync.mjs font             copy the pinned icon font into the docs' public directory
 //
-// The package build writes the barrel and the package copy of the notices; the docs build writes the site copy.
+// The package build writes the barrel and the package copy of the notices; the docs build writes the site copy and the
+// font.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PINNED_FONT, assertPinnedBytes } from './site/pinned-asset.mjs';
 
 export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 export const BARREL = 'packages/substance/src/index.ts';
 export const NOTICES = 'THIRD_PARTY_NOTICES.md';
 export const NOTICE_COPIES = Object.freeze(['packages/substance/THIRD_PARTY_NOTICES.md', 'packages/docs/public/THIRD_PARTY_NOTICES.md']);
+export const DOCS_PUBLIC = 'packages/docs/public';
 
 /** The package root: everything all.ts registers and exports (Material itself has no root entry). */
 export function renderBarrel() {
@@ -27,6 +32,22 @@ export function assembleNotices(root = repoRoot) {
   return readFileSync(path.join(root, NOTICES), 'utf8');
 }
 
+// The two importers of the material-symbols devDependency: the docs package, whose build ships the font, and the
+// repository root, whose tests (the differential harness) serve it.
+const FONT_IMPORTERS = Object.freeze({ docs: 'packages/docs/package.json', root: 'package.json' });
+
+/**
+ * The icon font as `importer` resolves it ('docs': the copy the docs build ships; 'root': the copy the tests serve): the
+ * installed material-symbols file, which must be exactly the pinned bytes (scripts/site/pinned-asset.mjs). Only that one
+ * file of the package is served.
+ */
+export function readPinnedFont(root = repoRoot, importer = 'docs') {
+  if (!Object.hasOwn(FONT_IMPORTERS, importer)) throw new Error(`readPinnedFont: unknown importer ${importer}`);
+  const bytes = readFileSync(createRequire(path.join(root, FONT_IMPORTERS[importer])).resolve(PINNED_FONT.source));
+  assertPinnedBytes(bytes);
+  return bytes;
+}
+
 if (import.meta.main) {
   const [cmd, arg, ...rest] = process.argv.slice(2);
   if (cmd === 'barrel' && arg === undefined) {
@@ -35,8 +56,12 @@ if (import.meta.main) {
     // The site copy's directory (packages/docs/public) holds only derived files, so a fresh checkout does not have it.
     mkdirSync(path.dirname(path.join(repoRoot, arg)), { recursive: true });
     writeFileSync(path.join(repoRoot, arg), assembleNotices());
+  } else if (cmd === 'font' && arg === undefined) {
+    const target = path.join(repoRoot, DOCS_PUBLIC, PINNED_FONT.rel);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, readPinnedFont());
   } else {
-    process.stderr.write(`usage: node scripts/sync.mjs [barrel | notices ${NOTICE_COPIES.join('|')}]\n`);
+    process.stderr.write(`usage: node scripts/sync.mjs [barrel | notices ${NOTICE_COPIES.join('|')} | font]\n`);
     process.exitCode = 2;
   }
 }

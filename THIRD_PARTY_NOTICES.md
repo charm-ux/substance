@@ -367,3 +367,22 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   names of the documented slots, CSS parts and CSS custom properties (Copyright Google LLC, Apache-2.0). No
   documentation prose is copied. The file records its source and license in its `source` and `license` fields.
 - This file is a test input only. It is not part of any package or site artifact.
+
+## Material Symbols Outlined icon font (`material-symbols` 0.49.0, Apache-2.0)
+
+- Source: the published `material-symbols` 0.49.0 npm package, a repackaging of Google's Material Symbols fonts by
+  marella (https://github.com/marella/material-symbols, tag `v0.49.0`, commit
+  `05ffcb60aba8e4415f06c01ed9ccb531f7483b69`); it is not published by Google. Its update workflow downloads Google's
+  current Material Symbols variable fonts unmodified. The file used is the font's own: family name
+  `Material Symbols Outlined`, `Version 2.983`, unique ID `2.983;GOOG;MaterialSymbolsOutlined-Regular`.
+- License: Apache License 2.0. The package declares `Apache-2.0` and ships the Apache License 2.0 text (the standard
+  text, with the appendix template unfilled; its terms are the same as this repository's `LICENSE`). The package has no
+  `NOTICE` file.
+- File: `material-symbols-outlined.woff2` only (the variable font with the FILL, GRAD, opsz and wght axes; 4,025,760
+  bytes, SHA-256 `35a85f8178042c67bed7c25b254a889ff77aa534462b92eb9e9d038fdd654dfc`, pinned in
+  `scripts/site/pinned-asset.mjs`). It is not copied into this repository: it is a devDependency of the root and the docs
+  workspace, never of `@charm-ux/substance`, and Substance does not ship or load it (as with `@material/web`, apps load
+  the icon font themselves).
+- Where it is used: the docs build copies it, unmodified, to `fonts/material-symbols-outlined.woff2` in the documentation
+  site, so the site serves its own copy; the product tests serve the same bytes to both libraries' pages. No other file
+  of the package is served.

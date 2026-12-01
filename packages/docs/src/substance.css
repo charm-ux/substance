@@ -3,3 +3,16 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
 }
+
+/*
+ * The icon font md-icon defaults to, served by this site (copied from the material-symbols devDependency at build time;
+ * see THIRD_PARTY_NOTICES.md). The URL is relative to this stylesheet (_litro/substance.css), so it resolves under the
+ * site base. Substance does not ship or load the font: apps load it themselves, as with @material/web.
+ */
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url('../fonts/material-symbols-outlined.woff2') format('woff2');
+}
