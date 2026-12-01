@@ -101,19 +101,20 @@ test('substance builds only the Material surface: no React, CDN, autoloader, tra
   assert.match(pkg.scripts.build, /sync\.mjs barrel && tsc -p tsconfig\.json && pnpm run analyze && node \.\.\/\.\.\/scripts\/sync\.mjs notices packages\/substance\/THIRD_PARTY_NOTICES\.md$/);
 });
 
-// all.ts imports and re-exports each landed component module, as @material/web/all.js does (only modules all.js has);
-// common.ts stays empty until one of @material/web/common.js's components lands.
-test('all.ts registers and re-exports landed components as @material/web/all.js does; common.ts exports nothing yet', () => {
+// all.ts and common.ts import and re-export each landed component module, as @material/web/all.js and common.js do (only
+// modules the Material entry has).
+test('all.ts and common.ts register and re-export landed components as @material/web/all.js and common.js do', () => {
   const code = f => read(`packages/substance/src/${f}`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').trim();
-  assert.equal(code('common.ts'), 'export {};');
-  const statements = code('all.ts').split(';').map(x => x.trim()).filter(Boolean);
-  const imports = statements.filter(x => x.startsWith('import ')).map(x => /^import '(\.\/[\w/-]+\.js)'$/.exec(x)?.[1]);
-  const exports = statements.filter(x => x.startsWith('export ')).map(x => /^export \* from '(\.\/[\w/-]+\.js)'$/.exec(x)?.[1]);
-  assert.equal(imports.length + exports.length, statements.length, 'only side-effect imports and star re-exports');
-  assert.ok(imports.length > 0 && imports.every(Boolean) && exports.every(Boolean));
-  assert.deepEqual(exports, imports);
-  const material = read('node_modules/@material/web/all.js');
-  for (const m of imports) assert.ok(material.includes(`import '${m}';`) && material.includes(`export * from '${m}';`), m);
+  for (const entry of ['all', 'common']) {
+    const statements = code(`${entry}.ts`).split(';').map(x => x.trim()).filter(Boolean);
+    const imports = statements.filter(x => x.startsWith('import ')).map(x => /^import '(\.\/[\w/-]+\.js)'$/.exec(x)?.[1]);
+    const exports = statements.filter(x => x.startsWith('export ')).map(x => /^export \* from '(\.\/[\w/-]+\.js)'$/.exec(x)?.[1]);
+    assert.equal(imports.length + exports.length, statements.length, `${entry}: only side-effect imports and star re-exports`);
+    assert.ok(imports.length > 0 && imports.every(Boolean) && exports.every(Boolean), entry);
+    assert.deepEqual(exports, imports, entry);
+    const material = read(`node_modules/@material/web/${entry}.js`);
+    for (const m of imports) assert.ok(material.includes(`import '${m}';`) && material.includes(`export * from '${m}';`), `${entry}: ${m}`);
+  }
 });
 
 test('docs package is private, builds the library first, and depends on the workspace package', () => {

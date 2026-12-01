@@ -2,6 +2,7 @@
 import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
 import { definePageData } from '@beatzball/litro';
+import { withBase } from '../src/base.js';
 
 export const pageData = definePageData(async () => ({
   seoTitle: 'Substance',
@@ -25,9 +26,13 @@ export class HomePage extends LitElement {
         <h1>Substance</h1>
         <p>
           Substance is a drop-in replacement for <code>@material/web</code> 2.5.0: the same tags, classes, attributes,
-          events and design tokens, built on <code>@charm-ux/core</code>. It is in development, and no component has
-          landed yet.
+          events and design tokens, built on <code>@charm-ux/core</code>. It is in development; the components that have
+          landed are listed below.
         </p>
+        <h2>Components</h2>
+        <ul>
+          <li><a href=${withBase('/components/button')}>Buttons</a></li>
+        </ul>
       </main>
     `;
   }
