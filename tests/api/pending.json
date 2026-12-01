@@ -1,5 +1,5 @@
 {
-  "description": "What the Substance package does not provide yet, per gate (tests/api/*.test.mjs). import-surface: module -> export names not exported yet; manifest: tags whose declaration does not match yet; tokens: tags and style modules whose styles do not read the same --md-* tokens yet. Entries are only ever removed: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names something outside inventory/. A component lane removes exactly its own entries, including its names under all.js and common.js.",
+  "description": "What the Substance package does not provide yet, per gate (tests/api/*.test.mjs). import-surface: module -> export names not exported yet; manifest: tags whose declaration does not match yet; tokens: tags and style modules whose styles do not read the same --md-* tokens yet; docs: tags whose manifest does not yet document every event, slot, CSS part and CSS property their Material docs page lists (inventory/docs-contract.json). Entries are only ever removed: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names something outside inventory/. A component lane removes exactly its own entries, including its names under all.js and common.js.",
   "import-surface": {
     "all.js": [
       "CloseMenuEvent",
@@ -376,5 +376,44 @@
     "md-tabs",
     "md-text-button",
     "typography/md-typescale-styles.js"
+  ],
+  "docs": [
+    "md-assist-chip",
+    "md-branded-fab",
+    "md-checkbox",
+    "md-chip-set",
+    "md-circular-progress",
+    "md-dialog",
+    "md-elevated-button",
+    "md-fab",
+    "md-filled-button",
+    "md-filled-icon-button",
+    "md-filled-select",
+    "md-filled-text-field",
+    "md-filled-tonal-button",
+    "md-filled-tonal-icon-button",
+    "md-filter-chip",
+    "md-icon",
+    "md-icon-button",
+    "md-input-chip",
+    "md-linear-progress",
+    "md-list",
+    "md-list-item",
+    "md-menu",
+    "md-menu-item",
+    "md-outlined-button",
+    "md-outlined-icon-button",
+    "md-outlined-select",
+    "md-outlined-text-field",
+    "md-primary-tab",
+    "md-radio",
+    "md-secondary-tab",
+    "md-select-option",
+    "md-slider",
+    "md-sub-menu",
+    "md-suggestion-chip",
+    "md-switch",
+    "md-tabs",
+    "md-text-button"
   ]
 }

@@ -14,7 +14,7 @@ import { committedLists, inventory as inv, materialData, readJson, substanceData
 const { pending, ledger } = committedLists();
 const material = materialData();
 const substance = substanceData();
-const none = { description: 'none', 'import-surface': {}, manifest: [], tokens: [] };
+const none = { description: 'none', 'import-surface': {}, manifest: [], tokens: [], docs: [] };
 const noLedger = { description: 'none', entries: [] };
 const gate = (data, p = pending, l = ledger) => importSurfaceGate({ inv, pending: p, ledger: l, ...data });
 const without = (p, rel, name) => {

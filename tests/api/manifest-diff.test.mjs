@@ -13,23 +13,40 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  CORE_DENIED, DENIED, DTS_EXTENSIONS, candidateTags, diffDeclarations, flattenMaterial, itemsOf, isTagName, ledgerProblems, manifestGate, pendingProblems,
-  prepareMaterial, requiredChainNames,
+  CORE_DENIED, DENIED, DTS_EXTENSIONS, EVENT_TESTS, candidateTags, diffDeclarations, eventTestProblems, flattenMaterial,
+  itemsOf, isTagName, ledgerProblems, manifestGate, pendingProblems, prepareMaterial, requiredChainNames, specRefusals,
+  specTitles,
 } from './gates.mjs';
 import {
-  DECLARATION_OPTIONS, EXTRA, PACKAGE, analyzeFixture, committedLists, declarationChecks, denyPlugins, inventory as inv, materialData,
-  materialDir, materialManifest, probe, root, scratchDir, substanceData,
+  DECLARATION_OPTIONS, EXTRA, PACKAGE, analyzeFixture, committedLists, declarationChecks, denyPlugins, eventTests,
+  inventory as inv, materialData, materialDir, materialManifest, probe, root, scratchDir, substanceData,
 } from './support.mjs';
 
 const { pending, ledger } = committedLists();
 const rawMaterial = materialManifest();
 const material = prepareMaterial(rawMaterial, await denyPlugins());
 const materialRun = materialData();
-const substance = substanceData();
-const none = { description: 'none', 'import-surface': {}, manifest: [], tokens: [] };
+const substance = { ...substanceData(), eventTests: eventTests() };
+const none = { description: 'none', 'import-surface': {}, manifest: [], tokens: [], docs: [] };
 const noLedger = { description: 'none', entries: [] };
+const FIXTURE_SPEC = 'tests/product/fixture.spec.mjs';
+/** Product-test backing for every event a candidate manifest lists (a fixture: one title per event in one spec). */
+function backing(manifest, skip = () => false) {
+  const events = {};
+  const titles = new Set();
+  for (const [tag, decls] of [...candidateTags(manifest)].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    for (const name of [...new Set(decls.flatMap(d => (d.events ?? []).map(e => e.name)))].sort()) {
+      if (skip(tag, name)) continue;
+      const test = `${tag} dispatches ${name}`;
+      (events[tag] ??= {})[name] = { spec: FIXTURE_SPEC, test };
+      titles.add(test);
+    }
+  }
+  return { events: { description: 'fixture', events }, titles: new Map([[FIXTURE_SPEC, titles]]) };
+}
 const gate = (data, p = pending, l = ledger) => manifestGate({
-  inv, pending: p, ledger: l, material, materialRegistration: materialRun.registration, declarations: materialRun.declarations, ...data,
+  inv, pending: p, ledger: l, material, materialRegistration: materialRun.registration, declarations: materialRun.declarations,
+  eventTests: data.eventTests ?? backing(data.manifest), ...data,
 });
 const flat = tag => flattenMaterial(material, tag);
 // The form API Material's form controls get from labs/behaviors mixins (absent from Material's manifest).
@@ -265,7 +282,6 @@ test('negative: each compared field of a member, attribute or event differs; ext
   assert.deepEqual(run(onDivider(d => { d.attributes = d.attributes.filter(a => a.name !== 'inset'); })), ['manifest md-divider: attribute inset missing']);
   assert.deepEqual(run(onDivider(d => { d.name = 'MdRule'; })), ['manifest md-divider: class name (MdRule != MdDivider)']);
   assert.deepEqual(run(onDivider(d => { d.members.push({ kind: 'method', name: 'open', privacy: 'public' }); })), ['manifest md-divider: member open extra']);
-  assert.deepEqual(run(onDivider(d => { d.events.push({ name: 'close', type: { text: 'Event' } }); })), ['manifest md-divider: event close extra']);
   assert.deepEqual(run(onDivider(d => { d.members.push({ kind: 'method', name: 'tidy', privacy: 'private' }); })), []);
   const check = (tag, decl) => {
     if (tag !== 'md-checkbox') return;
@@ -278,15 +294,18 @@ test('negative: each compared field of a member, attribute or event differs; ext
     'manifest md-checkbox: member formStateRestoreCallback parameters ([] != ["state: string"])',
     'manifest md-checkbox: event change type ("CustomEvent" != "Event")',
   ]);
-  // An extra inherited from @charm-ux/core is a listed Substance extension; so is a documented slot, part or CSS property.
+  // An extra inherited from @charm-ux/core is a listed Substance extension; so is a documented event (backed by a product
+  // test), slot, part or CSS property.
   const ext = gate(asMaterial(onDivider(d => {
     d.members.push({ kind: 'field', name: 'scope', privacy: 'public', inheritedFrom: { name: 'CharmElement', package: '@charm-ux/core' } });
+    d.events.push({ name: 'close', type: { text: 'Event' } });
     d.slots.push({ name: '' });
     d.cssParts.push({ name: 'line' });
     d.cssProperties.push({ name: '--md-divider-color' });
   })), none, noLedger);
   assert.deepEqual(ext.problems, []);
   assert.deepEqual(ext.extensions, ['md-divider member scope (inherited from @charm-ux/core)',
+    'md-divider event close (documented by Substance; not in Material\'s manifest)',
     'md-divider slot  (documented by Substance; not in Material\'s manifest)',
     'md-divider css-part line (documented by Substance; not in Material\'s manifest)',
     'md-divider css-property --md-divider-color (documented by Substance; not in Material\'s manifest)']);
@@ -998,4 +1017,200 @@ test('a ledger entry excuses exactly its difference, and fails once that differe
   assert.deepEqual(gate(asMaterial(), { ...none, manifest: ['md-divider'] }, l).problems,
     ['manifest md-divider: pending but already matches; remove it from tests/api/pending.json',
       'manifest md-divider: ledger entry for a pending key: member open extra']);
+});
+
+test('the committed event backing is well formed: every entry names an existing spec and a literal test title in it', () => {
+  const committed = eventTests();
+  const r = eventTestProblems(committed, inv);
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.entries.size, Object.values(committed.events.events).reduce((n, e) => n + Object.keys(e).length, 0));
+  console.log(`# manifest: ${r.entries.size} documented events backed by product tests`);
+});
+
+test('rule: a spec\'s titles are the tests it registers unconditionally, read from its syntax', () => {
+  const source = [
+    "import { expect, test } from './support/fixtures.mjs';",
+    "test('a plain title', async () => {});",
+    'test("double quoted", () => {});',
+    'test(`back quoted`, () => {});',
+    'test(`built ${x}`, () => {});',
+    "test('escaped \\' quote', () => {});",
+    "test('with options', { tag: '@x' }, async () => {});",
+    "  test(\n    'on the next line', () => {});",
+    "mytest('not a test', () => {});",
+    "test.describe('a group', () => {",
+    "  test('in a group', async () => {});",
+    "  test.describe.serial('a nested group', () => { test('nested', () => {}); });",
+    '});',
+  ].join('\n');
+  assert.deepEqual([...specTitles(source)].sort(),
+    ['a plain title', 'back quoted', 'double quoted', 'escaped \' quote', 'in a group', 'nested', 'on the next line', 'with options']);
+});
+
+test('permanent negatives: a title only in a comment, a string, dead code or a skipped scope or body names no test', () => {
+  const titles = source => [...specTitles(`import { test } from './support/fixtures.mjs';\n${source}\n`)];
+  const cases = {
+    'line comment': "// test('t', () => {});",
+    'block comment': "/* test('t', () => {}); */",
+    'string literal': "const s = \"test('t', () => {})\";",
+    'template literal': 'const s = `test(\'t\', () => {})`;',
+    'test.skip': "test.skip('t', () => {});",
+    'test.fixme': "test.fixme('t', () => {});",
+    'test.only': "test.only('t', () => {});",
+    'describe.skip': "test.describe.skip('g', () => { test('t', () => {}); });",
+    'describe.fixme': "test.describe.fixme('g', () => { test('t', () => {}); });",
+    'test.skip(true) in its body': "test('t', async () => { test.skip(true, 'not yet'); });",
+    'conditional skip in its body': "test('t', async ({ browserName }) => { if (browserName === 'webkit') test.skip(); });",
+    'test.fixme() in its body': "test('t', () => { test.fixme(); });",
+    'skip in its describe': "test.describe('g', () => { test.skip(); test('t', () => {}); });",
+    'skip at the top level': "test.skip(true);\ntest('t', () => {});",
+    'skip in an if (true)': "if (true) test.skip();\ntest('t', () => {});",
+    'skip in a hook': "test.beforeEach(() => test.skip());\ntest('t', () => {});",
+    'skip in a describe\'s hook': "test.describe('g', () => { test.beforeEach(() => test.skip()); test('t', () => {}); });",
+    'aliased skip': "const t = test;\nt.skip(true, 'pending');\ntest('t', () => {});",
+    'aliased skip in a describe': "test.describe('g', () => { const t = test; t.skip(); test('t', () => {}); });",
+    'skip by element access': "test['skip']();\ntest('t', () => {});",
+    'skip by a computed name': "const k = 'sk' + 'ip';\ntest[k]();\ntest('t', () => {});",
+    'skip on another object': "const runner = { skip() {} };\nrunner.skip();\ntest('t', () => {});",
+    'only elsewhere': "test.describe.only('g', () => {});\ntest('t', () => {});",
+    'local function test': "function test() {}\ntest('t', () => {});",
+    'local const test': "{ const test = () => {}; }\ntest('t', () => {});",
+    'parameter named test': "const f = test => test;\ntest('t', () => {});",
+    'test aliased': "const t = test;\ntest('t', () => {});",
+    'test passed on': "register(test);\ntest('t', () => {});",
+    'test in shorthand': "const o = { test };\ntest('t', () => {});",
+    'dead if (false)': "if (false) { test('t', () => {}); }",
+    'inside a block': "{ test('t', () => {}); }",
+    'inside a function': "function later() { test('t', () => {}); }",
+    'inside a loop': "for (const x of []) { test('t', () => {}); }",
+    'no function': "test('t');",
+    'a describe with a built title body only': "test.describe(name, () => { test('t', () => {}); });",
+  };
+  for (const [name, source] of Object.entries(cases)) assert.deepEqual(titles(source), [], name);
+  // The same spec without the defect does register it.
+  assert.deepEqual(titles("test('t', () => {});"), ['t']);
+});
+
+test('rule: only a spec that imports test under that name, exactly once, from the fixtures or Playwright can back events', () => {
+  const body = "\ntest('t', () => {});\n";
+  const accepted = [
+    "import { test } from './support/fixtures.mjs';",
+    "import { expect, test } from '@playwright/test';",
+    "import { expect, test } from './support/fixtures.mjs';\nimport { MATERIAL } from './support/fixtures.mjs';",
+  ];
+  for (const head of accepted) {
+    assert.deepEqual(specRefusals(head + body), [], head);
+    assert.deepEqual([...specTitles(head + body)], ['t'], head);
+  }
+  const refused = {
+    'no import': ["does not import test exactly once from ./support/fixtures.mjs or @playwright/test"],
+    "import { test } from './elsewhere.mjs';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import { run as test } from './support/fixtures.mjs';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import test from '@playwright/test';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import * as test from '@playwright/test';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import { test } from './support/fixtures.mjs';\nimport { test } from '@playwright/test';": [
+      'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+  };
+  for (const [head, want] of Object.entries(refused)) {
+    const source = (head === 'no import' ? '' : head) + body;
+    assert.deepEqual(specRefusals(source), want, head);
+    assert.deepEqual([...specTitles(source)], [], head);
+  }
+  // Sol's case: the runner aliased away, a local no-op named test.
+  const aliased = [
+    "import { test as productTest } from './support/fixtures.mjs';",
+    'function test() {}',
+    "test('dispatches', () => {});",
+    "productTest('unrelated', () => {});",
+  ].join('\n');
+  assert.deepEqual(specRefusals(aliased), [
+    'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test']);
+  assert.deepEqual([...specTitles(aliased)], []);
+  assert.deepEqual(specRefusals("import { test } from './support/fixtures.mjs';\nif (true) test.skip();\n"), ['uses .skip']);
+  assert.deepEqual(specRefusals("import { test } from './support/fixtures.mjs';\ntest.describe.fixme('g', () => {});\n"), ['uses .fixme']);
+});
+
+test('negative: a spec that cannot back events fails each entry naming it, with the reason, pending or not', () => {
+  const manifest = materialAsCandidate();
+  const all = backing(manifest);
+  const source = [
+    "import { test as productTest } from './support/fixtures.mjs';",
+    'function test() {}',
+    "test('md-dialog dispatches cancel', () => {});",
+  ].join('\n');
+  const events = structuredClone(all.events);
+  events.events = { 'md-dialog': { cancel: events.events['md-dialog'].cancel } };
+  const refused = { events, titles: new Map([[FIXTURE_SPEC, new Set(['md-dialog dispatches cancel'])]]),
+    refusals: new Map([[FIXTURE_SPEC, specRefusals(source)]]) };
+  assert.deepEqual(eventTestProblems(refused, inv).problems, [
+    `${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} cannot back an event: it binds or aliases test other than by importing it`,
+    `${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} cannot back an event: it does not import test exactly once from ./support/fixtures.mjs or @playwright/test`,
+  ]);
+  // And through specTitles alone: the refused spec registers no title.
+  assert.deepEqual(eventTestProblems({ events, titles: new Map([[FIXTURE_SPEC, specTitles(source)]]) }, inv).problems,
+    [`${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} has no test titled "md-dialog dispatches cancel"`]);
+});
+
+test('negative: a backing entry whose title is only in a comment of the spec fails', () => {
+  const manifest = materialAsCandidate();
+  const all = backing(manifest);
+  const commented = new Map([[FIXTURE_SPEC, specTitles("// test('md-dialog dispatches cancel', () => {});\n")]]);
+  const events = structuredClone(all.events);
+  events.events = { 'md-dialog': { cancel: events.events['md-dialog'].cancel } };
+  assert.deepEqual(eventTestProblems({ events, titles: commented }, inv).problems,
+    [`${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} has no test titled "md-dialog dispatches cancel"`]);
+});
+
+test('negative: an unbacked event fails on a tag declared twice, also while the tag is pending', () => {
+  const manifest = materialAsCandidate();
+  const all = backing(manifest);
+  const twice = structuredClone(manifest);
+  const module = twice.modules.find(m => (m.declarations ?? []).some(d => d.tagName === 'md-divider'));
+  const decl = module.declarations.find(d => d.tagName === 'md-divider');
+  decl.events = [...(decl.events ?? []), { name: 'unbacked', type: { text: 'Event' } }];
+  module.declarations.push({ ...structuredClone(decl), name: 'MdDividerAgain', events: [{ name: 'also-unbacked', type: { text: 'Event' } }] });
+  const run = p => gate({ manifest: twice, registration: materialRun.registration, eventTests: all }, p, noLedger).problems;
+  const want = [
+    `manifest md-divider: event unbacked has no backing product test in ${EVENT_TESTS}`,
+    `manifest md-divider: event also-unbacked has no backing product test in ${EVENT_TESTS}`,
+  ];
+  assert.deepEqual(run({ ...none, manifest: ['md-divider'] }), want);
+  assert.deepEqual(run(none), [...want, 'manifest md-divider: declared more than once']);
+});
+
+test('fail closed: an event without backing, a missing spec or test, a stale or malformed entry are problems, pending or not', () => {
+  const manifest = materialAsCandidate();
+  const all = backing(manifest);
+  const run = (eventTests, p = none) => gate({ manifest, registration: materialRun.registration, eventTests }, p, noLedger).problems;
+  assert.deepEqual(run(all), []);
+  // Unbacked, also while the tag is pending.
+  const unbacked = backing(manifest, (tag, name) => tag === 'md-dialog' && name === 'cancel');
+  assert.deepEqual(run(unbacked), [`manifest md-dialog: event cancel has no backing product test in ${EVENT_TESTS}`]);
+  assert.ok(run(unbacked, { ...none, manifest: ['md-dialog'] }).includes(`manifest md-dialog: event cancel has no backing product test in ${EVENT_TESTS}`));
+  const edit = fn => { const b = structuredClone(all.events); fn(b.events); return { events: b, titles: all.titles }; };
+  assert.deepEqual(run(edit(e => { e['md-dialog'].cancel.test = 'md-dialog cancels'; })), [
+    `${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} has no test titled "md-dialog cancels"`,
+    `manifest md-dialog: event cancel has no backing product test in ${EVENT_TESTS}`]);
+  assert.deepEqual(run(edit(e => { e['md-dialog'].cancel.spec = 'tests/product/dialog.spec.mjs'; })), [
+    `${EVENT_TESTS} md-dialog cancel: tests/product/dialog.spec.mjs does not exist`,
+    `manifest md-dialog: event cancel has no backing product test in ${EVENT_TESTS}`]);
+  assert.deepEqual(run(edit(e => { e['md-dialog'].cancel.spec = 'tests/api/manifest-diff.test.mjs'; })), [
+    `${EVENT_TESTS} md-dialog cancel: tests/api/manifest-diff.test.mjs is not a spec under tests/product/`,
+    `manifest md-dialog: event cancel has no backing product test in ${EVENT_TESTS}`]);
+  assert.deepEqual(run(edit(e => { e['md-dialog'].veto = { spec: FIXTURE_SPEC, test: 'md-dialog dispatches cancel' }; })),
+    [`${EVENT_TESTS} md-dialog veto: Substance's manifest lists no such event; remove the entry`]);
+  assert.deepEqual(run(edit(e => { e['md-dialog'].cancel.extra = true; })), [
+    `${EVENT_TESTS} md-dialog cancel: expected {spec, test}`,
+    `manifest md-dialog: event cancel has no backing product test in ${EVENT_TESTS}`]);
+  assert.deepEqual(run(edit(e => { e['md-zz'] = { x: { spec: FIXTURE_SPEC, test: 'x' } }; })), [`${EVENT_TESTS} md-zz: not a tag of the inventory`]);
+  assert.deepEqual(run(edit(e => { const d = e['md-dialog']; delete e['md-dialog']; e['md-dialog'] = d; })), [`${EVENT_TESTS}: tags not sorted`]);
+  assert.deepEqual(run({ events: { events: {} }, titles: new Map() })[0], `${EVENT_TESTS}: expected a description and an events object`);
+  // Without any backing (the default when none is given), every listed event fails.
+  const r = manifestGate({ inv, pending: none, ledger: noLedger, material, materialRegistration: materialRun.registration,
+    registration: materialRun.registration, declarations: materialRun.declarations, manifest });
+  assert.ok(r.problems.length > 1 && r.problems.every(p => /event|expected a description/.test(p)));
 });
