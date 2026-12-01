@@ -11,7 +11,6 @@
       "MdDialog",
       "MdFab",
       "MdFilledIconButton",
-      "MdFilledSelect",
       "MdFilledTonalIconButton",
       "MdFilterChip",
       "MdIcon",
@@ -19,14 +18,11 @@
       "MdInputChip",
       "MdLinearProgress",
       "MdOutlinedIconButton",
-      "MdOutlinedSelect",
       "MdPrimaryTab",
       "MdSecondaryTab",
-      "MdSelectOption",
       "MdSlider",
       "MdSuggestionChip",
-      "MdTabs",
-      "SelectOption"
+      "MdTabs"
     ],
     "chips/assist-chip.js": [
       "MdAssistChip"
@@ -55,11 +51,8 @@
       "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
-      "MdOutlinedSelect",
       "MdPrimaryTab",
-      "MdSelectOption",
-      "MdTabs",
-      "SelectOption"
+      "MdTabs"
     ],
     "dialog/dialog.js": [
       "MdDialog"
@@ -107,19 +100,6 @@
     "progress/linear-progress.js": [
       "MdLinearProgress"
     ],
-    "select/filled-select.js": [
-      "MdFilledSelect"
-    ],
-    "select/harness.js": [
-      "SelectHarness"
-    ],
-    "select/outlined-select.js": [
-      "MdOutlinedSelect"
-    ],
-    "select/select-option.js": [
-      "MdSelectOption",
-      "SelectOption"
-    ],
     "slider/harness.js": [
       "SliderHarness"
     ],
@@ -155,7 +135,6 @@
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
-    "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -163,10 +142,8 @@
     "md-input-chip",
     "md-linear-progress",
     "md-outlined-icon-button",
-    "md-outlined-select",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-select-option",
     "md-slider",
     "md-suggestion-chip",
     "md-tabs"
@@ -179,7 +156,6 @@
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
-    "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -187,10 +163,8 @@
     "md-input-chip",
     "md-linear-progress",
     "md-outlined-icon-button",
-    "md-outlined-select",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-select-option",
     "md-slider",
     "md-suggestion-chip",
     "md-tabs",
@@ -204,7 +178,6 @@
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
-    "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -212,10 +185,8 @@
     "md-input-chip",
     "md-linear-progress",
     "md-outlined-icon-button",
-    "md-outlined-select",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-select-option",
     "md-slider",
     "md-suggestion-chip",
     "md-tabs"
