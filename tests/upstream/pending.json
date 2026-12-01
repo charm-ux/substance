@@ -24,8 +24,6 @@
     "iconbutton/filled-tonal-icon-button_test.ts",
     "iconbutton/icon-button_test.ts",
     "iconbutton/outlined-icon-button_test.ts",
-    "list/list-item_test.ts",
-    "list/list_test.ts",
     "menu/menu_test.ts",
     "migrations/v2/query-selector-aria_test.ts",
     "progress/circular-progress_test.ts",

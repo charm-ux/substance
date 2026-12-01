@@ -10,6 +10,8 @@ import './button/text-button.js';
 import './divider/divider.js';
 import './elevation/elevation.js';
 import './focus/md-focus-ring.js';
+import './list/list.js';
+import './list/list-item.js';
 import './ripple/ripple.js';
 
 export * from './button/elevated-button.js';
@@ -20,4 +22,6 @@ export * from './button/text-button.js';
 export * from './divider/divider.js';
 export * from './elevation/elevation.js';
 export * from './focus/md-focus-ring.js';
+export * from './list/list.js';
+export * from './list/list-item.js';
 export * from './ripple/ripple.js';

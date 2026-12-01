@@ -9,7 +9,6 @@
       "FabVariant",
       "FocusState",
       "ListItem",
-      "ListItemType",
       "MdAssistChip",
       "MdBrandedFab",
       "MdCheckbox",
@@ -27,8 +26,6 @@
       "MdIconButton",
       "MdInputChip",
       "MdLinearProgress",
-      "MdList",
-      "MdListItem",
       "MdMenu",
       "MdMenuItem",
       "MdOutlinedField",
@@ -79,7 +76,6 @@
       "Corner",
       "FocusState",
       "ListItem",
-      "ListItemType",
       "MdAssistChip",
       "MdCheckbox",
       "MdChipSet",
@@ -89,8 +85,6 @@
       "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
-      "MdList",
-      "MdListItem",
       "MdMenu",
       "MdMenuItem",
       "MdOutlinedSelect",
@@ -149,18 +143,6 @@
     ],
     "iconbutton/outlined-icon-button.js": [
       "MdOutlinedIconButton"
-    ],
-    "list/harness.js": [
-      "HandledListKeys",
-      "ListHarness",
-      "ListItemHarness"
-    ],
-    "list/list-item.js": [
-      "ListItemType",
-      "MdListItem"
-    ],
-    "list/list.js": [
-      "MdList"
     ],
     "menu/harness.js": [
       "MenuHarness",
@@ -275,8 +257,6 @@
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
-    "md-list",
-    "md-list-item",
     "md-menu",
     "md-menu-item",
     "md-outlined-field",
@@ -311,8 +291,6 @@
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
-    "md-list",
-    "md-list-item",
     "md-menu",
     "md-menu-item",
     "md-outlined-field",
@@ -347,8 +325,6 @@
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
-    "md-list",
-    "md-list-item",
     "md-menu",
     "md-menu-item",
     "md-outlined-icon-button",

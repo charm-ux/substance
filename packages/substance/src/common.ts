@@ -5,7 +5,11 @@
 import './button/filled-button.js';
 import './button/outlined-button.js';
 import './button/text-button.js';
+import './list/list.js';
+import './list/list-item.js';
 
 export * from './button/filled-button.js';
 export * from './button/outlined-button.js';
 export * from './button/text-button.js';
+export * from './list/list.js';
+export * from './list/list-item.js';

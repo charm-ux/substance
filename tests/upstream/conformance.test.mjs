@@ -36,7 +36,8 @@ const RUNNING = ['button/elevated-button_test.ts', 'button/filled-button_test.ts
   'focus/md-focus-ring_test.ts', 'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts',
   'internal/controller/is-rtl_test.ts', 'internal/controller/string-converter_test.ts',
   'internal/events/dispatch-hooks_test.ts', 'internal/events/form-label-activation_test.ts',
-  'internal/events/redispatch-event_test.ts', 'internal/motion/animation_test.ts', 'ripple/internal/ripple_test.ts',
+  'internal/events/redispatch-event_test.ts', 'internal/motion/animation_test.ts', 'list/list-item_test.ts',
+  'list/list_test.ts', 'ripple/internal/ripple_test.ts',
   'ripple/ripple_test.ts', 'testing/skip-animations_test.ts', 'testing/table/internal/test-table_test.ts',
   'testing/tokens_test.ts'];
 
