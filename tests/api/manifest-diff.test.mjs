@@ -382,7 +382,7 @@ test('alignment rule 7, on an analyzer run: a const assertion default is kept as
   assert.deepEqual(differs.map(d => d.item), ['member kind default']);
 });
 
-test('alignment rule 8, on an analyzer run: a plain method rebound in the constructor is the public field gen-manifest records; any other stays a method', () => {
+test('alignment rule 8, on an analyzer run: a plain method rebound in the constructor is the public field gen-manifest records; any other, overloaded ones included, stays a method', () => {
   const run = analyzeFixture({
     'src/r.ts': [
       "import { LitElement } from 'lit';",
@@ -399,6 +399,7 @@ test('alignment rule 8, on an analyzer run: a plain method rebound in the constr
       '    this.onDefault = this.onDefault.bind(this);',
       '    this.onUntyped = this.onUntyped.bind(this);',
       '    this.onGeneric = this.onGeneric.bind(this);',
+      '    this.onOverload = this.onOverload.bind(this);',
       '  }',
       '  other?: () => void;',
       '  private onFocus() {}',
@@ -422,6 +423,8 @@ test('alignment rule 8, on an analyzer run: a plain method rebound in the constr
       '  private onGeneric<T>(value: T) {',
       '    void value;',
       '  }',
+      '  private onOverload(value: string): void;',
+      '  private onOverload(): void {}',
       '}',
       "customElements.define('md-r', R);",
       '/** @tag md-s */',
@@ -446,6 +449,11 @@ test('alignment rule 8, on an analyzer run: a plain method rebound in the constr
     assert.deepEqual(named(r, name).map(m => [m.kind, m.privacy]), [['method', 'private']], name);
     assert.deepEqual(named(s, name).map(m => [m.kind, m.privacy]), [['method', 'private']], `md-s ${name}`);
   }
+  // So does an overloaded method, whose callable signatures are its overloads, not the implementation's: its records stay
+  // as the analyzer makes them, the overload with its parameter (the subclass inherits one record per name).
+  const overload = decl => named(decl, 'onOverload').map(m => [m.kind, m.privacy, (m.parameters ?? []).map(p => p.type?.text)]);
+  assert.deepEqual(overload(r), [['method', 'private', ['string']], ['method', 'private', []]]);
+  assert.deepEqual(overload(s), [['method', 'private', ['string']]]);
   const field = name => ({ kind: 'field', name, privacy: 'public', type: { text: '() => void' } });
   const replace = (decl, name, record) => {
     const out = structuredClone(decl);
@@ -467,6 +475,18 @@ test('alignment rule 8, on an analyzer run: a plain method rebound in the constr
     ['member onFocus privacy']);
   assert.deepEqual(diffDeclarations(replace(r, 'onFocus', { ...field('onFocus'), type: { text: '() => Promise<void>' } }), r).diffs
     .map(d => d.item), ['member onFocus type']);
+  // On two analyzer runs: a rebound plain method in the reference and, in the candidate, the same implementation behind
+  // an overload that requires a parameter are reported (the implementation alone would have made the same field).
+  const rebound = body => candidateTags(analyzeFixture({
+    'src/t.ts': ["import { LitElement } from 'lit';", '/** @tag md-t */', 'export class T extends LitElement {', '  constructor() {',
+      '    super();', '    this.onFocus = this.onFocus.bind(this);', '  }', ...body, '}', "customElements.define('md-t', T);", '']
+      .join('\n'),
+  })).get('md-t')[0];
+  const plain = rebound(['  private onFocus(): void {}']);
+  const overloaded = rebound(['  private onFocus(value: string): void;', '  private onFocus(): void {}']);
+  assert.deepEqual(named(plain, 'onFocus').map(m => [m.kind, m.type?.text]), [['field', '() => void']]);
+  assert.deepEqual(diffDeclarations(plain, overloaded).diffs.map(d => d.item),
+    ['member onFocus kind', 'member onFocus type', 'member onFocus privacy', 'member onFocus return']);
 });
 
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {

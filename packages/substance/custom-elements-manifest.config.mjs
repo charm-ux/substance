@@ -85,10 +85,11 @@ function statusTags() {
  *   is the member it lists first under that name; the analyzer records the method only. The method's record is replaced
  *   by that field. The type is `(<parameters as written>) => <return type>`, the return type being the method's
  *   annotation, or `void` when it has none and no `return` with a value. Only a plain synchronous method is rewritten:
- *   one that is not async and not a generator, has no type parameters, and whose every parameter has a type and no
- *   default. Any other method (an unannotated one returning a value, an async method or generator, whose real return
- *   type is a Promise or an iterator, one with an untyped or defaulted parameter) is left as the analyzer records it,
- *   and the gate then reports it.
+ *   one that is not async and not a generator, has no overload signatures and no type parameters, and whose every
+ *   parameter has a type and no default. Any other method (an unannotated one returning a value, an async method or
+ *   generator, whose real return type is a Promise or an iterator, an overloaded one, whose callable signatures are its
+ *   overloads, one with an untyped or defaulted parameter) is left as the analyzer records it, and the gate then
+ *   reports it.
  */
 function genManifestAlignment() {
   const decoratorsOf = (ts, member) => (ts.canHaveDecorators?.(member) ? ts.getDecorators(member) ?? [] : member.decorators ?? []);
@@ -159,7 +160,10 @@ function genManifestAlignment() {
       const ctor = node.members.find(m => ts.isConstructorDeclaration(m) && m.body);
       for (const statement of ctor?.body.statements ?? []) {
         const name = reboundName(ts, statement);
-        const method = name && node.members.find(m => ts.isMethodDeclaration(m) && m.body && !isStatic(ts, m) && memberName(ts, m) === name);
+        // The only instance member of that name must be the method's implementation: an overloaded method's callable
+        // signatures are its overloads, not the implementation's, so it is left to the gate.
+        const named = name ? node.members.filter(m => !isStatic(ts, m) && memberName(ts, m) === name) : [];
+        const method = named.length === 1 && ts.isMethodDeclaration(named[0]) && named[0].body ? named[0] : null;
         const type = method && functionType(ts, method);
         if (!type) continue;
         decl.members = (decl.members ?? []).map(m => m.name === name && !m.static && m.kind === 'method'
