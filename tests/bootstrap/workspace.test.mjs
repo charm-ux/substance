@@ -66,8 +66,9 @@ function checkSubstancePackage(pkg) {
   assert.equal(pkg.types, './dist/index.d.ts');
   assert.deepEqual(pkg.exports, substanceExports);
   assert.deepEqual(pkg.files, ['dist', 'custom-elements.json', 'THIRD_PARTY_NOTICES.md']);
-  // Exact pins; lit comes through core. @material/web declares no side-effect-free modules, so neither does Substance.
-  assert.deepEqual(pkg.dependencies, { '@charm-ux/core': '0.5.2' });
+  // Exact pins; lit comes through core. @lit/context is the one approved addition (@material/web 2.5.0 depends on it).
+  // @material/web declares no side-effect-free modules, so neither does Substance.
+  assert.deepEqual(pkg.dependencies, { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6' });
   assert.equal(pkg.sideEffects, undefined);
   for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) assert.match(version, /^\d+\.\d+\.\d+$/, name);
   for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
@@ -81,8 +82,10 @@ test('substance package keeps identity, privacy, license, import surface and pub
   checkSubstancePackage(pkg);
   for (const unsafe of [{ private: false }, { license: 'MIT' }, { name: '@material/web' },
     { exports: { ...substanceExports, './scratch': './.airig/private.txt' } }, { exports: { ...substanceExports, './react': './dist/react/index.js' } },
-    { files: ['dist', '.airig'] }, { scripts: { publish: 'npm publish' } }, { dependencies: { '@charm-ux/core': '^0.5.2' } },
-    { dependencies: { '@charm-ux/core': '0.5.2', react: '19.2.0' } }, { sideEffects: false }]) {
+    { files: ['dist', '.airig'] }, { scripts: { publish: 'npm publish' } },
+    { dependencies: { '@charm-ux/core': '^0.5.2', '@lit/context': '1.1.6' } }, { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '^1.1.6' } },
+    { dependencies: { '@charm-ux/core': '0.5.2' } }, { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', react: '19.2.0' } },
+    { dependencies: { '@charm-ux/core': '0.5.2', '@lit/context': '1.1.6', tslib: '2.8.1' } }, { sideEffects: false }]) {
     assert.throws(() => checkSubstancePackage({ ...pkg, ...unsafe }), undefined, JSON.stringify(unsafe));
   }
 });
