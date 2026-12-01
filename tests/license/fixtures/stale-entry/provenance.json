@@ -1,4 +1,7 @@
 {
-  "packages/substance/src/components/button/button.ts": "adapted",
+  "packages/substance/src/components/button/button.ts": {
+    "kind": "adapted",
+    "upstream": "button/internal/button.js"
+  },
   "packages/substance/src/utilities/own.ts": "own"
 }
