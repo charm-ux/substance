@@ -1,0 +1,29 @@
+{
+  "name": "substance-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Workspace for the Substance component library.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": "24.22.1"
+  },
+  "scripts": {
+    "verify": "pnpm verify:source && pnpm verify:product",
+    "verify:source": "node scripts/verify.mjs",
+    "verify:product": "node scripts/verify-product.mjs",
+    "site:prepare": "node scripts/site/prepare.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs --local",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "changeset": "changeset",
+    "changeset:status": "changeset status",
+    "changeset:version": "changeset version",
+    "test:upstream": "node scripts/upstream-conformance.mjs"
+  },
+  "devDependencies": {
+    "@changesets/cli": "2.29.8",
+    "@playwright/test": "1.64.1",
+    "typescript": "5.9.3"
+  }
+}

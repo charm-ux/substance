@@ -20,9 +20,13 @@ playwright-report/
 .cache/
 .tmp/
 
-# Derived at build time from the catalog and the component folders (scripts/sync.mjs, the manifest analyzer); never
-# committed, so parallel component branches never edit them
-packages/velcro/src/index.ts
-packages/velcro/custom-elements.json
-packages/velcro/THIRD_PARTY_NOTICES.md
+# Derived at build time from the component folders (the manifest analyzer); never committed, so parallel component
+# branches never edit them
+packages/substance/src/index.ts
+packages/substance/custom-elements.json
+packages/substance/THIRD_PARTY_NOTICES.md
 packages/docs/public/THIRD_PARTY_NOTICES.md
+
+# The marker CI's build artifact carries while no package exists yet (scripts/ci/scan-build-output.mjs); downloaded
+# into packages/
+packages/.no-packages-yet
