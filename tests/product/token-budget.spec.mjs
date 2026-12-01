@@ -2,13 +2,16 @@
 // tokenDiff call in one test charges its component's part count to that test, whatever page pair or component it uses,
 // and the call that would pass PART_READS_PER_TEST (120 part styles per snapshot) is refused before it touches a page.
 // A spec therefore cannot diff every state of a large component in one test (which unbalanced CI's shards) by opening a
-// new pair per state, re-wrapping the pair or mixing components. The next test starts with a fresh budget.
+// new pair per state, re-wrapping the pair or mixing components, and nothing the harness exports resets or lowers the
+// running test's count (the meter tokenDiff charges is private to support/token-diff.mjs). The next test starts with a
+// fresh budget.
 //
 // The components are md-divider with extra parts that match nothing (a missing part reads as absent in both libraries,
 // so the diff passes and costs little): 40 parts, so three diffs use the whole budget; 20; 100; and the host alone.
 import { component as divider, entries } from './divider.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
-import { PART_READS_PER_TEST, tokenDiff } from './support/token-diff.mjs';
+import * as harness from './support/token-diff.mjs';
+import { createPartMeter, PART_READS_PER_TEST, tokenDiff } from './support/token-diff.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const withParts = count => ({
@@ -47,6 +50,23 @@ test('token budget: a 100-part diff and twenty one-part diffs fill it, a twenty-
   await tokenDiff(pages, hundred, { state: 'default' });
   for (let i = 0; i < 20; i++) await tokenDiff(pages, one, { state: 'default' });
   await expect(tokenDiff(pages, one, { state: 'default' })).rejects.toThrow(/would read 121 part styles/);
+});
+
+test('token budget: nothing a spec can call resets or lowers the running test\'s count', async ({ openPair }) => {
+  // The harness exports no handle on the meter tokenDiff charges; a new meter is separate from it.
+  expect(Object.keys(harness).sort()).toEqual(['INTERACTIONS', 'PART_READS_PER_TEST', 'assessTokenDiff', 'changedProperties',
+    'checkComponent', 'createPartMeter', 'diffStyles', 'innermostFallback', 'probeFor', 'stateChunks', 'statesPerTest',
+    'tokenDiff', 'tokensFromInventory']);
+  const pages = await openPair(pair);
+  for (let i = 0; i < 3; i++) await tokenDiff(pages, forty, { state: 'default' });
+  const other = createPartMeter();
+  for (const key of ['unit-test-key', 'another-test', '']) {
+    try { other.charge(forty, key); } catch { /* an empty key is refused; either way the test's own count is untouched */ }
+  }
+  expect(() => createPartMeter(1e9).charge(forty, 'x')).not.toThrow();
+  await expect(tokenDiff(pages, forty, { state: 'default' })).rejects.toThrow(/would read 160 part styles/);
+  // A component with more parts than the whole budget is refused outright, so no single diff passes it.
+  await expect(tokenDiff(pages, withParts(121), { state: 'default' })).rejects.toThrow(/parts: more than 120/);
 });
 
 // Two separate tests that each use the whole budget both pass: the budget belongs to a test, not to the worker.

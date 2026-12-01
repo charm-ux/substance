@@ -106,6 +106,8 @@ export function checkComponent(component) {
   for (const lib of ['reference', 'candidate']) if (typeof component.entries?.[lib] !== 'string') fail(`entries.${lib}`);
   const parts = Object.entries(component.parts ?? {});
   if (!parts.length) fail('parts');
+  // One diff reads every part; more than a test's whole budget could never be diffed (see createPartMeter).
+  if (parts.length > PART_READS_PER_TEST) fail(`parts: more than ${PART_READS_PER_TEST}`);
   const selector = v => typeof v === 'string' && v.length > 0;
   for (const [name, p] of parts) {
     if (Object.keys(p).some(k => !['shadow', 'light', 'pseudo'].includes(k))) fail(`part ${name}`);
@@ -139,27 +141,35 @@ export function statesPerTest(component, budget = PART_READS_PER_TEST) {
   return Math.max(1, Math.floor(budget / Object.keys(component.parts).length));
 }
 
-// The part reads charged to the running test. Every tokenDiff call charges its component's part count to the Playwright
-// test that runs it (test.info(): test id, repeat index and retry), whatever page pair or component it uses, and throws
-// once the test's total would pass PART_READS_PER_TEST, so a spec that diffs every state in one test fails at once
-// instead of unbalancing the shards. A worker runs one test at a time, so the charge restarts when the test changes. The
-// first diff of a test is always allowed (one state is the smallest unit), so a component with more parts than the budget
-// is diffed one state per test. `key` and `budget` are for the harness's own unit tests; tokenDiff passes neither.
-let charged = { key: null, reads: 0 };
-export function chargePartReads(component, { key = currentTestKey(), budget = PART_READS_PER_TEST } = {}) {
-  checkComponent(component);
+// A meter of part reads per test: charge(component, key) adds the component's part count to the test named `key` and
+// throws once that test's total would pass the budget. A worker runs one test at a time, so the count restarts when the
+// key changes. Every meter has its own count: the one tokenDiff charges is private to this module and keyed only on the
+// running Playwright test, so nothing a spec can call resets or lowers it; the factory exists for the harness's own unit
+// tests. checkComponent refuses a component with more parts than PART_READS_PER_TEST, so one diff always fits.
+export function createPartMeter(budget = PART_READS_PER_TEST) {
   if (!Number.isInteger(budget) || budget < 1) throw new Error('token-diff: budget');
-  if (typeof key !== 'string' || !key) throw new Error('token-diff: test key');
-  if (charged.key !== key) charged = { key, reads: 0 };
-  const parts = Object.keys(component.parts).length;
-  if (charged.reads > 0 && charged.reads + parts > budget) {
-    throw new Error(`token-diff: this test would read ${charged.reads + parts} part styles per snapshot, over PART_READS_PER_TEST (${budget}); split its states across tests with stateChunks`);
-  }
-  charged.reads += parts;
-  return charged.reads;
+  let charged = { key: null, reads: 0 };
+  return Object.freeze({
+    charge(component, key) {
+      checkComponent(component);
+      if (typeof key !== 'string' || !key) throw new Error('token-diff: test key');
+      if (charged.key !== key) charged = { key, reads: 0 };
+      const reads = charged.reads + Object.keys(component.parts).length;
+      if (reads > budget) {
+        throw new Error(`token-diff: this test would read ${reads} part styles per snapshot, over PART_READS_PER_TEST (${budget}); split its states across tests with stateChunks`);
+      }
+      charged.reads = reads;
+      return reads;
+    },
+  });
 }
 
-// The running Playwright test, as a key for chargePartReads. Throws outside a running test.
+// The meter tokenDiff charges: every diff's part count goes to the Playwright test that runs it (test.info(): test id,
+// repeat index and retry), whatever page pair or component it uses, so a spec that diffs every state in one test fails at
+// once instead of unbalancing the shards.
+const testMeter = createPartMeter();
+
+// The running Playwright test, as a key for the test meter. Throws outside a running test.
 function currentTestKey() {
   let info;
   try { info = test.info(); } catch { info = null; }
@@ -302,10 +312,12 @@ async function snapshot(page, { tag, parts, markup, dir, interaction, token, val
 // Runs one token (or, with token null, only the defaults) in one state on both pages. `pages` holds a reference and a
 // candidate page already opened on the component's entries (see support/fixtures.mjs: openLibrary).
 export async function tokenDiff(pages, component, { state, token = null, value = null }) {
-  chargePartReads(component);
+  checkComponent(component);
   const s = component.states[state];
   if (!s) throw new Error(`unknown state ${state}`);
   if (token !== null && (typeof value !== 'string' || !value)) throw new Error(`no probe value for ${token}`);
+  // Charged once the call is valid, before any page is touched.
+  testMeter.charge(component, currentTestKey());
   const args = { tag: component.tag, parts: component.parts, markup: s.markup, dir: s.dir, interaction: s.interact, token, value };
   const reference = await snapshot(pages.reference, args);
   const candidate = await snapshot(pages.candidate, args);
