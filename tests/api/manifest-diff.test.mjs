@@ -373,6 +373,55 @@ test('alignment rule 6, on an analyzer run: a decorated setter records no attrib
   assert.deepEqual(differs.map(d => d.item), ['member text attribute']);
 });
 
+test('alignment rule 7, on an analyzer run: a method rebound in the constructor is the public field gen-manifest records', () => {
+  const run = analyzeFixture({
+    'src/r.ts': [
+      "import { LitElement } from 'lit';",
+      '/** @tag md-r */',
+      'export class R extends LitElement {',
+      '  constructor() {',
+      '    super();',
+      '    this.onFocus = this.onFocus.bind(this);',
+      '    this.onKey = this.onKey.bind(this);',
+      '    this.onValue = this.onValue.bind(this);',
+      '    this.other = this.onFocus.bind(this);',
+      '  }',
+      '  other?: () => void;',
+      '  private onFocus() {}',
+      '  private onKey(event: KeyboardEvent, extra?: number): boolean {',
+      '    return !!event && !extra;',
+      '  }',
+      '  private onValue() {',
+      '    return 1;',
+      '  }',
+      '  private onLater() {}',
+      '}',
+      "customElements.define('md-r', R);",
+      '/** @tag md-s */',
+      'export class S extends R {}',
+      "customElements.define('md-s', S);",
+      '',
+    ].join('\n'),
+  });
+  const r = candidateTags(run).get('md-r')[0];
+  const s = candidateTags(run).get('md-s')[0];
+  const named = (decl, name) => decl.members.filter(m => m.name === name);
+  // As gen-manifest records it (multi-action-chip's handleTrailingActionFocus): one public field with the function type.
+  assert.deepEqual(named(r, 'onFocus').map(m => [m.kind, m.privacy, m.type?.text]), [['field', 'public', '() => void']]);
+  assert.deepEqual(named(r, 'onKey').map(m => [m.kind, m.privacy, m.type?.text]),
+    [['field', 'public', '(event: KeyboardEvent, extra?: number) => boolean']]);
+  // On a subclass too, through the inheritance plugin.
+  assert.deepEqual(named(s, 'onFocus').map(m => [m.kind, m.privacy, m.type?.text]), [['field', 'public', '() => void']]);
+  // Fail closed: an undeclared non-void return, a method rebound under another name and one not rebound stay methods.
+  assert.deepEqual(named(r, 'onValue').map(m => [m.kind, m.privacy]), [['method', 'private']]);
+  assert.deepEqual(named(r, 'onLater').map(m => [m.kind, m.privacy]), [['method', 'private']]);
+  // The field still differs from a different record: privacy and type are compared.
+  const field = { kind: 'field', name: 'onFocus', privacy: 'public', type: { text: '() => void' } };
+  const want = structuredClone(r);
+  want.members = want.members.map(m => (m.name === 'onFocus' ? { ...field, privacy: 'private' } : m));
+  assert.deepEqual(diffDeclarations(want, r).diffs.map(d => d.item), ['member onFocus privacy']);
+});
+
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {
   // The type, parameter and return text is compared for members Material's .d.ts does not declare: here, these.
   const textOnly = structuredClone(materialRun.declarations);

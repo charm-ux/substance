@@ -1,6 +1,12 @@
 {
   "description": "The product test that proves each event Substance's custom-elements.json documents is dispatched: tag -> event -> the spec under tests/product/ and the literal title of the test in it. The manifest gate (tests/api/gates.mjs) requires an entry for every event the manifest lists for a tag, and fails on an entry whose spec or test does not exist or whose event the manifest does not list.",
   "events": {
+    "md-assist-chip": {
+      "update-focus": {
+        "spec": "tests/product/chip.api.spec.mjs",
+        "test": "the chips dispatch update-focus, bubbling and not composed, when disabled is toggled after the first render"
+      }
+    },
     "md-checkbox": {
       "change": {
         "spec": "tests/product/checkbox.api.spec.mjs",
@@ -25,10 +31,30 @@
         "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
       }
     },
+    "md-filter-chip": {
+      "remove": {
+        "spec": "tests/product/chip.api.spec.mjs",
+        "test": "md-filter-chip and md-input-chip dispatch remove, neither bubbling nor composed, when the remove button is clicked, and leave the DOM"
+      },
+      "update-focus": {
+        "spec": "tests/product/chip.api.spec.mjs",
+        "test": "the chips dispatch update-focus, bubbling and not composed, when disabled is toggled after the first render"
+      }
+    },
     "md-focus-ring": {
       "visibility-changed": {
         "spec": "tests/product/focus-ring.events.spec.mjs",
         "test": "md-focus-ring dispatches visibility-changed whenever visible changes"
+      }
+    },
+    "md-input-chip": {
+      "remove": {
+        "spec": "tests/product/chip.api.spec.mjs",
+        "test": "md-filter-chip and md-input-chip dispatch remove, neither bubbling nor composed, when the remove button is clicked, and leave the DOM"
+      },
+      "update-focus": {
+        "spec": "tests/product/chip.api.spec.mjs",
+        "test": "the chips dispatch update-focus, bubbling and not composed, when disabled is toggled after the first render"
       }
     },
     "md-list-item": {
@@ -101,6 +127,12 @@
       "request-activation": {
         "spec": "tests/product/menu.api.spec.mjs",
         "test": "md-sub-menu dispatches request-activation on its item when Escape closes its menu, which closes only that menu"
+      }
+    },
+    "md-suggestion-chip": {
+      "update-focus": {
+        "spec": "tests/product/chip.api.spec.mjs",
+        "test": "the chips dispatch update-focus, bubbling and not composed, when disabled is toggled after the first render"
       }
     },
     "md-switch": {

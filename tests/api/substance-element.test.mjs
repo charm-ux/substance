@@ -133,11 +133,13 @@ test('the manifest gate\'s .d.ts comparison passes on the built base, and fails 
     const fu = ownFirstUpdated.has(tag) ? {} : { firstUpdated: 'parameters 0 != 1' };
     assert.equal(firstUpdated[tag].firstUpdated, fu.firstUpdated, tag);
     assert.equal(coreBase[tag].dir, 'kind accessor (get set) != field', tag);
-    // Checkbox, FocusRing, Ripple, Field, ListItemEl and Menu, the internal classes their update (Field's updated,
-    // ListItemEl's and Menu's willUpdate) takes as PropertyValues<...>, differ with it.
-    const { update, updated, willUpdate, ...rest } = previous[tag];
+    // Checkbox, FocusRing, Ripple, Field, Chip, ListItemEl and Menu, the internal classes their update (Field's and
+    // Chip's updated, ListItemEl's and Menu's willUpdate) takes as PropertyValues<...>, differ with it; so does
+    // md-chip-set's chips getter, which returns Chip[].
+    const { update, updated, willUpdate, chips, ...rest } = previous[tag];
     assert.ok(update === undefined || /^parameter 1 PropertyValueMap<(Checkbox|FocusRing|Ripple|Field|Menu)> != /.test(update), `${tag} ${update}`);
-    assert.ok(updated === undefined || /^parameter 1 PropertyValueMap<Field> != /.test(updated), `${tag} ${updated}`);
+    assert.ok(updated === undefined || /^parameter 1 PropertyValueMap<(Field|Chip)> != /.test(updated), `${tag} ${updated}`);
+    assert.ok(chips === undefined || (tag === 'md-chip-set' && chips === 'type Chip[] != Chip[]'), `${tag} ${chips}`);
     assert.ok(willUpdate === undefined || /^parameter 1 PropertyValueMap<(ListItemEl|Menu)> != /.test(willUpdate), `${tag} ${willUpdate}`);
     assert.deepEqual(rest, { ...fu, dir: 'kind accessor (get set) != field', ...statics, ...kept }, tag);
   }
