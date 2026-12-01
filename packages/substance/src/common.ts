@@ -14,6 +14,7 @@ import './menu/sub-menu.js';
 import './radio/radio.js';
 import './select/outlined-select.js';
 import './select/select-option.js';
+import './textfield/outlined-text-field.js';
 
 export * from './button/filled-button.js';
 export * from './button/outlined-button.js';
@@ -27,3 +28,4 @@ export * from './menu/sub-menu.js';
 export * from './radio/radio.js';
 export * from './select/outlined-select.js';
 export * from './select/select-option.js';
+export * from './textfield/outlined-text-field.js';

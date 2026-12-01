@@ -77,6 +77,7 @@
   "packages/substance/src/labs/behaviors/validators/checkbox-validator.ts": { "kind": "adapted", "upstream": "labs/behaviors/validators/checkbox-validator.js" },
   "packages/substance/src/labs/behaviors/validators/radio-validator.ts": { "kind": "adapted", "upstream": "labs/behaviors/validators/radio-validator.js" },
   "packages/substance/src/labs/behaviors/validators/select-validator.ts": { "kind": "adapted", "upstream": "labs/behaviors/validators/select-validator.js" },
+  "packages/substance/src/labs/behaviors/validators/text-field-validator.ts": { "kind": "adapted", "upstream": "labs/behaviors/validators/text-field-validator.js" },
   "packages/substance/src/labs/behaviors/validators/validator.ts": { "kind": "adapted", "upstream": "labs/behaviors/validators/validator.js" },
   "packages/substance/src/labs/item/internal/item-styles.cssresult.ts": { "kind": "adapted", "upstream": "labs/item/internal/item-styles.cssresult.js" },
   "packages/substance/src/labs/item/internal/item.ts": { "kind": "adapted", "upstream": "labs/item/internal/item.js" },
@@ -144,5 +145,17 @@
   "packages/substance/src/select/outlined-select.ts": { "kind": "adapted", "upstream": "select/outlined-select.js" },
   "packages/substance/src/select/select-option.ts": { "kind": "adapted", "upstream": "select/select-option.js" },
   "packages/substance/src/testing/harness.ts": { "kind": "adapted", "upstream": "testing/harness.js" },
-  "packages/substance/src/testing/transform-pseudo-classes.ts": { "kind": "adapted", "upstream": "testing/transform-pseudo-classes.js" }
+  "packages/substance/src/testing/transform-pseudo-classes.ts": { "kind": "adapted", "upstream": "testing/transform-pseudo-classes.js" },
+  "packages/substance/src/textfield/class.ts": "own",
+  "packages/substance/src/textfield/filled-text-field.ts": { "kind": "adapted", "upstream": "textfield/filled-text-field.js" },
+  "packages/substance/src/textfield/harness.ts": { "kind": "adapted", "upstream": "textfield/harness.js" },
+  "packages/substance/src/textfield/internal/filled-styles.cssresult.ts": { "kind": "adapted", "upstream": "textfield/internal/filled-styles.cssresult.js" },
+  "packages/substance/src/textfield/internal/filled-text-field.ts": { "kind": "adapted", "upstream": "textfield/internal/filled-text-field.js" },
+  "packages/substance/src/textfield/internal/md-filled-text-field.ts": { "kind": "adapted", "upstream": "textfield/filled-text-field.js" },
+  "packages/substance/src/textfield/internal/md-outlined-text-field.ts": { "kind": "adapted", "upstream": "textfield/outlined-text-field.js" },
+  "packages/substance/src/textfield/internal/outlined-styles.cssresult.ts": { "kind": "adapted", "upstream": "textfield/internal/outlined-styles.cssresult.js" },
+  "packages/substance/src/textfield/internal/outlined-text-field.ts": { "kind": "adapted", "upstream": "textfield/internal/outlined-text-field.js" },
+  "packages/substance/src/textfield/internal/shared-styles.cssresult.ts": { "kind": "adapted", "upstream": "textfield/internal/shared-styles.cssresult.js" },
+  "packages/substance/src/textfield/internal/text-field.ts": { "kind": "adapted", "upstream": "textfield/internal/text-field.js" },
+  "packages/substance/src/textfield/outlined-text-field.ts": { "kind": "adapted", "upstream": "textfield/outlined-text-field.js" }
 }

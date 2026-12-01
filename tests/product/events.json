@@ -37,6 +37,20 @@
         "test": "keyboard: Space, Enter or ArrowDown opens on the selected option; arrows move without wrapping; Enter selects and closes"
       }
     },
+    "md-filled-text-field": {
+      "change": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "input": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "select": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      }
+    },
     "md-focus-ring": {
       "visibility-changed": {
         "spec": "tests/product/focus-ring.events.spec.mjs",
@@ -97,6 +111,20 @@
       "opening": {
         "spec": "tests/product/select.api.spec.mjs",
         "test": "clicking the select opens its menu, dispatching opening and opened; clicking an option dispatches input and change, then closes it"
+      }
+    },
+    "md-outlined-text-field": {
+      "change": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "input": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
+      },
+      "select": {
+        "spec": "tests/product/text-field.api.spec.mjs",
+        "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
       }
     },
     "md-radio": {
