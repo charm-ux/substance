@@ -539,6 +539,294 @@ test('validation: a required select with an empty value is invalid; reportValidi
   ], SELECT('md-outlined-select', ' required'));
 });
 
+// The state the attribute test reads from a select.
+const rd = (value, selectedIndex, displayText, attributes) => ({ value, selectedIndex, displayText, attributes, selected: [value] });
+// Four options (blank, apple, apricot, banana), none selected.
+const OPTIONS = '<md-select-option></md-select-option>'
+  + ['apple', 'apricot', 'banana'].map(v => option(v, v[0].toUpperCase() + v.slice(1))).join('');
+
+test('reporting validity focuses the reported select: alone, or the first invalid one of a form; a blocked submission shows the errors and a valid one clears them; a canceled invalid event shows none', async ({ openPair }) => {
+  await same(openPair, async (stage, opts) => {
+    stage.innerHTML = `<button id="other">other</button>
+      <md-outlined-select id="lone" required>${opts}</md-outlined-select>
+      <form id="submitted"><md-filled-select id="a" name="a" required>${opts}</md-filled-select>
+      <md-outlined-select id="b" name="b" required>${opts}</md-outlined-select></form>
+      <form id="reported"><md-outlined-select id="c" required>${opts}</md-outlined-select>
+      <md-filled-select id="d" required>${opts}</md-filled-select></form>
+      <md-filled-select id="quiet" required>${opts}</md-filled-select>`;
+    await window.settle(stage);
+    const tick = async () => {
+      await window.settle(stage);
+      await new Promise(resolve => setTimeout(resolve));
+      await window.settle(stage);
+    };
+    const el = id => stage.querySelector(`#${id}`);
+    const focus = () => [document.activeElement?.id || document.activeElement?.localName || null,
+      document.activeElement?.shadowRoot?.activeElement?.localName ?? null];
+    const shown = (...ids) => ids.map(id => el(id).shadowRoot.querySelector('.field').error);
+    let submits = 0;
+    el('submitted').addEventListener('submit', e => { submits++; e.preventDefault(); });
+    const out = {};
+    // A lone select that is not focused: its own reportValidity() focuses it.
+    el('other').focus();
+    out.lone = [el('lone').reportValidity()];
+    await tick();
+    out.lone.push(...focus(), ...shown('lone'));
+    // A blocked submission focuses the first invalid select and shows the errors of both.
+    el('other').focus();
+    el('submitted').requestSubmit();
+    await tick();
+    out.blocked = [submits, ...focus(), ...shown('a', 'b')];
+    // Both valid: the submission goes through and clears the shown errors.
+    el('a').select('apple');
+    el('b').select('banana');
+    await tick();
+    el('submitted').requestSubmit();
+    await tick();
+    out.fixed = [submits, ...shown('a', 'b')];
+    // form.reportValidity() focuses only the first invalid select, and both show their errors.
+    el('other').focus();
+    out.formReport = [el('reported').reportValidity()];
+    await tick();
+    out.formReport.push(...focus(), ...shown('c', 'd'));
+    // A listener that cancels the invalid event suppresses the error, and the focus stays put.
+    el('quiet').addEventListener('invalid', e => e.preventDefault());
+    el('other').focus();
+    out.canceled = [el('quiet').reportValidity()];
+    await tick();
+    out.canceled.push(...focus(), ...shown('quiet'));
+    return out;
+  }, {
+    // Each focuses the select's host, which delegates to its inner field.
+    lone: [false, 'lone', 'md-outlined-field', true],
+    blocked: [0, 'a', 'md-filled-field', true, true],
+    fixed: [1, false, false],
+    formReport: [false, 'c', 'md-outlined-field', true, true],
+    canceled: [false, 'other', null, false],
+  }, OPTIONS);
+});
+
+test('a label lists the select in labels whether it wraps it or names it with for; clicking the label focuses the select without opening it', async ({ openPair }) => {
+  await drivenSame(openPair, async (stage, opts) => {
+    stage.innerHTML = `<label id="wrap"><span id="wrap-text">Wrapped</span> <md-filled-select id="one" quick>${opts}</md-filled-select></label>
+      <label id="named" for="two">Named</label><md-outlined-select id="two" quick>${opts}</md-outlined-select>
+      <button id="other">other</button>`;
+    await window.settle(stage);
+  }, OPTIONS, async page => {
+    const seen = [await page.evaluate(() => ['one', 'two'].map(id => [...document.getElementById(id).labels].map(l => l.id)))];
+    const read = id => page.evaluate(id => [document.getElementById(id).open, document.activeElement?.id ?? null,
+      document.activeElement?.shadowRoot?.activeElement?.localName ?? null], id);
+    for (const [label, id] of [['#wrap-text', 'one'], ['#named', 'two']]) {
+      await page.evaluate(() => document.getElementById('other').focus());
+      await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('other');
+      await page.locator(label).click();
+      await rest(page);
+      seen.push(await read(id));
+      await page.keyboard.press('Escape');
+      await rest(page);
+    }
+    return seen;
+  }, [[['wrap'], ['named']], [false, 'one', 'md-filled-field'], [false, 'two', 'md-outlined-field']]);
+});
+
+test('the value and selected-index attributes select an option and do not reflect; a value or index set before the first update or before upgrade selects it', async ({ openPair }) => {
+  await same(openPair, async (stage, opts) => {
+    stage.innerHTML = `<md-outlined-select id="v" value="apricot">${opts}</md-outlined-select>
+      <md-filled-select id="i" selected-index="3">${opts}</md-filled-select>`;
+    await window.settle(stage);
+    const read = el => ({ value: el.value, selectedIndex: el.selectedIndex, displayText: el.displayText,
+      attributes: ['value', 'selected-index'].map(a => el.getAttribute(a)), selected: el.options.filter(o => o.selected).map(o => o.value) });
+    const [v, i] = [stage.querySelector('#v'), stage.querySelector('#i')];
+    const out = { attributes: [read(v), read(i)] };
+    v.value = 'banana';
+    i.selectedIndex = 1;
+    await window.settle(stage);
+    out.properties = [read(v), read(i)];
+    v.setAttribute('value', 'apple');
+    i.setAttribute('selected-index', '2');
+    await window.settle(stage);
+    out.changed = [read(v), read(i)];
+    // Created and set before it is connected, so before its first update.
+    const early = document.createElement('md-filled-select');
+    early.value = 'banana';
+    early.innerHTML = opts;
+    const earlyIndex = document.createElement('md-outlined-select');
+    earlyIndex.selectedIndex = 2;
+    earlyIndex.innerHTML = opts;
+    stage.append(early, earlyIndex);
+    await window.settle(stage);
+    out.beforeFirstUpdate = [read(early), read(earlyIndex)];
+    // Set on an element that is not upgraded yet (in a template's inert content), then connected.
+    const template = document.createElement('template');
+    template.innerHTML = `<md-filled-select>${opts}</md-filled-select><md-outlined-select>${opts}</md-outlined-select>`;
+    const [raw, rawIndex] = template.content.children;
+    raw.value = 'apricot';
+    rawIndex.selectedIndex = 3;
+    stage.append(raw, rawIndex);
+    await window.settle(stage);
+    out.beforeUpgrade = [raw instanceof customElements.get('md-filled-select'), read(raw), read(rawIndex)];
+    return out;
+  }, {
+    // Neither attribute reflects: setting value or selectedIndex leaves the attribute as written.
+    attributes: [rd('apricot', 2, 'Apricot', ['apricot', null]), rd('banana', 3, 'Banana', [null, '3'])],
+    properties: [rd('banana', 3, 'Banana', ['apricot', null]), rd('apple', 1, 'Apple', [null, '3'])],
+    changed: [rd('apple', 1, 'Apple', ['apple', null]), rd('apricot', 2, 'Apricot', [null, '2'])],
+    beforeFirstUpdate: [rd('banana', 3, 'Banana', [null, null]), rd('apricot', 2, 'Apricot', [null, null])],
+    beforeUpgrade: [true, rd('apricot', 2, 'Apricot', [null, null]), rd('banana', 3, 'Banana', [null, null])],
+  }, OPTIONS);
+});
+
+// The open menu's surface, measured against the select: its computed position, its box relative to the select's box,
+// and its width, for each positioning mode, both alignments and with and without clamping, with an option wider than
+// the select.
+test('the open menu is positioned by menu-positioning and menu-align, and clamp-menu-width keeps it to the select\'s width', async ({ openPair }) => {
+  await same(openPair, async () => {
+    const opts = '<md-select-option value="a" selected><div slot="headline">A</div></md-select-option>'
+      + '<md-select-option value="long"><div slot="headline">An option label much wider than the select itself is</div></md-select-option>';
+    const out = [];
+    for (const positioning of ['popover', 'fixed', 'absolute']) {
+      for (const align of ['start', 'end']) {
+        for (const clamp of [false, true]) {
+          const stage = document.querySelector('#stage');
+          stage.innerHTML = `<md-outlined-select quick menu-positioning="${positioning}" menu-align="${align}"${clamp ? ' clamp-menu-width' : ''}
+            style="width: 160px; margin-left: 400px">${opts}</md-outlined-select>`;
+          await window.settle(stage);
+          const select = stage.firstElementChild;
+          select.open = true;
+          await new Promise(resolve => select.addEventListener('opened', resolve, { once: true }));
+          await window.settle(stage);
+          const surface = select.shadowRoot.querySelector('md-menu').shadowRoot.querySelector('.menu');
+          const s = select.getBoundingClientRect();
+          const m = surface.getBoundingClientRect();
+          out.push([positioning, align, clamp, getComputedStyle(surface).position, Math.round(m.left - s.left),
+            Math.round(m.right - s.right), Math.round(m.top - s.bottom), Math.round(m.width) > Math.round(s.width) ? 'wider' : Math.round(m.width) === Math.round(s.width) ? 'equal' : 'narrower']);
+          select.open = false;
+          await new Promise(resolve => select.addEventListener('closed', resolve, { once: true }));
+        }
+      }
+    }
+    return out;
+  }, [
+    // [positioning, align, clamp, computed position, left - select left, right - select right, top - select bottom, width]
+    // Popover and fixed menus grow past the select to fit the long option, from its start or, aligned to the end,
+    // towards its start; clamped, they keep the select's width.
+    ['popover', 'start', false, 'absolute', 0, 148, 0, 'wider'], ['popover', 'start', true, 'absolute', 0, 0, 0, 'equal'],
+    ['popover', 'end', false, 'absolute', -148, 0, 0, 'wider'], ['popover', 'end', true, 'absolute', 0, 0, 0, 'equal'],
+    ['fixed', 'start', false, 'fixed', 0, 148, 0, 'wider'], ['fixed', 'start', true, 'fixed', 0, 0, 0, 'equal'],
+    ['fixed', 'end', false, 'fixed', -148, 0, 0, 'wider'], ['fixed', 'end', true, 'fixed', 0, 0, 0, 'equal'],
+    // An absolute menu's containing block is the select, so its shrink-to-fit width stops at the select's width.
+    ['absolute', 'start', false, 'absolute', 0, 0, 0, 'equal'], ['absolute', 'start', true, 'absolute', 0, 0, 0, 'equal'],
+    ['absolute', 'end', false, 'absolute', 0, 0, 0, 'equal'], ['absolute', 'end', true, 'absolute', 0, 0, 0, 'equal'],
+  ]);
+});
+
+test('keyboard: typing with the menu open moves focus to the matching option without selecting it; Enter selects it', async ({ openPair }) => {
+  await drivenSame(openPair, logged, SELECT('md-filled-select', ' quick', 'apple'), async page => {
+    const seen = [];
+    await page.keyboard.press('Tab');
+    await expect.poll(() => focused(page)).toBe('select > md-filled-field');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => focused(page)).toBe('option apple');
+    await rest(page);
+    await take(page);
+    await page.keyboard.type('b');
+    await expect.poll(() => focused(page)).toBe('option banana');
+    seen.push(await take(page), await state(page));
+    await page.waitForTimeout(400);
+    await page.keyboard.type('a');
+    await expect.poll(() => focused(page)).toBe('option apple');
+    await page.waitForTimeout(400);
+    await page.keyboard.type('a');
+    await expect.poll(() => focused(page)).toBe('option apricot');
+    seen.push(await take(page), await state(page));
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await state(page)).open).toBe(false);
+    await rest(page);
+    seen.push(await take(page), await state(page), await focused(page));
+    return seen;
+  }, [
+    [], { value: 'apple', selectedIndex: 1, displayText: 'Apple', open: true, selected: ['apple'] },
+    [], { value: 'apple', selectedIndex: 1, displayText: 'Apple', open: true, selected: ['apple'] },
+    [
+      'close-menu apricot bubbles=true composed=true CustomEvent reason={"kind":"keydown","key":"Enter"}',
+      'input select bubbles=true composed=true Event value=apricot', 'change select bubbles=true composed=false Event value=apricot',
+      'request-deselection apple bubbles=true composed=true Event', 'request-selection apricot bubbles=true composed=true Event',
+      'closing select bubbles=false composed=false Event value=apricot', 'closed select bubbles=false composed=false Event value=apricot',
+    ],
+    { value: 'apricot', selectedIndex: 2, displayText: 'Apricot', open: false, selected: ['apricot'] },
+    'select > md-filled-field',
+  ]);
+});
+
+test('quirk: Tab in the open menu moves focus back to the select\'s field and leaves the menu open, selecting nothing', async ({ openPair }) => {
+  await drivenSame(openPair, logged, `${SELECT('md-outlined-select', ' quick', 'apple')}<button id="after">after</button>`, async page => {
+    await page.keyboard.press('Tab');
+    await expect.poll(() => focused(page)).toBe('select > md-outlined-field');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => focused(page)).toBe('option apple');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => focused(page)).toBe('option apricot');
+    await rest(page);
+    await take(page);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => focused(page)).toBe('select > md-outlined-field');
+    await rest(page);
+    return [await take(page), await state(page), await focused(page)];
+  }, [[], { value: 'apple', selectedIndex: 1, displayText: 'Apple', open: true, selected: ['apple'] }, 'select > md-outlined-field']);
+});
+
+test('quick opens and closes the menu without animating it; without quick the menu animates before opened and closed', async ({ openPair }) => {
+  await same(openPair, async (stage, opts) => {
+    const out = {};
+    for (const quick of [true, false]) {
+      stage.innerHTML = `<md-outlined-select${quick ? ' quick' : ''}>${opts}</md-outlined-select>`;
+      await window.settle(stage);
+      const select = stage.firstElementChild;
+      const menu = select.shadowRoot.querySelector('md-menu');
+      const animations = () => menu.shadowRoot.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length > 0;
+      const phase = async (open, done) => {
+        let finished = false;
+        select.addEventListener(done, () => { finished = true; }, { once: true });
+        const start = performance.now();
+        select.open = open;
+        await select.updateComplete;
+        await menu.updateComplete;
+        // The state one frame in: whether an animation runs and whether the menu already finished.
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const early = { animating: animations(), finished };
+        while (!finished) await new Promise(resolve => setTimeout(resolve, 10));
+        // A normal open or close takes several hundred milliseconds; a quick one finishes at once.
+        return { ...early, slow: performance.now() - start > 150 };
+      };
+      out[quick ? 'quick' : 'normal'] = { open: await phase(true, 'opened'), close: await phase(false, 'closed') };
+    }
+    return out;
+  }, {
+    quick: { open: { animating: false, finished: true, slow: false }, close: { animating: false, finished: true, slow: false } },
+    normal: { open: { animating: true, finished: false, slow: true }, close: { animating: true, finished: false, slow: true } },
+  }, OPTIONS);
+});
+
+test('quirk: the select exports its menu\'s focus-ring part as menu-focus-ring, but md-menu has none, so it matches no element; ::part(menu) matches the menu', async ({ openPair }) => {
+  await same(openPair, async (stage, opts) => {
+    stage.innerHTML = `<style>
+      md-filled-select::part(menu-focus-ring), md-outlined-select::part(menu-focus-ring) { scale: 0.5; }
+      md-filled-select::part(menu), md-outlined-select::part(menu) { rotate: 1deg; }
+      </style><md-filled-select quick>${opts}</md-filled-select><md-outlined-select quick>${opts}</md-outlined-select>`;
+    await window.settle(stage);
+    const selects = [...stage.querySelectorAll('md-filled-select, md-outlined-select')];
+    for (const select of selects) select.open = true;
+    await window.settle(stage);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const deep = root => [...root.querySelectorAll('*')].flatMap(el => [el, ...(el.shadowRoot ? deep(el.shadowRoot) : [])]);
+    return selects.map(select => ({
+      exportparts: select.shadowRoot.querySelector('md-menu').getAttribute('exportparts'),
+      menuFocusRing: deep(select.shadowRoot).filter(el => getComputedStyle(el).scale === '0.5').map(el => el.localName),
+      menu: deep(select.shadowRoot).filter(el => getComputedStyle(el).rotate === '1deg').map(el => el.localName),
+    }));
+  }, Array(2).fill({ exportparts: 'focus-ring: menu-focus-ring', menuFocusRing: [], menu: ['md-menu'] }), OPTIONS);
+});
+
 test('md-filled-select, md-outlined-select and md-select-option expose @material/web\'s accessibility tree', async ({ openPair }) => {
   const pages = await openPair(pair);
   const markup = SELECT('md-filled-select', ' supporting-text="Pick one" quick', 'apple')

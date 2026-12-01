@@ -6,7 +6,8 @@
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the class without its registration (a Substance extension: the class-only entry, re-exported by
  * `select/class.js`); `select/outlined-select.js` registers it. Its JSDoc adds the tag, the slots, the parts and the CSS
- * properties Material's docs page lists.
+ * properties Material's docs page lists. The select's `exportparts="focus-ring: menu-focus-ring"` on its menu
+ * exports nothing, since `md-menu` has no `focus-ring` part, so `menu-focus-ring` is not documented as a part.
  */
 
 import {CSSResultOrNative} from 'lit';
@@ -49,7 +50,6 @@ import {styles as sharedStyles} from './shared-styles.cssresult.js';
  *
  * @csspart field - The `<md-outlined-field>` the select renders.
  * @csspart menu - The `<md-menu>` that holds the options.
- * @csspart menu-focus-ring - The menu's focus ring, exported from the menu's `focus-ring` part.
  *
  * @cssprop --md-outlined-select-text-field-outline-color - The field's outline color (default `--md-sys-color-outline`).
  * @cssprop --md-outlined-select-text-field-container-shape - The field's corner radius (default

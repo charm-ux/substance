@@ -42,6 +42,12 @@ function demo(name: string, height = 320) {
   `;
 }
 
+// The token sources Material's page links for each variant.
+const SOURCES: Record<string, string> = {
+  'Filled Select': 'https://github.com/material-components/material-web/blob/main/tokens/_md-comp-filled-select.scss',
+  'Outlined Select': 'https://github.com/material-components/material-web/blob/main/tokens/_md-comp-outlined-select.scss',
+};
+
 // The tokens Material's page lists for each variant, with their defaults.
 const TOKENS: Record<string, [string, string][]> = {
   'Filled Select': [
@@ -245,7 +251,9 @@ export class SelectPage extends LitElement {
             <thead><tr><th>Token</th><th>Default value</th></tr></thead>
             <tbody>${tokens.map(([token, value]) => html`<tr><td><code>${token}</code></td><td><code>${value}</code></td></tr>`)}</tbody>
           </table>
-          <p>To theme the select's dropdown menu, use the <code>md-menu</code> component tokens on the <code>::part(menu)</code> selector.</p>
+          <ul><li><a href="${SOURCES[title]}">${title} tokens</a></li></ul>
+          ${title === 'Filled Select' ? html`<p>To theme the select's dropdown menu, use the <code>md-menu</code> component
+            tokens on the <code>::part(menu)</code> selector.</p>` : ''}
           <h3>${title} example</h3>
           ${demo(THEMING[title], 96)}
         `)}
