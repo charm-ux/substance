@@ -50,13 +50,15 @@ component and are documented here then.
   `@charm-ux/substance/<path>.js` (the package's `./*.js` export, because `@material/web` publishes every module by path).
   `src/all.ts` and `src/common.ts` are the counterparts of `@material/web/all.js` and `common.js`; each component adds
   its modules there when it lands.
-- Derived at build time and ignored by git, so parallel branches never edit them (`scripts/sync.mjs`):
-  `packages/substance/src/index.ts`, the package root, which only re-exports `all.js`; it is a Substance extension
-  (`@material/web` has no root entry), so it is never listed as a Material import path. Also the custom elements manifest
-  (`packages/substance/custom-elements.json`) and the two shipped copies of `THIRD_PARTY_NOTICES.md`.
+- Derived at build time and ignored by git, so parallel branches never edit them:
+  `packages/substance/src/index.ts` (written by `scripts/sync.mjs barrel`), the package root, which only re-exports
+  `all.js`; it is a Substance extension (`@material/web` has no root entry), so it is never listed as a Material import
+  path. Also the custom elements manifest (`packages/substance/custom-elements.json`, written by `cem analyze`) and the
+  two shipped copies of `THIRD_PARTY_NOTICES.md` (written by `scripts/sync.mjs notices`).
 - Until the first product spec lands (`tests/product/` does not exist), the browser stages of `verify:product` check the
   built output and report "no product specs yet: 0 specs, 0 failures"; as soon as `tests/product/` exists, Playwright runs
   it and the minimum test count below applies.
+
 Set `SUBSTANCE_PRODUCT_PORT` (integer, 1024-65535, default 4321) to run the product tests on another port, so worktrees can
 verify in parallel.
 
