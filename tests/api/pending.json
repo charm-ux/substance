@@ -17,7 +17,6 @@
       "MdFab",
       "MdFilledIconButton",
       "MdFilledSelect",
-      "MdFilledTextField",
       "MdFilledTonalIconButton",
       "MdFilterChip",
       "MdIcon",
@@ -28,7 +27,6 @@
       "MdMenuItem",
       "MdOutlinedIconButton",
       "MdOutlinedSelect",
-      "MdOutlinedTextField",
       "MdPrimaryTab",
       "MdRadio",
       "MdSecondaryTab",
@@ -40,8 +38,7 @@
       "MdTabs",
       "Menu",
       "MenuItem",
-      "SelectOption",
-      "TextFieldType"
+      "SelectOption"
     ],
     "chips/assist-chip.js": [
       "MdAssistChip"
@@ -78,7 +75,6 @@
       "MdMenu",
       "MdMenuItem",
       "MdOutlinedSelect",
-      "MdOutlinedTextField",
       "MdPrimaryTab",
       "MdRadio",
       "MdSelectOption",
@@ -86,8 +82,7 @@
       "MdTabs",
       "Menu",
       "MenuItem",
-      "SelectOption",
-      "TextFieldType"
+      "SelectOption"
     ],
     "dialog/dialog.js": [
       "MdDialog"
@@ -201,17 +196,6 @@
     "tabs/tabs.js": [
       "MdTabs"
     ],
-    "textfield/filled-text-field.js": [
-      "MdFilledTextField",
-      "TextFieldType"
-    ],
-    "textfield/harness.js": [
-      "TextFieldHarness"
-    ],
-    "textfield/outlined-text-field.js": [
-      "MdOutlinedTextField",
-      "TextFieldType"
-    ],
     "typography/md-typescale-styles.cssresult.js": [
       "default",
       "styles"
@@ -229,7 +213,6 @@
     "md-fab",
     "md-filled-icon-button",
     "md-filled-select",
-    "md-filled-text-field",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -240,7 +223,6 @@
     "md-menu-item",
     "md-outlined-icon-button",
     "md-outlined-select",
-    "md-outlined-text-field",
     "md-primary-tab",
     "md-radio",
     "md-secondary-tab",
@@ -260,7 +242,6 @@
     "md-fab",
     "md-filled-icon-button",
     "md-filled-select",
-    "md-filled-text-field",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -271,7 +252,6 @@
     "md-menu-item",
     "md-outlined-icon-button",
     "md-outlined-select",
-    "md-outlined-text-field",
     "md-primary-tab",
     "md-radio",
     "md-secondary-tab",
@@ -292,7 +272,6 @@
     "md-fab",
     "md-filled-icon-button",
     "md-filled-select",
-    "md-filled-text-field",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
     "md-icon",
@@ -303,7 +282,6 @@
     "md-menu-item",
     "md-outlined-icon-button",
     "md-outlined-select",
-    "md-outlined-text-field",
     "md-primary-tab",
     "md-radio",
     "md-secondary-tab",

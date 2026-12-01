@@ -8,6 +8,7 @@ import './button/text-button.js';
 import './checkbox/checkbox.js';
 import './list/list.js';
 import './list/list-item.js';
+import './textfield/outlined-text-field.js';
 
 export * from './button/filled-button.js';
 export * from './button/outlined-button.js';
@@ -15,3 +16,4 @@ export * from './button/text-button.js';
 export * from './checkbox/checkbox.js';
 export * from './list/list.js';
 export * from './list/list-item.js';
+export * from './textfield/outlined-text-field.js';
