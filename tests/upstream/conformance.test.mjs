@@ -33,7 +33,11 @@ const cli = (dir, ...args) => spawnSync(process.execPath, [path.join(dir, SCRIPT
 // the testing/ helper tests, which need only lit (a direct dependency). The pending ledger is everything else.
 const RUNNING = ['button/elevated-button_test.ts', 'button/filled-button_test.ts', 'button/filled-tonal-button_test.ts',
   'button/internal/button_test.ts', 'button/outlined-button_test.ts', 'button/text-button_test.ts',
-  'checkbox/checkbox_test.ts', 'checkbox/internal/checkbox_test.ts', 'divider/divider_test.ts', 'elevation/elevation_test.ts',
+  'checkbox/checkbox_test.ts', 'checkbox/internal/checkbox_test.ts', 'chips/assist-chip_test.ts',
+  'chips/filter-chip_test.ts', 'chips/input-chip_test.ts', 'chips/internal/assist-chip_test.ts',
+  'chips/internal/chip-set_test.ts', 'chips/internal/chip_test.ts', 'chips/internal/filter-chip_test.ts',
+  'chips/internal/input-chip_test.ts', 'chips/internal/multi-action-chip_test.ts', 'chips/internal/suggestion-chip_test.ts',
+  'chips/suggestion-chip_test.ts', 'divider/divider_test.ts', 'elevation/elevation_test.ts',
   'field/filled-field_test.ts', 'field/internal/field_test.ts', 'field/outlined-field_test.ts', 'focus/internal/focus-ring_test.ts',
   'focus/md-focus-ring_test.ts', 'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts',
   'internal/controller/is-rtl_test.ts', 'internal/controller/string-converter_test.ts',
