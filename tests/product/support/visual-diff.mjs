@@ -146,8 +146,54 @@ export function assessVisual(comparison, allowed) {
   return { ok: true, message: `${comparison.diffPixels} pixels differ (allowed ${allowed})` };
 }
 
-// In the page: renders `markup` in a fresh stage, waits until its custom elements are defined and updated and fonts have
-// loaded, and returns a PNG of the stage.
+// In the page (it is passed to page.evaluate, so it uses nothing from this module): waits until the stage is settled,
+// on observable state only. Each round waits for the custom elements in the stage and in every shadow root below it to
+// be defined and updated, and for fonts, then a frame; it then finishes every finite animation and transition still in
+// progress there (CSS animations and transitions included), as the token harness does, and goes round again until a
+// round finds none. A finished animation can start another, hence the rounds; a stage still animating after ROUNDS
+// rounds throws rather than being captured. Two frames follow, so the capture shows the end state. Infinite animations
+// and ones with a playback rate of 0 have no end; they are left to the screenshot's `animations: 'disabled'`. `env`
+// replaces the page globals in the harness's own tests.
+export async function settleStage(env) {
+  const ROUNDS = 10;
+  const { stage, fonts, registry, frame } = env ?? {
+    stage: document.getElementById('stage'),
+    fonts: document.fonts,
+    registry: customElements,
+    frame: () => new Promise(resolve => requestAnimationFrame(() => resolve())),
+  };
+  const shadowRoots = () => {
+    const out = [];
+    const walk = root => {
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) {
+          out.push(el.shadowRoot);
+          walk(el.shadowRoot);
+        }
+      }
+    };
+    walk(stage);
+    return out;
+  };
+  for (let round = 0; ; round++) {
+    const roots = [stage, ...shadowRoots()];
+    const custom = roots.flatMap(root => [...root.querySelectorAll('*')]).filter(el => el.localName.includes('-'));
+    await Promise.all(custom.map(el => registry.whenDefined(el.localName)));
+    await Promise.all(custom.map(el => el.updateComplete));
+    await fonts.ready;
+    await frame();
+    const animations = new Set([...stage.getAnimations({ subtree: true }), ...shadowRoots().flatMap(root => root.getAnimations())]);
+    const pending = [...animations].filter(a => a.playState !== 'finished' && a.playbackRate !== 0
+      && Number.isFinite(a.effect?.getComputedTiming().endTime));
+    if (!pending.length) break;
+    if (round === ROUNDS - 1) throw new Error(`visual diff: the stage is still animating after ${ROUNDS} rounds`);
+    for (const a of pending) a.finish();
+  }
+  await frame();
+  await frame();
+}
+
+// In the page: renders `markup` in a fresh stage, waits until it is settled (settleStage), and returns a PNG of it.
 export async function captureStage(page, markup) {
   await page.evaluate(async markup => {
     await window.harnessReady;
@@ -158,12 +204,8 @@ export async function captureStage(page, markup) {
     stage.innerHTML = markup;
     document.body.style.margin = '0';
     document.body.replaceChildren(stage);
-    const custom = [...stage.querySelectorAll('*')].filter(el => el.localName.includes('-'));
-    await Promise.all(custom.map(el => customElements.whenDefined(el.localName)));
-    await Promise.all(custom.map(el => el.updateComplete));
-    await document.fonts.ready;
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }, markup);
+  await page.evaluate(settleStage);
   return page.locator('#stage').screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
 }
 
