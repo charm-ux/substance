@@ -47,7 +47,9 @@ const states = tag => ({
 
 // The parts whose computed styles are compared: the host, the field's boxes, both labels, the content wrapper, the
 // supporting text and counter, the slotted content and, per variant, the filled background, state layer and active
-// indicator (with its two lines) or the outlined outline pieces (each with its two borders).
+// indicator (with its two lines) or the outlined outline pieces (each with its two borders). Without a label the outline's
+// notch is not displayed, and the label holder inside it has no box: its resolved transform is then 'none' in Chromium and
+// WebKit but a matrix against an empty box in Firefox, which shows nothing either way, so it is compared only with a label.
 const OUTLINE_PIECES = ['outline-start', 'outline-end', 'outline-panel-inactive', 'outline-panel-active'];
 const parts = variant => ({
   host: {},
@@ -77,7 +79,7 @@ const parts = variant => ({
     : {
       outline: { shadow: '.outline' },
       'outline-notch': { shadow: '.outline-notch' },
-      'outline-label': { shadow: '.outline-label' },
+      'outline-label': { shadow: '.field:not(.no-label) .outline-label' },
       ...Object.fromEntries(OUTLINE_PIECES.flatMap(p => [
         [p, { shadow: `.${p}` }],
         [`${p} before`, { shadow: `.${p}`, pseudo: '::before' }],
