@@ -12,6 +12,9 @@ const outputDir = process.env.SUBSTANCE_PRODUCT_OUT
 export default defineConfig({
   testDir: fileURLToPath(new URL('.', import.meta.url)),
   testMatch: '*.spec.mjs',
+  // Throwaway stress run (ci/visual-stress, never merged): every visual spec, 20 times.
+  grep: /visual/,
+  repeatEach: 20,
   outputDir,
   forbidOnly: true,
   // Tests, not files, are the unit of scheduling: CI's shards (`--shard`, one engine each; see .github/workflows/product.yml)
