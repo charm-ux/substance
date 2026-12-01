@@ -1,8 +1,8 @@
 // md-circular-progress and md-linear-progress, visual differential (spec 6.5): every example of the progress docs page
 // renders pixel for pixel as with @material/web 2.5.0 in the same engine, within the page's tolerance in
-// visual-diff.config.json (0 for progress). The screenshot stops infinite animations at their start (support/
-// visual-diff.mjs), so an indeterminate indicator is compared at its first frame; the token differential compares the
-// moments after it (progress.tokens.spec.mjs). The negative control proves an active indicator drawn in a slightly
+// visual-diff.config.json (0 for progress). The screenshot cancels infinite animations (support/visual-diff.mjs), so an
+// indeterminate indicator is compared in its un-animated styles, not at a keyframe; the token differential compares the
+// keyframes at fixed moments (progress.tokens.spec.mjs). The negative control proves an active indicator drawn in a slightly
 // different colour is caught.
 import { both, examples, PAGE } from './progress.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';

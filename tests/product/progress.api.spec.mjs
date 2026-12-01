@@ -244,29 +244,61 @@ test('md-linear-progress shows its moving buffer dots only for a buffer in (0, m
   });
 });
 
-test('the indeterminate indicators run their infinite animations, with the four-colour cycle only when four-color is set', async ({ openPair }) => {
-  await same(openPair, async stage => {
-    stage.innerHTML = '<md-circular-progress indeterminate></md-circular-progress><md-linear-progress indeterminate></md-linear-progress>';
-    const out = [];
-    for (const fourColor of [false, true]) {
-      for (const el of stage.children) {
-        el.fourColor = fourColor;
-        await el.updateComplete;
-        // content-visibility: auto skips a new host's contents, and so its animations, until the next frames.
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        const names = el.shadowRoot.getAnimations().map(a => `${a.animationName}:${a.effect.getComputedTiming().iterations}`);
-        out.push([...new Set(names)].sort());
-      }
-    }
-    return out;
-  }, [
-    ['expand-arc:Infinity', 'linear-rotate:Infinity', 'rotate-arc:Infinity'],
-    ['primary-indeterminate-scale:Infinity', 'primary-indeterminate-translate:Infinity', 'secondary-indeterminate-scale:Infinity',
-      'secondary-indeterminate-translate:Infinity'],
-    ['expand-arc:Infinity', 'four-color:Infinity', 'linear-rotate:Infinity', 'rotate-arc:Infinity'],
-    ['four-color:Infinity', 'primary-indeterminate-scale:Infinity', 'primary-indeterminate-translate:Infinity',
-      'secondary-indeterminate-scale:Infinity', 'secondary-indeterminate-translate:Infinity'],
-  ]);
+// The animated states: each indeterminate indicator, in one colour and in four, and the linear buffer's moving dots. For
+// each, the infinite animations its shadow root runs (name:iterations:playState), and whether every one of them advances
+// across two frames. Also whether the page matches prefers-reduced-motion: reduce.
+const ANIMATED = {
+  'circular indeterminate': '<md-circular-progress indeterminate></md-circular-progress>',
+  'circular indeterminate four-color': '<md-circular-progress indeterminate four-color></md-circular-progress>',
+  'linear indeterminate': '<md-linear-progress indeterminate></md-linear-progress>',
+  'linear indeterminate four-color': '<md-linear-progress indeterminate four-color></md-linear-progress>',
+  'linear buffer': '<md-linear-progress value="0.5" buffer="0.8"></md-linear-progress>',
+};
+
+async function readAnimations(stage, cases) {
+  const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const out = { reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, cases: {} };
+  for (const [name, markup] of Object.entries(cases)) {
+    stage.innerHTML = markup;
+    const el = stage.firstElementChild;
+    await el.updateComplete;
+    // content-visibility: auto skips a new host's contents, and so its animations, until the next frames.
+    await frames();
+    const animations = el.shadowRoot.getAnimations();
+    const before = animations.map(a => a.currentTime);
+    await frames();
+    out.cases[name] = {
+      animations: [...new Set(animations.map(a => `${a.animationName}:${a.effect.getComputedTiming().iterations}:${a.playState}`))].sort(),
+      advancing: animations.length > 0 && animations.every((a, i) => a.currentTime > before[i]),
+    };
+  }
+  return out;
+}
+
+const RUNNING_ANIMATIONS = {
+  'circular indeterminate': { animations: ['expand-arc:Infinity:running', 'linear-rotate:Infinity:running', 'rotate-arc:Infinity:running'], advancing: true },
+  'circular indeterminate four-color': { animations: ['expand-arc:Infinity:running', 'four-color:Infinity:running',
+    'linear-rotate:Infinity:running', 'rotate-arc:Infinity:running'], advancing: true },
+  'linear indeterminate': { animations: ['primary-indeterminate-scale:Infinity:running', 'primary-indeterminate-translate:Infinity:running',
+    'secondary-indeterminate-scale:Infinity:running', 'secondary-indeterminate-translate:Infinity:running'], advancing: true },
+  'linear indeterminate four-color': { animations: ['four-color:Infinity:running', 'primary-indeterminate-scale:Infinity:running',
+    'primary-indeterminate-translate:Infinity:running', 'secondary-indeterminate-scale:Infinity:running',
+    'secondary-indeterminate-translate:Infinity:running'], advancing: true },
+  'linear buffer': { animations: ['buffering:Infinity:running'], advancing: true },
+};
+
+test('the indeterminate indicators and the buffer dots run their infinite animations, with the four-colour cycle only when four-color is set', async ({ openPair }) => {
+  await same(openPair, readAnimations, { reducedMotion: false, cases: RUNNING_ANIMATIONS }, ANIMATED);
+});
+
+test.describe('reduced motion', () => {
+  // A context option, so both pages of the pair prefer reduced motion. The test asserts the media query matches in both
+  // pages, so an engine that cannot emulate it fails here instead of comparing two ordinary renderings.
+  test.use({ reducedMotion: 'reduce' });
+
+  test('quirk: with reduced motion preferred, the infinite animations still run, as @material/web 2.5.0 has no rule for it', async ({ openPair }) => {
+    await same(openPair, readAnimations, { reducedMotion: true, cases: RUNNING_ANIMATIONS }, ANIMATED);
+  });
 });
 
 test('the progress hosts\' boxes: a 48px circle and a 4px bar at least 80px wide, both strictly contained', async ({ openPair }) => {
@@ -314,6 +346,8 @@ test('quirk: the hidden attribute does not hide the progress indicators (their d
   }, [{ hidden: true, display: 'inline-flex' }, { hidden: true, display: 'flex' }]);
 });
 
+// The listeners are on the document, so they see the composed and bubbling events the hosts could dispatch; the
+// shadow parts' own animation and transition events are not composed and do not reach it.
 test('the progress indicators dispatch no event when they connect, render and update', async ({ openPair }) => {
   await same(openPair, async stage => {
     const seen = [];
