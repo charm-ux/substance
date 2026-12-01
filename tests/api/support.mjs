@@ -214,13 +214,17 @@ export async function denyPlugins() {
 }
 
 /** The TypeScript compiler options the `.d.ts` comparison reads both packages with. */
+/** The .d.ts comparison's difference for a public or protected member of the candidate's tag class Material's lacks. */
+export const EXTRA = 'not a public or protected member of Material\'s class';
+
 export const DECLARATION_OPTIONS = Object.freeze({ strict: true, strictNullChecks: true, strictFunctionTypes: true,
   noEmit: true, skipLibCheck: true });
 
 /**
  * The `.d.ts` comparison (spec section 6.3; the rule is in tests/api/gates.mjs): reads each tag class from Material's `.d.ts`
  * (`materialBase`) and from the candidate's (`candidateBase`, the same module paths) in one TypeScript program, and compares
- * every member Material's `.d.ts` declares with a type on that class, inherited ones included, the custom element and Lit
+ * every member Material's class has with a type declared in Material's `.d.ts` or outside both packages, inherited ones
+ * included (from Material's own classes, and from lit's LitElement and HTMLElement), the custom element and Lit
  * callbacks included, and the class itself and its tag map entry. Returns tag -> key (`name`, `static name`, `[symbol]`,
  * `new`: the class itself, `tag map`: its HTMLElementTagNameMap entry) -> null when the candidate's matches, else the
  * difference as text. `gated`: the tags not pending in the manifest gate, whose classes a type may name
@@ -281,11 +285,19 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     for (let n = d.parent; n; n = n.parent) if (ts.isModuleDeclaration(n) && n.flags & ts.NodeFlags.GlobalAugmentation) return true;
     return false;
   };
-  // A member's declarations; it "declares a type" when one is a method, or a property or accessor with a type annotation
-  // (a private member's .d.ts declaration has none).
+  // A member's declarations; it "declares a type" when one is a method, or a property or accessor with a type annotation,
+  // or a readonly property with a literal initializer (`readonly isTab = true;`); a private member's .d.ts declaration
+  // has neither.
   const typed = d => ts.isMethodDeclaration(d) || ts.isMethodSignature(d)
     || ((ts.isPropertyDeclaration(d) || ts.isPropertySignature(d) || ts.isGetAccessorDeclaration(d)) && d.type)
+    || (ts.isPropertyDeclaration(d) && d.initializer)
     || (ts.isSetAccessorDeclaration(d) && d.parameters[0]?.type);
+  // A private member: an ES private name (`#private` in a .d.ts), or one whose every declaration is `private`. Also not a
+  // member: a class's static `prototype` (TypeScript's, the instance type, compared as `new`).
+  const hidden = symbol => String(symbol.escapedName).startsWith('__#') || symbol.name.startsWith('#')
+    || !!(symbol.flags & ts.SymbolFlags.Prototype)
+    || ((symbol.declarations ?? []).length > 0
+      && symbol.declarations.every(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Private));
   const str = type => checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
   const F = ts.TypeFlags;
   const O = ts.ObjectFlags;
@@ -391,9 +403,11 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   // symbol -> tag.
   const tagOf = new Map();
   for (const t of tags) for (const base of [materialBase, candidateBase]) { const cls = classIn(base, t); if (cls) tagOf.set(cls, t.tag); }
-  // A member Material's .d.ts declares with a type (not a global augmentation).
+  // A member of a Material class with a type declared in Material's .d.ts or outside both packages: what the class inherits
+  // from lit's LitElement and from HTMLElement is compared too (not a global augmentation; nor a declaration in the
+  // candidate's package, unless the candidate is Material itself).
   const declares = symbol => {
-    const decls = (symbol.declarations ?? []).filter(d => within(materialBase, d) && !global(d));
+    const decls = (symbol.declarations ?? []).filter(d => (within(materialBase, d) || !within(candidateBase, d)) && !global(d));
     return decls.length > 0 && decls.some(typed);
   };
   // Pairs of types whose structure is being compared further up: a revisited pair is assumed equivalent, which is sound
@@ -413,8 +427,8 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   // - one generic declaration (Array, Promise, a tuple, lit's PropertyValueMap) with each type argument equivalent;
   //   one type alias with equivalent arguments; else an alias is compared by what it stands for;
   // - two classes: each package's class of one tag, or corresponding ones; the class of a tag in `gated` is taken as
-  //   itself (it is gated in its own right), any other matches on every member Material's .d.ts declares on it, by the
-  //   member rule;
+  //   itself (it is gated in its own right), any other matches on every member Material's side has (`declares`: its
+  //   own and inherited ones, lit's and HTMLElement's included), by the member rule;
   // - a tuple: the same arity, optional and rest elements and readonly-ness, each element equivalent;
   // - a corresponding interface, or two anonymous object types (type literal, function type, object literal, mapped
   //   type): by structure (`structure`);
@@ -725,6 +739,16 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     const mapWant = tagMapDiff(materialBase, t);
     if (mapWant) throw new Error(`api: material's .d.ts: ${mapWant}`);
     checks['tag map'] = !got ? missing : tagMapDiff(candidateBase, t);
+    // The other direction: every public or protected member of the candidate's class (its own, inherited ones wherever
+    // declared, statics included) is one Material's class has with a type, compared above; any other is a difference,
+    // `EXTRA`, also when Material's member of that name is private (the manifest gate lists the Substance extensions it
+    // allows instead). A private member of the candidate's is not compared.
+    for (const [key, symbol] of got ?? []) {
+      if (key === 'new' || Object.hasOwn(checks, key)) continue;
+      if (symbol === AMBIGUOUS) { checks[key] = 'ambiguous key'; continue; }
+      if (hidden(symbol)) continue;
+      checks[key] = EXTRA;
+    }
     out[t.tag] = checks;
   }
   return out;
