@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  DECLARATION_OPTIONS, PACKAGE, buildSubstance, declarationChecks, inventory as inv, materialDir, readJson, root, scratchDir,
+  DECLARATION_OPTIONS, EXTRA, PACKAGE, buildSubstance, declarationChecks, inventory as inv, materialDir, readJson, root, scratchDir,
 } from './support.mjs';
 
 const ts = createRequire(path.join(root, 'package.json'))('typescript');
@@ -110,8 +110,10 @@ test('a consumer subclass overriding firstUpdated with lit\'s signature compiles
 
 test('the manifest gate\'s .d.ts comparison passes on the built base, and fails every landed tag on core\'s typing', () => {
   assert.ok(gated.length > 0);
+  // Clean apart from the members kept from core, which Material lacks (the manifest gate lists them as extensions).
+  const kept = { customTag: EXTRA, emit: EXTRA, findRootNode: EXTRA, scope: EXTRA, 'static baseName': EXTRA, 'static dependencies': EXTRA };
   const clean = declarationDiffs([]);
-  assert.deepEqual(clean, Object.fromEntries(gated.map(t => [t.tag, {}])));
+  assert.deepEqual(clean, Object.fromEntries(gated.map(t => [t.tag, kept])));
   const firstUpdated = declarationDiffs(CORE_FIRST_UPDATED);
   const coreBase = declarationDiffs(CORE_BASE);
   const previous = declarationDiffs(PREVIOUS);
@@ -130,8 +132,12 @@ test('the manifest gate\'s .d.ts comparison passes on the built base, and fails 
     // FocusRing and Ripple, the internal classes their update takes as PropertyValues<...>, differ with it.
     const { update, ...rest } = previous[tag];
     assert.ok(update === undefined || /^parameter 1 PropertyValueMap<(FocusRing|Ripple)> != /.test(update), `${tag} ${update}`);
-    assert.deepEqual(rest, { firstUpdated: 'parameters 0 != 1', dir: 'kind accessor (get set) != field', ...statics }, tag);
+    assert.deepEqual(rest, { firstUpdated: 'parameters 0 != 1', dir: 'kind accessor (get set) != field', ...statics, ...kept }, tag);
   }
+  // An extra member on the base fails every landed tag: a type-only optional method, a property.
+  const close = 'protected findRootNode(element: HTMLElement): Document | ShadowRoot;';
+  const extra = declarationDiffs([[close, `${close}\n    foo?(): void;\n    bar: number;`]]);
+  for (const { tag } of gated) assert.deepEqual(extra[tag], { ...kept, foo: EXTRA, bar: EXTRA }, tag);
   // The comparison covers what the tags inherit from lit and HTMLElement, statics included.
   const keys = withCopy([], dir => declarationChecks(materialDir(), path.join(dir, 'dist'), gated, all));
   for (const { tag } of gated) {

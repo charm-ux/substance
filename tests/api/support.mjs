@@ -212,6 +212,9 @@ export async function denyPlugins() {
 }
 
 /** The TypeScript compiler options the `.d.ts` comparison reads both packages with. */
+/** The .d.ts comparison's difference for a public or protected member of the candidate's tag class Material's lacks. */
+export const EXTRA = 'not a public or protected member of Material\'s class';
+
 export const DECLARATION_OPTIONS = Object.freeze({ strict: true, strictNullChecks: true, strictFunctionTypes: true,
   noEmit: true, skipLibCheck: true });
 
@@ -280,11 +283,19 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     for (let n = d.parent; n; n = n.parent) if (ts.isModuleDeclaration(n) && n.flags & ts.NodeFlags.GlobalAugmentation) return true;
     return false;
   };
-  // A member's declarations; it "declares a type" when one is a method, or a property or accessor with a type annotation
-  // (a private member's .d.ts declaration has none).
+  // A member's declarations; it "declares a type" when one is a method, or a property or accessor with a type annotation,
+  // or a readonly property with a literal initializer (`readonly isTab = true;`); a private member's .d.ts declaration
+  // has neither.
   const typed = d => ts.isMethodDeclaration(d) || ts.isMethodSignature(d)
     || ((ts.isPropertyDeclaration(d) || ts.isPropertySignature(d) || ts.isGetAccessorDeclaration(d)) && d.type)
+    || (ts.isPropertyDeclaration(d) && d.initializer)
     || (ts.isSetAccessorDeclaration(d) && d.parameters[0]?.type);
+  // A private member: an ES private name (`#private` in a .d.ts), or one whose every declaration is `private`. Also not a
+  // member: a class's static `prototype` (TypeScript's, the instance type, compared as `new`).
+  const hidden = symbol => String(symbol.escapedName).startsWith('__#') || symbol.name.startsWith('#')
+    || !!(symbol.flags & ts.SymbolFlags.Prototype)
+    || ((symbol.declarations ?? []).length > 0
+      && symbol.declarations.every(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Private));
   const str = type => checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
   const F = ts.TypeFlags;
   const O = ts.ObjectFlags;
@@ -726,6 +737,16 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     const mapWant = tagMapDiff(materialBase, t);
     if (mapWant) throw new Error(`api: material's .d.ts: ${mapWant}`);
     checks['tag map'] = !got ? missing : tagMapDiff(candidateBase, t);
+    // The other direction: every public or protected member of the candidate's class (its own, inherited ones wherever
+    // declared, statics included) is one Material's class has with a type, compared above; any other is a difference,
+    // `EXTRA`, also when Material's member of that name is private (the manifest gate lists the Substance extensions it
+    // allows instead). A private member of the candidate's is not compared.
+    for (const [key, symbol] of got ?? []) {
+      if (key === 'new' || Object.hasOwn(checks, key)) continue;
+      if (symbol === AMBIGUOUS) { checks[key] = 'ambiguous key'; continue; }
+      if (hidden(symbol)) continue;
+      checks[key] = EXTRA;
+    }
     out[t.tag] = checks;
   }
   return out;

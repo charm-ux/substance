@@ -136,10 +136,10 @@ Three Node test files compare the built Substance package with the inventories a
     manifest records, flattened along its superclasses. Private members are not compared (the count is printed).
   - `.d.ts`: TypeScript consumers compile against the `.d.ts`, so Substance's built `.d.ts` is compared with Material's
     by TypeScript's checker (strict, strictNullChecks, strictFunctionTypes). The comparison covers every member the
-    tag class has with a type: its own and inherited ones, mixin members, the custom element and Lit callbacks that
-    the analyzer's deny-lists drop from the manifests, and the members it inherits from outside Material's package
-    (lit's `LitElement`'s and `HTMLElement`'s, such as `firstUpdated` and `dir`). A member missing from Substance's
-    `.d.ts` is a difference. The declaration properties compared:
+    tag class has with a type (an annotation, or a literal initializer such as `readonly isTab = true`): its own and
+    inherited ones, mixin members, the custom element and Lit callbacks that the analyzer's deny-lists drop from the
+    manifests, and the members it inherits from outside Material's package (lit's `LitElement`'s and `HTMLElement`'s,
+    such as `firstUpdated` and `dir`). A member missing from Substance's `.d.ts` is a difference. The declaration properties compared:
     - Key: the same member name on the same side (instance or static), with the key resolved. A unique symbol key is
       that symbol: each package's own at the same module path, or the same lib symbol, such as `Symbol.iterator`. A
       string key is not a symbol key with the same text (`"[MARK]"` is not `[MARK]`), and a constant of a literal
@@ -190,6 +190,14 @@ Three Node test files compare the built Substance package with the inventories a
 
     These fail: a generic tag class, a member inherited through a generic base and declared with `this`, and a class
     or a unique symbol declared at another module path than Material's.
+
+    The other direction: every public or protected member of Substance's tag class in its built `.d.ts` (its own and
+    inherited ones, statics included) must be one Material's class has with a type, compared as above. Any other is a
+    difference ("not a public or protected member of Material's class"), including a type-only optional method and a
+    member Material has only as private. The exceptions are an explicit list, `DTS_EXTENSIONS` in `tests/api/gates.mjs`:
+    the members `SubstanceElement` keeps from core (`scope`, `customTag`, `emit`, `findRootNode`, `static baseName`,
+    `static dependencies`), which the gate prints as Substance extensions. Adding to the list needs the owner's
+    approval. Private members, ES private names and a class's static `prototype` are not compared.
   - Material's manifest records no members of mixins (the form API from `labs/behaviors`: `disabled`, `form`, `labels`,
     `checkValidity`, `static formAssociated`, ...). For those, presence only is checked at run time: every name on
     Material's class (prototype chain and statics below LitElement) must be on Substance's class or in its manifest,
