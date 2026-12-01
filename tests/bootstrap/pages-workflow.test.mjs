@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 // Private scratch names are assembled at runtime so no literal workstation-style path sits in the source.
@@ -8,111 +11,140 @@ const text = readFileSync(new URL('../../.github/workflows/pages.yml', import.me
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const code = text.replace(/^\s*#.*$/gm, '');
 const job = name => new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:\\n|$)`).exec(code)?.[1] ?? '';
+const source = job('source');
 const checks = job('checks');
-const product = job('product');
 const build = job('build');
 const deploy = job('deploy');
+// The run script of a named step in a job body.
+const stepRun = (body, name) => {
+  const at = body.indexOf(`- name: ${name}`);
+  return at < 0 ? undefined : /\brun: \|\n((?:\s{10}.*\n?)+)/.exec(body.slice(at))?.[1];
+};
 
-const EXACT_TRIGGERS = 'push:\n    branches:\n      - main\n  workflow_dispatch:';
+const EXACT_TRIGGERS = 'workflow_run:\n    workflows: [CI]\n    types: [completed]\n    branches: [main]\n  workflow_dispatch:';
+// The token of the run, and only where the CI run is read or its artifacts downloaded: the source step's gh and the two
+// downloads.
+const TOKEN_USES = ['          GH_TOKEN: ${{ github.token }}', '          github-token: ${{ github.token }}',
+  '          github-token: ${{ github.token }}'];
 const triggerProblems = source => {
   const found = [...source.matchAll(/^on:\n((?: {2}.*\n)+)/gm)][0]?.[1].trimEnd().replace(/^ {2}/, '');
   const problems = [];
-  if (found !== EXACT_TRIGGERS) problems.push('trigger set is not exactly push to main + workflow_dispatch');
-  if (/pull_request|schedule:|workflow_run|repository_dispatch|inputs:|tags:|paths(-ignore)?:|branches-ignore:|github\.event\.(?:inputs|pull_request)|github\.head_ref/.test(source)) {
+  if (found !== EXACT_TRIGGERS) problems.push('trigger set is not exactly a completed CI run on main + workflow_dispatch');
+  if (/pull_request|schedule:|repository_dispatch|push:|inputs:|tags:|paths(-ignore)?:|branches-ignore:|github\.event\.(?:inputs|pull_request)|github\.head_ref/.test(source)) {
     problems.push('forbidden trigger, filter or input');
   }
-  if (/secrets\.|PERSONAL|\bPAT\b|GH_TOKEN|GITHUB_TOKEN:/.test(source)) problems.push('secret or token');
+  if (/secrets\.|PERSONAL|\bPAT\b|GITHUB_TOKEN:/.test(source)) problems.push('secret or token');
+  if (JSON.stringify([...source.matchAll(/^.*github\.token.*$/gm)].map(m => m[0])) !== JSON.stringify(TOKEN_USES)) {
+    problems.push('the run token outside the run lookup and the two downloads');
+  }
   return problems;
 };
 
-test('triggers are exactly push to main (no filters) plus manual dispatch; no PR, schedule, input or secret', () => {
+test('triggers are exactly a completed CI run on main plus manual dispatch; no push, PR, schedule, input or secret', () => {
   assert.deepEqual(triggerProblems(code), []);
 });
 
 test('the trigger check rejects forbidden variants', () => {
   const mutate = to => code.replace(/^on:\n(?: {2}.*\n)+/m, `on:\n${to}\n`);
   const variants = {
+    'a push trigger': `  ${EXACT_TRIGGERS}\n  push:\n    branches:\n      - main`,
     'a pull_request trigger': `  ${EXACT_TRIGGERS}\n  pull_request:`,
     'a pull_request_target trigger': `  ${EXACT_TRIGGERS}\n  pull_request_target:`,
-    'a branches wildcard': '  push:\n    branches:\n      - "*"\n  workflow_dispatch:',
-    'a double-star branches wildcard': '  push:\n    branches:\n      - "**"\n  workflow_dispatch:',
-    'push to another branch': '  push:\n    branches:\n      - release\n  workflow_dispatch:',
-    'push to main and another branch': '  push:\n    branches:\n      - main\n      - dev\n  workflow_dispatch:',
-    'push without a branch filter': '  push:\n  workflow_dispatch:',
-    'a push tags trigger': '  push:\n    branches:\n      - main\n    tags:\n      - v*\n  workflow_dispatch:',
-    'a paths filter': '  push:\n    branches:\n      - main\n    paths:\n      - docs/**\n  workflow_dispatch:',
+    'another workflow': '  workflow_run:\n    workflows: [CI, Other]\n    types: [completed]\n    branches: [main]\n  workflow_dispatch:',
+    'a requested run': '  workflow_run:\n    workflows: [CI]\n    types: [requested, completed]\n    branches: [main]\n  workflow_dispatch:',
+    'no branch filter': '  workflow_run:\n    workflows: [CI]\n    types: [completed]\n  workflow_dispatch:',
+    'a branches wildcard': '  workflow_run:\n    workflows: [CI]\n    types: [completed]\n    branches: ["*"]\n  workflow_dispatch:',
+    'another branch': '  workflow_run:\n    workflows: [CI]\n    types: [completed]\n    branches: [main, dev]\n  workflow_dispatch:',
     'a schedule': `  ${EXACT_TRIGGERS}\n  schedule:\n    - cron: "0 0 * * *"`,
-    'workflow_run': `  ${EXACT_TRIGGERS}\n  workflow_run:`,
     'repository_dispatch': `  ${EXACT_TRIGGERS}\n  repository_dispatch:`,
-    'a dispatch input': '  push:\n    branches:\n      - main\n  workflow_dispatch:\n    inputs:\n      ref:',
-    'no manual dispatch': '  push:\n    branches:\n      - main',
+    'a dispatch input': `  ${EXACT_TRIGGERS}\n    inputs:\n      ref:`,
+    'no manual dispatch': '  workflow_run:\n    workflows: [CI]\n    types: [completed]\n    branches: [main]',
     'only a manual dispatch': '  workflow_dispatch:',
   };
   for (const [name, to] of Object.entries(variants)) assert.notDeepEqual(triggerProblems(mutate(to)), [], name);
   assert.notDeepEqual(triggerProblems(`${code}\n  token: \${{ secrets.X }}\n`), [], 'a secret');
+  assert.notDeepEqual(triggerProblems(`${code}\n        env:\n          TOKEN: \${{ github.token }}\n`), [], 'another token use');
 });
 
-test('every job is a main-only push/dispatch job and uses the exact SHA', () => {
-  assert.deepEqual([...code.slice(code.indexOf('\njobs:\n')).matchAll(/\n {2}([a-z-]+):\n/g)].map(m => m[1]), ['checks', 'product', 'build', 'deploy']);
-  for (const j of [checks, product, build, deploy]) assert.match(j, /if: \$\{\{ \(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\) && github\.ref == 'refs\/heads\/main' \}\}/);
+// Only a successful CI run of a push to main in this repository, or a dispatch on main, starts anything; every later job
+// needs `source`, so it is skipped with it.
+const SOURCE_IF = "if: ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}";
+
+test('only a successful CI push run on main, or a dispatch on main, starts the jobs, which all use the resolved commit', () => {
+  assert.deepEqual([...code.slice(code.indexOf('\njobs:\n')).matchAll(/\n {2}([a-z-]+):\n/g)].map(m => m[1]), ['source', 'checks', 'build', 'deploy']);
+  assert.ok(source.startsWith(`    ${SOURCE_IF}\n`));
+  assert.equal([...code.matchAll(/^ {4}if:/gm)].length, 2, 'source and deploy only');
+  assert.match(checks, /^ {4}needs: source\n/);
+  assert.match(build, /^ {4}needs: \[source, checks\]\n/);
+  assert.match(deploy, /^ {4}needs: build\n {4}if: \$\{\{ needs\.build\.outputs\.current == 'true' \}\}\n/);
   for (const j of [checks, build]) {
-    assert.match(j, /ref: \$\{\{ github\.sha \}\}/);
-    assert.match(j, /persist-credentials: false/);
+    assert.match(j, /ref: \$\{\{ needs\.source\.outputs\.sha \}\}\n\s+(?:fetch-depth: 0\n\s+)?persist-credentials: false/);
   }
-  assert.match(product, /uses: \.\/\.github\/workflows\/product\.yml\n {4}with:\n {6}ref: \$\{\{ github\.sha \}\}\n/);
-  assert.match(build, /--expect-sha "\$GITHUB_SHA"/);
+  // github.sha is the commit only for a dispatch (main's head then); a completed CI run gives its own head_sha.
+  assert.deepEqual([...code.matchAll(/github\.sha\b.*$/gm)].map(m => m[0]), ['github.sha }}']);
+  assert.match(source, /DISPATCH_SHA: \$\{\{ github\.sha \}\}/);
+  assert.match(source, /RUN_ID: \$\{\{ github\.event\.workflow_run\.id \}\}\n\s+RUN_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
+  assert.ok(build.includes(`SOURCE_SHA: \${{ needs.source.outputs.sha }}\n        run: node scripts/site/prepare.mjs --base /substance --out ${AIRIG}/site/run --expect-sha "$SOURCE_SHA"\n`));
+  assert.doesNotMatch(code, /GITHUB_SHA|\.\/\.github\/workflows\/product\.yml/, 'nothing is built or tested again');
 });
 
 test('every action is pinned to a full commit SHA', () => {
   const uses = [...code.matchAll(/uses: (\S+)/g)].map(m => m[1]);
   assert.ok(uses.length >= 5);
-  for (const u of uses) assert.match(u, /^(?:\.\/\.github\/workflows\/product\.yml|[\w.-]+\/[\w.-]+@[a-f0-9]{40})$/, u);
+  for (const u of uses) assert.match(u, /^[\w.-]+\/[\w.-]+@[a-f0-9]{40}$/, u);
 });
 
 test('only the deploy job has write or OIDC permissions, and it runs only the pinned deployment action', () => {
   assert.match(code, /\npermissions: \{\}\n/);
-  for (const j of [checks, product, build]) {
-    assert.match(j, /permissions:\n {6}contents: read\n/);
-    assert.doesNotMatch(j, /: write|id-token/);
-  }
+  assert.match(source, /permissions:\n {6}actions: read\n {4}outputs:/);
+  assert.match(checks, /permissions:\n {6}contents: read\n {4}steps:/);
+  assert.match(build, /permissions:\n {6}contents: read\n {6}actions: read\n {4}outputs:/);
+  for (const j of [source, checks, build]) assert.doesNotMatch(j, /: write|id-token/);
   assert.equal([...code.matchAll(/\b[a-z-]+: write/g)].length, 2, 'exactly pages and id-token');
   assert.match(deploy, /pages: write\n\s+id-token: write/);
   assert.deepEqual([...deploy.matchAll(/uses: (\S+)/g)].map(m => m[1].split('@')[0]), ['actions/deploy-pages']);
   assert.doesNotMatch(deploy, /\brun:|pnpm|npm|node |checkout/);
-  assert.match(deploy, /needs: build/);
   assert.match(deploy, /environment:\n\s+name: github-pages/);
+  // The source job runs one script and no repository code.
+  assert.doesNotMatch(source, /uses:|checkout|pnpm|node /);
 });
 
 test('deployment concurrency never cancels a running deployment', () => {
   assert.match(code, /concurrency:\n {2}group: pages-deployment\n {2}cancel-in-progress: false/);
 });
 
-test('verification and site preparation come strictly before the single artifact upload', () => {
-  // The upload job needs the checks (history scan, source verification) and every product job (product.yml).
-  assert.match(build, /^ {4}needs: \[checks, product\]\n/m);
+test('the CI run\'s tested output is checked, scanned and prepared, and uploaded only while its commit is main\'s head', () => {
   for (const gate of ['--frozen-lockfile', 'git-privacy.mjs history HEAD', 'pnpm verify:source']) assert.ok(checks.includes(gate), `checks runs ${gate}`);
   assert.match(checks, /fetch-depth: 0/);
   const at = s => build.indexOf(s);
+  // Both downloads come from the resolved CI run.
+  const downloads = [...build.matchAll(/uses: actions\/download-artifact@[a-f0-9]{40}\n {8}with:\n {10}name: ([a-z-]+)\n {10}path: (\S+)\n {10}run-id: \$\{\{ needs\.source\.outputs\.run \}\}\n {10}github-token: \$\{\{ github\.token \}\}\n/g)];
+  assert.deepEqual(downloads.map(m => [m[1], m[2]]), [['product-build', 'packages'], ['pages-build-digest', `${AIRIG}/ci/pages-build-digest`]]);
+  assert.equal([...build.matchAll(/download-artifact@/g)].length, 2);
   const upload = at('actions/upload-pages-artifact@');
   assert.ok(upload > 0);
   assert.equal([...code.matchAll(/upload-pages-artifact|upload-artifact/g)].length, 1);
-  for (const gate of ['--frozen-lockfile', 'actions/download-artifact@', 'pnpm verify:product --stage evidence --expect-digest "$DIGEST"', 'scripts/site/prepare.mjs']) {
-    assert.ok(at(gate) > 0 && at(gate) < upload, `${gate} must precede the upload`);
-  }
-  assert.match(build, /DIGEST: \$\{\{ needs\.product\.outputs\.digest \}\}/);
-  assert.ok(at('actions/download-artifact@') < at('pnpm verify:product --stage evidence'));
-  assert.ok(at('pnpm verify:product --stage evidence') < at('scripts/site/prepare.mjs'));
+  const order = ['name: product-build', 'name: pages-build-digest', '- name: Read the recorded build digest', '- run: node scripts/security/gitleaks.mjs install',
+    'node scripts/ci/scan-build-output.mjs --expect-digest "$DIGEST"', 'pnpm verify:product --stage evidence --expect-digest "$DIGEST"',
+    'scripts/site/prepare.mjs', '- name: Deploy only while the commit is main\'s head', 'actions/upload-pages-artifact@'];
+  for (let i = 1; i < order.length; i++) assert.ok(at(order[i - 1]) > 0 && at(order[i - 1]) < at(order[i]), `${order[i - 1]} before ${order[i]}`);
+  // The scan and the evidence check the recorded digest, not one computed here.
+  assert.equal([...build.matchAll(/DIGEST: \$\{\{ steps\.digest\.outputs\.digest \}\}/g)].length, 2);
+  assert.match(build, /- name: Upload the prepared site as the Pages artifact\n {8}if: \$\{\{ steps\.current\.outputs\.current == 'true' \}\}\n/);
+  assert.match(build, /outputs:\n {6}current: \$\{\{ steps\.current\.outputs\.current \}\}\n/);
   assert.ok(build.includes(`path: ${AIRIG}/site/run/site\n`));
-  assert.doesNotMatch(build, /build:prefixed|\bbuild\b.*docs|--stage build|run build/, 'the tested output is never rebuilt after verification');
+  assert.doesNotMatch(build, /build:prefixed|\bbuild\b.*docs|--stage (?:build|browser|upstream)|run build/, 'the tested output is never rebuilt');
   assert.doesNotMatch(code, /continue-on-error|\|\| true|--no-verify/);
 });
 
-test('main CI checks site preparation on every PR without uploading, and keeps its gates', () => {
+test('main CI checks site preparation on every PR, and shares only the build digest, on a push to main', () => {
   const site = /\n  site:\n([\s\S]*?)\n  required:/.exec(ci)?.[1] ?? '';
   assert.ok(site.includes(`scripts/site/prepare.mjs --base /substance --out ${AIRIG}/site/run --expect-sha "$SOURCE_SHA"`));
   assert.doesNotMatch(site, /build:prefixed|--stage build/, 'no rebuild between the browser checks and preparation');
   assert.ok(site.indexOf('pnpm verify:product --stage evidence') < site.indexOf('scripts/site/prepare.mjs'));
-  assert.doesNotMatch(ci, /upload-artifact|upload-pages|deploy-pages|pages: write|id-token/);
+  assert.doesNotMatch(ci, /upload-pages|deploy-pages|pages: write|id-token/);
+  assert.equal([...ci.matchAll(/upload-artifact@/g)].length, 1);
+  assert.match(site, /- name: Share the build digest with Pages\n {8}if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' \}\}\n {8}uses: actions\/upload-artifact@[a-f0-9]{40}\n {8}with:\n {10}name: pages-build-digest\n/);
   assert.match(ci, /needs: \[verify, product, site, security\]/);
 });
 
@@ -127,4 +159,112 @@ test('the pinned Gitleaks archive cache precedes each install, and the deploy jo
   }
   assert.ok(build.indexOf('gitleaks.mjs install') < build.indexOf('actions/upload-pages-artifact@'));
   assert.doesNotMatch(deploy, /actions\/cache|gitleaks/);
+  assert.doesNotMatch(source, /actions\/cache|gitleaks/);
+});
+
+// The step scripts themselves, run with bash against stand-ins: gh answers from fixed JSON through the real jq filters, and
+// git answers ls-remote with a fixed line. Each prints fixed status lines only and blocks on anything unexpected.
+const run = (script, env, files = {}) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'substance-pages-'));
+  try {
+    mkdirSync(path.join(dir, 'bin'));
+    for (const [name, body] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      if (body?.symlink) symlinkSync(body.symlink, path.join(dir, name));
+      else writeFileSync(path.join(dir, name), body);
+    }
+    writeFileSync(path.join(dir, 'bin/gh'), [
+      '#!/bin/bash',
+      '[ "$1" = api ] && [ "$3" = --jq ] || exit 2',
+      'case "$2" in',
+      '  repos/o/r/actions/workflows/ci.yml/runs\\?*) f=fixtures/list.json ;;',
+      '  repos/o/r/actions/runs/*) f="fixtures/run-${2##*/}.json" ;;',
+      '  *) exit 2 ;;',
+      'esac',
+      '[ -f "$f" ] || exit 1',
+      'jq -r "$4" "$f"',
+    ].join('\n'), { mode: 0o755 });
+    writeFileSync(path.join(dir, 'bin/git'), '#!/bin/bash\n[ "$*" = "ls-remote origin refs/heads/main" ] || exit 2\n[ -n "$MAIN" ] || exit 128\nprintf \'%s\\trefs/heads/main\\n\' "$MAIN"\n', { mode: 0o755 });
+    const output = path.join(dir, 'output');
+    writeFileSync(output, '');
+    const r = spawnSync('bash', ['-e', '-c', script], {
+      cwd: dir, encoding: 'utf8', env: { PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, GITHUB_OUTPUT: output, RUNNER_TEMP: dir, ...env },
+    });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, output: readFileSync(output, 'utf8') };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+};
+
+test('the source step resolves only a successful CI push run on main of this repository, for that commit', () => {
+  const script = stepRun(source, 'Resolve the tested CI run and its commit');
+  assert.ok(script);
+  const sha = 'a'.repeat(40);
+  const other = 'b'.repeat(40);
+  const ciRun = (id, extra = {}) => ({ id, run_number: id, path: '.github/workflows/ci.yml', event: 'push', head_branch: 'main', head_sha: sha,
+    head_repository: { full_name: 'o/r' }, status: 'completed', conclusion: 'success', ...extra });
+  const fixtures = (runs, list = runs) => Object.fromEntries([['fixtures/list.json', JSON.stringify({ workflow_runs: list })],
+    ...runs.map(r => [`fixtures/run-${r.id}.json`, JSON.stringify(r)])]);
+  const completed = { REPO: 'o/r', EVENT_NAME: 'workflow_run', RUN_ID: '41', RUN_SHA: sha };
+  const dispatch = { REPO: 'o/r', EVENT_NAME: 'workflow_dispatch', DISPATCH_SHA: sha };
+  const ok = (r, id) => {
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.output, `run=${id}\nsha=${sha}\n`);
+  };
+  ok(run(script, completed, fixtures([ciRun(41)])), 41);
+  // A dispatch takes the newest successful CI push run for main's head.
+  ok(run(script, dispatch, fixtures([ciRun(40), ciRun(43)], [ciRun(40), ciRun(43), ciRun(44, { conclusion: 'failure' }),
+    ciRun(45, { head_sha: other }), ciRun(46, { event: 'pull_request' }), ciRun(47, { path: '.github/workflows/pages.yml' })])), 43);
+  // The run is read again whatever the event said: anything but CI's successful push to main of this repository, for that
+  // commit, blocks.
+  const bad = [{ conclusion: 'failure' }, { status: 'in_progress' }, { event: 'pull_request' }, { event: 'merge_group' },
+    { head_branch: 'dev' }, { head_sha: other }, { head_repository: { full_name: 'fork/r' } }, { path: '.github/workflows/pages.yml' }];
+  for (const extra of bad) {
+    const r = run(script, completed, fixtures([ciRun(41, extra)]));
+    assert.notEqual(r.status, 0, JSON.stringify(extra));
+    assert.equal(r.output, '', JSON.stringify(extra));
+  }
+  for (const env of [{ ...completed, RUN_ID: '' }, { ...completed, RUN_ID: '41; x' }, { ...completed, RUN_SHA: sha.toUpperCase() },
+    { ...completed, RUN_SHA: '' }, { ...completed, RUN_ID: '42' }, { ...dispatch, DISPATCH_SHA: `${sha}\n` }]) {
+    assert.notEqual(run(script, env, fixtures([ciRun(41)])).status, 0, JSON.stringify(env));
+  }
+  // A dispatch with no successful CI push run for main's head blocks.
+  for (const list of [[], [ciRun(40, { conclusion: 'failure' })], [ciRun(40, { head_sha: other })]]) {
+    const r = run(script, dispatch, fixtures(list.filter(r => r.conclusion === 'success'), list));
+    assert.notEqual(r.status, 0, JSON.stringify(list));
+    assert.match(r.stdout, /^source: blocked/m);
+  }
+});
+
+test('the recorded build digest must be exactly 64 lowercase hex digits and a newline, in a regular file', () => {
+  const script = stepRun(build, 'Read the recorded build digest');
+  assert.ok(script);
+  const file = `${AIRIG}/ci/pages-build-digest/build-digest.txt`;
+  const digest = 'c'.repeat(64);
+  const good = run(script, {}, { [file]: `${digest}\n` });
+  assert.equal(good.status, 0, good.stdout);
+  assert.equal(good.output, `digest=${digest}\n`);
+  for (const body of [`${digest}`, `${digest}\n\n`, `${'C'.repeat(64)}\n`, `${'c'.repeat(63)}\n\n`, `${'c'.repeat(63)}g\n`, '', `${digest} \n`]) {
+    const r = run(script, {}, { [file]: body });
+    assert.notEqual(r.status, 0, JSON.stringify(body));
+    assert.equal(r.output, '');
+  }
+  assert.notEqual(run(script, {}, {}).status, 0, 'missing');
+  assert.notEqual(run(script, {}, { 'real.txt': `${digest}\n`, [file]: { symlink: '../../../real.txt' } }).status, 0, 'a symlink');
+});
+
+test('the upload goes on only while the commit is main\'s head; a moved main skips it, an unreadable main blocks', () => {
+  const script = stepRun(build, 'Deploy only while the commit is main\'s head');
+  assert.ok(script);
+  const sha = 'd'.repeat(40);
+  const same = run(script, { SOURCE_SHA: sha, MAIN: sha });
+  assert.equal(same.status, 0);
+  assert.equal(same.output, 'current=true\n');
+  const moved = run(script, { SOURCE_SHA: sha, MAIN: 'e'.repeat(40) });
+  assert.equal(moved.status, 0);
+  assert.equal(moved.output, 'current=false\n');
+  assert.match(moved.stdout, /main has moved on/);
+  for (const main of ['', 'zz']) {
+    const r = run(script, { SOURCE_SHA: sha, MAIN: main });
+    assert.notEqual(r.status, 0, main);
+    assert.equal(r.output, '');
+  }
 });
