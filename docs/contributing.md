@@ -130,14 +130,29 @@ Three Node test files compare the built Substance package with the inventories a
   - Manifest: Substance's manifest declares the same class with the public and protected members (kind, type text,
     default, static, privacy, attribute, reflection, parameters, return type), attributes and events that Material's
     manifest records, flattened along its superclasses. Private members are not compared (the count is printed).
-  - `.d.ts`: TypeScript consumers compile against the `.d.ts`, so every member Material's `.d.ts` declares with a type
-    on the tag class (inherited ones, mixin members, and the custom element and Lit callbacks the analyzer's deny-lists
-    drop from the manifests included) is compared with Substance's built `.d.ts` by TypeScript's checker (strict,
-    strictNullChecks, strictFunctionTypes). Member rule: the same member on the same side (instance or static), the
-    same kind (method, accessor or field), optional, readonly, public or protected and abstract alike; a property's
-    type and any setter's type; a method's every overload, with its this parameter, each parameter (type, optional,
-    rest), its type predicate and its return type compared separately. The class itself must be abstract alike and
-    have the same constructors. A member missing from Substance's `.d.ts` is a difference.
+  - `.d.ts`: TypeScript consumers compile against the `.d.ts`, so Substance's built `.d.ts` is compared with Material's
+    by TypeScript's checker (strict, strictNullChecks, strictFunctionTypes). The comparison covers every member
+    Material's `.d.ts` declares with a type on the tag class: inherited ones, mixin members, and the custom element and
+    Lit callbacks that the analyzer's deny-lists drop from the manifests. A member missing from Substance's `.d.ts` is
+    a difference. The declaration properties compared:
+    - Key: the same member name on the same side (instance or static), with the key resolved. A unique symbol key is
+      that symbol: each package's own at the same module path, or the same lib symbol, such as `Symbol.iterator`. A
+      string key is not a symbol key with the same text (`"[MARK]"` is not `[MARK]`), and a constant of a literal
+      type is its value. Two members with one key are a difference.
+    - Kind: method or property, and for a property, a field or an accessor (getter, setter, or both).
+    - Modifiers: optional, readonly (a getter without a setter is readonly), public, protected or private (for an
+      accessor, the getter's and the setter's each), and abstract.
+    - Types: a property's type, and a setter's type. A method's overloads, in order, each with abstract, its type
+      parameters, its this parameter, each parameter (type, optional, rest), its type predicate (kind, parameter,
+      type) and its return type, compared separately because method parameters are bivariant. A signature's type
+      parameters pair by position, with modifiers (`const`, `in`, `out`), constraint and default compared.
+    - Polymorphic `this`: TypeScript reads `this` in a member as the class, so a member declared with `this` is
+      compared a second time as declared. There `this` matches only `this`.
+    - The class itself (key `new`): abstract, and its constructors, each with its accessibility (an implicit
+      constructor has its base class's) and the signature parts above. Call signatures merged into the class, and the
+      index signatures of its instances and of its static side.
+    - The tag map (key `tag map`): the tag module's `declare global` maps the tag to its class in
+      `HTMLElementTagNameMap`, the same way as Material's (not optional, not readonly).
   - Types are compared form by form from an explicit list, walking every position of both types. `any`, `unknown` and
     `never` must occur alike at every occurrence (no escape), mutual assignability is used only between primitives
     and literals, and a form not on the list is a difference that names it (fail closed). The forms handled:
@@ -145,7 +160,9 @@ Three Node test files compare the built Substance package with the inventories a
     - Primitives and literals (string, number, bigint, boolean and enum).
     - Unique symbols: each package's own at the same module path.
     - Unions and intersections: matched member by member.
-    - Type parameters, indexed access and template literal types: only the same type, so a generic method fails.
+    - Polymorphic `this`: only `this`.
+    - Type parameters: the same one, or the other signature's at the same position. Indexed access and template
+      literal types: only the same type.
     - Alias instantiations: the same alias with equivalent arguments, or else what the alias stands for.
     - Generic references (`Array`, `Promise`, lit's `PropertyValueMap`) and tuples: the same declaration with each
       argument or element equivalent.
@@ -155,11 +172,19 @@ Three Node test files compare the built Substance package with the inventories a
     - Interfaces from outside both packages, such as `HTMLElement`: only themselves.
     - Interfaces each package declares at the same module path, and object types (type literals, function types,
       object literals, and mapped types such as `Record` and `Partial`): compared by structure. That means the same
-      properties, each by the member rule, plus the same call, construct and index signatures.
+      properties (by key and by the member rule), the same call and construct signatures (as above, abstract
+      included), and the same index signatures (key type, readonly, type).
 
     For these members the manifest's type, parameter and return text is not compared. Members Material's `.d.ts` does
-    not declare keep that comparison. Out of scope: generic methods, which fail, and the variance of a class's own
-    type parameters.
+    not declare keep that comparison. Not compared:
+    - parameter and type parameter names, and documentation;
+    - members a tag class inherits from outside Material's package (LitElement's and `HTMLElement`'s), and global
+      augmentations other than the tag map (Material's menu adds popover members to `HTMLElement`);
+    - the types of exports reached through no tag class member (the import surface gate compares their names);
+    - the variance annotations of a generic interface's own type parameters.
+
+    These fail: a generic tag class, a member inherited through a generic base and declared with `this`, and a class
+    or a unique symbol declared at another module path than Material's.
   - Material's manifest records no members of mixins (the form API from `labs/behaviors`: `disabled`, `form`, `labels`,
     `checkValidity`, `static formAssociated`, ...). For those, presence only is checked at run time: every name on
     Material's class (prototype chain and statics below LitElement) must be on Substance's class or in its manifest,

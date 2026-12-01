@@ -222,12 +222,25 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   Material's `.d.ts` declares with a type on the tag class (inherited ones, mixin members, and the custom element and Lit
 //   callbacks the deny-lists drop from the manifests included; private members have no type there),
 //   `declarationChecks` (tests/api/support.mjs) reads Substance's built `.d.ts` and Material's in one TypeScript program
-//   (strict, strictNullChecks, strictFunctionTypes). The member rule: the same member on the same side (instance or
-//   static); the same kind (method, accessor or field); optional, readonly, public or protected, and abstract alike; for
-//   a property its type and any setter's type; for a method each overload's this parameter, every parameter (type,
-//   optional, rest), type predicate and return type, each separately. The class itself (key `new`): abstract alike and
-//   the same constructors. A difference anywhere, a member missing from Substance's `.d.ts`, or a `.d.ts` comparison
-//   missing for a tag, is a difference.
+//   (strict, strictNullChecks, strictFunctionTypes). A member missing from Substance's `.d.ts`, or a `.d.ts` comparison
+//   missing for a tag, is a difference. The declaration properties compared (the member rule):
+//   - key: the same name on the same side (instance or static), resolved: a unique symbol key is that symbol (each
+//     package's own at the same module path, or the same lib symbol); a string key is not a symbol key of the same text
+//     and is quoted when it could read as one; a constant of a literal type is its value; a key two members share fails;
+//   - kind: method or property; field or accessor (getter, setter or both);
+//   - modifiers: optional, readonly (a getter alone is readonly), public, protected or private (an accessor's getter and
+//     setter each), abstract;
+//   - types: a property's type and any setter's type; a method's overloads in order, each with abstract, its type
+//     parameters (paired by position: modifiers const, in and out, constraint, default), its this parameter, every
+//     parameter (type, optional, rest), its type predicate (kind, parameter, type) and its return type, separately
+//     (method parameters are bivariant even under strictFunctionTypes);
+//   - polymorphic this: TypeScript reads a member with this replaced by the class, so a member declared with `this` is
+//     compared again as declared, where this only matches this;
+//   - the class itself (key `new`): abstract; its constructors, each with its accessibility (an implicit one has its
+//     base class's) and the signature parts above; call signatures merged into it; the index signatures of its instances
+//     and of its static side;
+//   - the tag map (key `tag map`): the tag module's `declare global` maps the tag to its class in HTMLElementTagNameMap
+//     (not optional, not readonly), as Material's does.
 //   Types are compared form by form, an explicit list; mutual assignability is used only between primitives and
 //   literals (it lets any match everything and compares method parameters bivariantly), and every position of both
 //   types is walked: any, unknown and never are counted at every occurrence and must occur alike (there is no escape),
@@ -237,8 +250,9 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //     boolean, enum): mutually assignable;
 //   - unique symbol: each package's own at the same module path;
 //   - union, intersection: each member matches one on the other side;
-//   - type parameter, indexed access, template literal: only the same type (each package's generic signatures have
-//     their own type parameters, so a generic method fails);
+//   - polymorphic this: only this;
+//   - type parameter: the same one, or the other signature's at the same position; indexed access, template literal:
+//     only the same type;
 //   - alias instantiation: the same alias with equivalent arguments, else compared as the type it stands for;
 //   - generic reference (Array, Promise, lit's PropertyValueMap) and tuple: the same declaration (for a tuple: arity,
 //     optional and rest elements, readonly), each type argument or element equivalent;
@@ -249,12 +263,17 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   - interface: one from outside both packages (HTMLElement) only itself; one each package declares at the same module
 //     path, by structure;
 //   - object type (type literal, function type, object literal) and mapped type (Record, Partial): by structure.
-//   By structure: the same properties, each by the member rule; the same call and construct signatures; the same index
-//   signatures (key type, readonly, type). A pair of types already being compared further up is taken as equivalent
-//   (the comparison in progress inspects all of it); past the depth bound, types are not equivalent.
+//   By structure: the same properties (by key, each by the member rule); the same call and construct signatures (as
+//   above, abstract included); the same index signatures (key type, readonly, type). A pair of types already being
+//   compared further up is taken as equivalent (the comparison in progress inspects all of it); past the depth bound,
+//   types are not equivalent.
 //   For these members the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does
-//   not declare keep the manifest text comparison. Out of scope: generic methods (they fail, see above) and the
-//   variance of a class's own type parameters.
+//   not declare keep the manifest text comparison. Not compared: parameter and type parameter names, documentation;
+//   members inherited from outside Material's package (LitElement's, HTMLElement's) and global augmentations other than
+//   the tag map; the types of exports no tag class member reaches (the import surface gate compares their names); the
+//   variance annotations of a generic interface's own type parameters. These fail: a generic tag class, a member
+//   inherited through a generic base and declared with `this`, a class or unique symbol declared at another module path
+//   than Material's.
 // - `readonly` is compared only where Material's manifest records it (its generator writes no `readonly` at 2.5.0).
 // - An attribute's `default` is the analyzer's copy of its field's default (compared on the member); it is checked to equal
 //   that field's default instead of being compared with Material, which records none on attributes.

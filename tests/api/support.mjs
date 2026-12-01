@@ -218,8 +218,9 @@ export const DECLARATION_OPTIONS = Object.freeze({ strict: true, strictNullCheck
  * The `.d.ts` comparison (spec section 6.3; the rule is in tests/api/gates.mjs): reads each tag class from Material's `.d.ts`
  * (`materialBase`) and from the candidate's (`candidateBase`, the same module paths) in one TypeScript program, and compares
  * every member Material's `.d.ts` declares with a type on that class, inherited ones included, the custom element and Lit
- * callbacks included. Returns tag -> member key (`name`, `static name`, `[symbol]`) -> null when the candidate's member
- * matches, else the difference as text. `gated`: the tags not pending in the manifest gate, whose classes a type may name
+ * callbacks included, and the class itself and its tag map entry. Returns tag -> key (`name`, `static name`, `[symbol]`,
+ * `new`: the class itself, `tag map`: its HTMLElementTagNameMap entry) -> null when the candidate's matches, else the
+ * difference as text. `gated`: the tags not pending in the manifest gate, whose classes a type may name
  * without their members being compared there again.
  */
 export function declarationChecks(materialBase, candidateBase, tags, gated) {
@@ -232,10 +233,29 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   const checker = program.getTypeChecker();
   for (const [k, v] of Object.entries(DECLARATION_OPTIONS)) if (program.getCompilerOptions()[k] !== v) throw new Error(`api: ${k}`);
   const within = (base, d) => !path.relative(base, d.getSourceFile().fileName).startsWith('..');
+  // A property's key, resolved: a symbol key (TypeScript names it `__@...`) is `[<the computed name's text>]`, and which
+  // symbol it is (`keySymbol`) is compared by `member`; a string or number key is its name, quoted when it starts like a
+  // symbol key or a quoted one (`"[MARK]"` is not `[MARK]`). A symbol key with no computed name to resolve it by keeps
+  // TypeScript's own name, which is the symbol's identity.
+  const computedName = symbol => (symbol.declarations ?? []).map(d => d.name).find(n => n && ts.isComputedPropertyName(n));
+  const symbolKey = symbol => String(symbol.escapedName).startsWith('__@');
   const keyOf = symbol => {
-    const name = symbol.declarations?.[0]?.name;
-    return name && ts.isComputedPropertyName(name) ? name.getText() : symbol.name;
+    if (!symbolKey(symbol)) return /^["[]/.test(symbol.name) ? JSON.stringify(symbol.name) : symbol.name;
+    const name = computedName(symbol);
+    return name ? name.getText() : String(symbol.escapedName);
   };
+  const keySymbol = symbol => {
+    const name = symbolKey(symbol) && computedName(symbol);
+    const type = name && checker.getTypeAtLocation(name.expression);
+    return type && type.flags & ts.TypeFlags.UniqueESSymbol ? type.symbol : null;
+  };
+  // Properties by key; a key two properties share cannot be compared (`ambiguous`).
+  const byKey = list => {
+    const out = new Map();
+    for (const p of list) out.set(keyOf(p), out.has(keyOf(p)) ? AMBIGUOUS : p);
+    return out;
+  };
+  const AMBIGUOUS = Symbol('ambiguous key');
   // The tag's class as the package's tag module exports it, or null.
   const classIn = (base, t) => {
     const sf = program.getSourceFile(dts(base, t.module));
@@ -249,7 +269,7 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     if (!cls) return null;
     const out = new Map([['new', cls]]);
     for (const [prefix, type] of [['', checker.getDeclaredTypeOfSymbol(cls)], ['static ', checker.getTypeOfSymbol(cls)]]) {
-      for (const symbol of type.getProperties()) out.set(`${prefix}${keyOf(symbol)}`, symbol);
+      for (const [key, symbol] of byKey(type.getProperties())) out.set(`${prefix}${key}`, symbol);
     }
     return out;
   };
@@ -274,6 +294,8 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   // Forms compared only as the same type: one type parameter (a generic signature's are each package's own, so a
   // generic method fails), one indexed access, one template literal type (TypeScript interns them).
   const IDENTICAL = F.TypeParameter | F.IndexedAccess | F.TemplateLiteral;
+  // The type parameters of the signatures being compared, each paired with the other side's at the same position.
+  const paired = new Map();
   if (typeof ts.getCheckFlags !== 'function') throw new Error('api: typescript has no getCheckFlags');
   const target = t => (t.objectFlags & O.Reference ? t.target : t);
   // A reference's type arguments; a class or interface's own declared type (its target) has none but its `this` type.
@@ -294,7 +316,9 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   // An object type with no name of its own: a type literal, a function type, an object literal, a mapped type
   // (Record<string, T>, Partial<T>), or an instantiation of one (lit's TemplateResult<1>).
   const anonymous = t => !!(t.objectFlags & (O.Anonymous | O.Mapped | O.ObjectLiteral)) && !(target(t).symbol?.flags & S.Class);
-  const pkgInterface = t => !!(target(t).symbol?.flags & S.Interface) && placeOf(target(t).symbol) !== null;
+  // An interface either package declares (not a class an interface merges into: a class is compared by its own rule).
+  const pkgInterface = t => !!(target(t).symbol?.flags & S.Interface) && !(target(t).symbol.flags & S.Class)
+    && placeOf(target(t).symbol) !== null;
   // The type forms the comparison handles, each by its own rule in `equivalent` (the list is in tests/api/gates.mjs); any
   // other form is a difference that names it (fail closed).
   const formOf = t => {
@@ -304,7 +328,7 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     if (t.flags & LITERAL) return 'literal';
     if (t.flags & F.UniqueESSymbol) return 'unique symbol';
     if (t.flags & F.Intersection) return 'intersection';
-    if (t.flags & F.TypeParameter) return 'type parameter';
+    if (t.flags & F.TypeParameter) return t.isThisType ? 'this' : 'type parameter';
     if (t.flags & F.IndexedAccess) return 'indexed access';
     if (t.flags & F.TemplateLiteral) return 'template literal';
     if (!(t.flags & F.Object)) return null;
@@ -379,7 +403,9 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   // Equivalent types, form by form (`formOf`); mutual assignability is used only between primitives and literals, since
   // it lets any match everything and compares method parameters bivariantly:
   // - any, unknown and never only match themselves; a package's unique symbol matches the other's at the same path;
-  // - a type parameter, an indexed access or a template literal type only matches the same type;
+  // - polymorphic this only matches this (each is the type of the object the member is read from);
+  // - a type parameter matches the same one or the other signature's at the same position (`signatureList`); an
+  //   indexed access or a template literal type only matches the same type;
   // - unions and intersections: each member matches one on the other side;
   // - one generic declaration (Array, Promise, a tuple, lit's PropertyValueMap) with each type argument equivalent;
   //   one type alias with equivalent arguments; else an alias is compared by what it stands for;
@@ -401,6 +427,8 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     }
     if (a.isUnion() || b.isUnion()) return a.isUnion() && b.isUnion() && matched(a.types, b.types, depth);
     if (a.isIntersection() || b.isIntersection()) return a.isIntersection() && b.isIntersection() && matched(a.types, b.types, depth);
+    if (a.isThisType || b.isThisType) return !!a.isThisType && !!b.isThisType;
+    if (a.flags & F.TypeParameter && paired.get(a) === b) return true;
     const [fa, fb] = [formOf(a), formOf(b)];
     if (fa === null || fb === null || a.flags & IDENTICAL || b.flags & IDENTICAL) return false;
     if ((fa === 'primitive' || fa === 'literal') && (fb === 'primitive' || fb === 'literal')) {
@@ -418,8 +446,9 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
       if (tag !== undefined && gated.has(tag)) return true;
       return assuming(a, b, () => {
         const [want, got] = (sa.declarations ?? []).some(d => within(materialBase, d)) ? [a, b] : [b, a];
-        const theirs = new Map(got.getProperties().map(p => [keyOf(p), p]));
-        return want.getProperties().filter(declares).every(x => compare(x, theirs.get(keyOf(x))) === null);
+        const theirs = byKey(got.getProperties());
+        const ours = byKey(want.getProperties());
+        return [...ours.values()].every(x => x !== AMBIGUOUS && (!declares(x) || compare(x, theirs.get(keyOf(x))) === null));
       });
     }
     const interfaces = !anonymous(a) && !anonymous(b) && sa?.flags & S.Interface && sb?.flags & S.Interface && corresponds(sa, sb);
@@ -437,24 +466,28 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
       assumed.get(a).delete(b);
     }
   }
-  // Two object types by structure: the same properties, each by the member rule (kind, optional, readonly, public or
-  // protected, a method's parameters and return separately); the same call and construct signatures, each parameter and
-  // return separately; the same index signatures (key type, readonly, type).
+  // Two object types by structure: the same properties (by key, each by the member rule); the same call and construct
+  // signatures (`signatureList`); the same index signatures (key type, readonly, type).
   function structure(a, b, depth) {
-    const props = t => new Map(t.getProperties().map(p => [keyOf(p), p]));
-    const [pa, pb] = [props(a), props(b)];
+    const [pa, pb] = [byKey(a.getProperties()), byKey(b.getProperties())];
     if (pa.size !== pb.size) return false;
     for (const [key, x] of pa) {
       const y = pb.get(key);
-      if (!y) return false;
+      if (!y || x === AMBIGUOUS || y === AMBIGUOUS) return false;
       if (x !== y && member(x, y, depth + 1) !== null) return false;
     }
     for (const kind of [ts.SignatureKind.Call, ts.SignatureKind.Construct]) {
       if (signatureList(checker.getSignaturesOfType(a, kind), checker.getSignaturesOfType(b, kind), depth + 1) !== null) return false;
     }
     const [ia, ib] = [checker.getIndexInfosOfType(a), checker.getIndexInfosOfType(b)];
-    return ia.length === ib.length && ia.every(x => ib.some(y => x.isReadonly === y.isReadonly
-      && equivalent(x.keyType, y.keyType, depth + 1) && same(x.type, y.type, depth + 1)));
+    return indexDiff(ia, ib, depth + 1) === null;
+  }
+  // Index signatures: the same number, each matching one by key type, readonly and type.
+  function indexDiff(ia, ib, depth) {
+    const text = list => list.map(x => `${x.isReadonly ? 'readonly ' : ''}[${str(x.keyType)}]: ${str(x.type)}`).join(', ') || 'none';
+    const ok = ia.length === ib.length && ia.every(x => ib.some(y => x.isReadonly === y.isReadonly
+      && equivalent(x.keyType, y.keyType, depth) && same(x.keyType, y.keyType, depth) && same(x.type, y.type, depth)));
+    return ok ? null : `index signatures ${text(ib)} != ${text(ia)}`;
   }
   // Equivalent, with the same escapes at every position and every form handled on both sides.
   const sameOrWhy = (a, b, depth = 0) => {
@@ -478,11 +511,29 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   };
   const optional = symbol => (symbol.flags & S.Optional) !== 0;
   const isMethod = symbol => (symbol.flags & S.Method) !== 0;
-  // An accessor (get or set) or a field: overriding one with the other is an error for a subclass (TS2610, TS2611).
-  const accessor = symbol => (symbol.declarations ?? []).some(d => ts.isGetAccessorDeclaration(d) || ts.isSetAccessorDeclaration(d));
+  // A field, or an accessor with a getter, a setter or both: overriding one with another is an error for a subclass
+  // (TS2610, TS2611), and a getter alone is read-only.
+  const accessor = symbol => {
+    const decls = symbol.declarations ?? [];
+    const parts = [decls.some(ts.isGetAccessorDeclaration) && 'get', decls.some(ts.isSetAccessorDeclaration) && 'set'].filter(Boolean);
+    return parts.length ? `accessor (${parts.join(' ')})` : 'field';
+  };
+  const accessOf = flags => `${flags & M.Private ? 'private' : flags & M.Protected ? 'protected' : 'public'}${flags & M.Abstract ? ' abstract' : ''}`;
+  // Public, protected or private, and abstract: of the member, and of a getter and a setter each.
   const access = symbol => {
-    const flags = ts.getDeclarationModifierFlagsFromSymbol(symbol);
-    return `${flags & M.Private ? 'private' : flags & M.Protected ? 'protected' : 'public'}${flags & M.Abstract ? ' abstract' : ''}`;
+    const decls = (symbol.declarations ?? []).filter(d => ts.isGetAccessorDeclaration(d) || ts.isSetAccessorDeclaration(d));
+    if (!decls.length) return accessOf(ts.getDeclarationModifierFlagsFromSymbol(symbol));
+    return [...new Set(decls.map(d => `${ts.isGetAccessorDeclaration(d) ? 'get' : 'set'} ${accessOf(ts.getCombinedModifierFlags(d))}`))].sort().join(', ');
+  };
+  // Polymorphic this: TypeScript reads a class's or interface's members with this replaced by that type, so a member
+  // declared with `this` (anywhere in its declaration) is also compared as declared, where this stays this.
+  const hasThis = symbol => (symbol.declarations ?? []).some(function find(n) {
+    return n.kind === ts.SyntaxKind.ThisType || !!ts.forEachChild(n, find);
+  });
+  const declared = symbol => {
+    let s = symbol;
+    while (s.links?.target) s = s.links.target;
+    return s;
   };
   const setterType = symbol => {
     const set = (symbol.declarations ?? []).find(d => ts.isSetAccessorDeclaration(d) && d.parameters[0]?.type);
@@ -494,49 +545,96 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
   };
   const paramRest = p => { const d = p.valueDeclaration; return !!d && ts.isParameter(d) && !!d.dotDotDotToken; };
   const predicate = p => (p ? checker.typePredicateToString(p) : 'none');
-  // Signatures: every overload, each parameter's type, optionality and rest-ness separately, any type predicate, and the
-  // return type (parameters are bivariant for methods even under strictFunctionTypes, so whole-signature assignability
-  // would be too weak).
+  // Signatures: every overload in order, each with abstract (a construct signature), a constructor's accessibility, its
+  // type parameters, this parameter, each parameter's type, optionality and rest-ness separately, any type predicate, and
+  // the return type (parameters are bivariant for methods even under strictFunctionTypes, so whole-signature
+  // assignability would be too weak).
   function signatureList(a, b, depth = 0) {
     if (a.length !== b.length) return `signatures ${b.length} != ${a.length}`;
     for (let i = 0; i < a.length; i++) {
       const at = i ? ` (overload ${i + 1})` : '';
-      const pa = a[i].getParameters();
-      const pb = b[i].getParameters();
-      if (pa.length !== pb.length) return `parameters${at} ${pb.length} != ${pa.length}`;
-      if ((a[i].getTypeParameters()?.length ?? 0) !== (b[i].getTypeParameters()?.length ?? 0)) return `type parameters${at}`;
-      const [ta, tb] = [a[i].thisParameter, b[i].thisParameter];
-      if (!!ta !== !!tb) return `this parameter${at} ${tb ? 'declared' : 'missing'}`;
-      if (ta) {
-        const d = typeDiff(`this parameter${at}`, checker.getTypeOfSymbol(ta), checker.getTypeOfSymbol(tb), depth);
+      if (a[i].getParameters().length !== b[i].getParameters().length) return `parameters${at} ${b[i].getParameters().length} != ${a[i].getParameters().length}`;
+      const [abstractA, abstractB] = [!!(a[i].flags & ts.SignatureFlags.Abstract), !!(b[i].flags & ts.SignatureFlags.Abstract)];
+      if (abstractA !== abstractB) return `abstract${at} ${abstractB} != ${abstractA}`;
+      if (signatureAccess(a[i]) !== signatureAccess(b[i])) return `access${at} ${signatureAccess(b[i])} != ${signatureAccess(a[i])}`;
+      const [tpa, tpb] = [a[i].getTypeParameters() ?? [], b[i].getTypeParameters() ?? []];
+      if (tpa.length !== tpb.length) return `type parameters${at} ${tpb.length} != ${tpa.length}`;
+      tpa.forEach((x, j) => paired.set(x, tpb[j]));
+      try {
+        const d = typeParameterDiff(tpa, tpb, at, depth) ?? signatureBody(a[i], b[i], at, depth);
         if (d) return d;
+      } finally {
+        tpa.forEach(x => paired.delete(x));
       }
-      for (let j = 0; j < pa.length; j++) {
-        const name = `parameter ${j + 1}${at}`;
-        if (paramOptional(pa[j]) !== paramOptional(pb[j])) return `${name} optional ${paramOptional(pb[j])} != ${paramOptional(pa[j])}`;
-        if (paramRest(pa[j]) !== paramRest(pb[j])) return `${name} rest ${paramRest(pb[j])} != ${paramRest(pa[j])}`;
-        const d = typeDiff(name, checker.getTypeOfSymbol(pa[j]), checker.getTypeOfSymbol(pb[j]), depth);
-        if (d) return d;
-      }
-      const [qa, qb] = [checker.getTypePredicateOfSignature(a[i]), checker.getTypePredicateOfSignature(b[i])];
-      if (!!qa !== !!qb || (qa && (qa.kind !== qb.kind || qa.parameterIndex !== qb.parameterIndex || !qa.type !== !qb.type))) {
-        return `type predicate${at} ${predicate(qb)} != ${predicate(qa)}`;
-      }
-      if (qa?.type) {
-        const d = typeDiff(`type predicate${at}`, qa.type, qb.type, depth);
-        if (d) return d;
-      }
-      const d = typeDiff(`return${at}`, a[i].getReturnType(), b[i].getReturnType(), depth);
-      if (d) return d;
     }
     return null;
   }
+  // A constructor's accessibility; an implicit one has its base class constructor's (TypeScript reads it from there).
+  function signatureAccess(sig) {
+    const d = sig.declaration;
+    return d && ts.isConstructorDeclaration(d) ? accessOf(ts.getCombinedModifierFlags(d)) : 'public';
+  }
+  // Type parameters at the same positions: each one's modifiers (const, in, out), constraint and default, with the pairs
+  // in `paired`.
+  const typeParameterModifiers = tp => (tp.symbol?.declarations ?? []).flatMap(d => (d.modifiers ?? []).map(m => ts.tokenToString(m.kind)))
+    .sort().join(' ') || 'none';
+  function typeParameterDiff(tpa, tpb, at, depth) {
+    for (let j = 0; j < tpa.length; j++) {
+      const [ma, mb] = [typeParameterModifiers(tpa[j]), typeParameterModifiers(tpb[j])];
+      if (ma !== mb) return `type parameter ${j + 1}${at} modifiers ${mb} != ${ma}`;
+      for (const [what, get] of [['constraint', t => t.getConstraint()], ['default', t => t.getDefault()]]) {
+        const [x, y] = [get(tpa[j]), get(tpb[j])];
+        if (!x !== !y) return `type parameter ${j + 1}${at} ${what} ${y ? 'declared' : 'missing'}`;
+        const d = x ? typeDiff(`type parameter ${j + 1}${at} ${what}`, x, y, depth) : null;
+        if (d) return d;
+      }
+    }
+    return null;
+  }
+  // One signature's this parameter, parameters (optional, rest, type), type predicate and return type.
+  function signatureBody(sa, sb, at, depth) {
+    const [pa, pb] = [sa.getParameters(), sb.getParameters()];
+    const [ta, tb] = [sa.thisParameter, sb.thisParameter];
+    if (!!ta !== !!tb) return `this parameter${at} ${tb ? 'declared' : 'missing'}`;
+    if (ta) {
+      const d = typeDiff(`this parameter${at}`, checker.getTypeOfSymbol(ta), checker.getTypeOfSymbol(tb), depth);
+      if (d) return d;
+    }
+    for (let j = 0; j < pa.length; j++) {
+      const name = `parameter ${j + 1}${at}`;
+      if (paramOptional(pa[j]) !== paramOptional(pb[j])) return `${name} optional ${paramOptional(pb[j])} != ${paramOptional(pa[j])}`;
+      if (paramRest(pa[j]) !== paramRest(pb[j])) return `${name} rest ${paramRest(pb[j])} != ${paramRest(pa[j])}`;
+      const d = typeDiff(name, checker.getTypeOfSymbol(pa[j]), checker.getTypeOfSymbol(pb[j]), depth);
+      if (d) return d;
+    }
+    const [qa, qb] = [checker.getTypePredicateOfSignature(sa), checker.getTypePredicateOfSignature(sb)];
+    if (!!qa !== !!qb || (qa && (qa.kind !== qb.kind || qa.parameterIndex !== qb.parameterIndex || !qa.type !== !qb.type))) {
+      return `type predicate${at} ${predicate(qb)} != ${predicate(qa)}`;
+    }
+    if (qa?.type) {
+      const d = typeDiff(`type predicate${at}`, qa.type, qb.type, depth);
+      if (d) return d;
+    }
+    return typeDiff(`return${at}`, sa.getReturnType(), sb.getReturnType(), depth);
+  }
   const callSignatures = symbol => checker.getSignaturesOfType(checker.getTypeOfSymbol(symbol), ts.SignatureKind.Call);
-  // The member rule: kind (method, accessor or field), optional, readonly, public or protected (and abstract), and the
-  // types: a method's signatures, a property's type and any setter's type.
+  // The member rule: the key (a symbol key's symbol), kind (method; accessor with getter, setter or both; field),
+  // optional, readonly, public, protected or private (an accessor's getter and setter each) and abstract, and the types:
+  // a method's signatures, a property's type and any setter's type; a member declared with `this`, again as declared.
   function member(want, got, depth = 0) {
+    const [ka, kb] = [keySymbol(want), keySymbol(got)];
+    const keyText = k => (k ? `symbol ${k.name}${placeOf(k) ? ` in ${placeOf(k)}` : ''}` : 'not a unique symbol');
+    if (!!ka !== !!kb || (ka && !corresponds(ka, kb))) return `key ${keyText(kb)} != ${keyText(ka)}`;
+    const d = memberAsRead(want, got, depth);
+    if (d || !(hasThis(want) || hasThis(got))) return d;
+    const [dw, dg] = [declared(want), declared(got)];
+    if (dw === want && dg === got) return null;
+    const asDeclared = memberAsRead(dw, dg, depth);
+    return asDeclared && `as declared (polymorphic this): ${asDeclared}`;
+  }
+  function memberAsRead(want, got, depth) {
     if (isMethod(want) !== isMethod(got)) return `kind ${isMethod(got) ? 'method' : 'property'} != ${isMethod(want) ? 'method' : 'property'}`;
-    if (accessor(want) !== accessor(got)) return `kind ${accessor(got) ? 'accessor' : 'field'} != ${accessor(want) ? 'accessor' : 'field'}`;
+    if (accessor(want) !== accessor(got)) return `kind ${accessor(got)} != ${accessor(want)}`;
     if (optional(want) !== optional(got)) return `optional ${optional(got)} != ${optional(want)}`;
     if (readonly(want) !== readonly(got)) return `readonly ${readonly(got)} != ${readonly(want)}`;
     if (access(want) !== access(got)) return `${access(got)} != ${access(want)}`;
@@ -551,12 +649,35 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     if (!got || !(got.declarations ?? []).some(typed)) return 'missing from the .d.ts';
     return member(want, got);
   };
-  // The class itself: abstract or not, and its constructors (each parameter and the return separately).
+  // The class itself: abstract or not; its constructors (accessibility, each parameter and the return separately); call
+  // signatures merged into its instance or static side; the index signatures of its instances and its static side.
   const construction = (want, got) => {
     const abstract = cls => !!(cls.declarations ?? []).some(d => ts.getCombinedModifierFlags(d) & M.Abstract);
     if (abstract(want) !== abstract(got)) return `abstract ${abstract(got)} != ${abstract(want)}`;
-    const ctors = cls => checker.getSignaturesOfType(checker.getTypeOfSymbol(cls), ts.SignatureKind.Construct);
-    return signatureList(ctors(want), ctors(got));
+    const [sw, sg] = [checker.getTypeOfSymbol(want), checker.getTypeOfSymbol(got)];
+    const [iw, ig] = [checker.getDeclaredTypeOfSymbol(want), checker.getDeclaredTypeOfSymbol(got)];
+    const C = ts.SignatureKind;
+    return signatureList(checker.getSignaturesOfType(sw, C.Construct), checker.getSignaturesOfType(sg, C.Construct))
+      ?? prefixed('call', signatureList(checker.getSignaturesOfType(iw, C.Call), checker.getSignaturesOfType(ig, C.Call)))
+      ?? prefixed('static call', signatureList(checker.getSignaturesOfType(sw, C.Call), checker.getSignaturesOfType(sg, C.Call)))
+      ?? indexDiff(checker.getIndexInfosOfType(iw), checker.getIndexInfosOfType(ig), 0)
+      ?? prefixed('static', indexDiff(checker.getIndexInfosOfType(sw), checker.getIndexInfosOfType(sg), 0));
+  };
+  const prefixed = (what, d) => (d === null ? null : `${what} ${d}`);
+  // The tag's entry in `HTMLElementTagNameMap` (what `document.createElement(tag)` returns), as the tag module's own
+  // `declare global` declares it: the class it names, or null; a duplicate or a modified entry is `undefined`.
+  const tagMapEntry = (base, t) => {
+    const sf = program.getSourceFile(dts(base, t.module));
+    const found = [];
+    const visit = n => {
+      if (ts.isPropertySignature(n) && ts.isInterfaceDeclaration(n.parent) && n.parent.name.text === 'HTMLElementTagNameMap'
+        && global(n.parent) && n.name && ts.isStringLiteral(n.name) && n.name.text === t.tag) found.push(n);
+      ts.forEachChild(n, visit);
+    };
+    if (sf) visit(sf);
+    if (!found.length) return null;
+    if (found.length > 1 || found[0].questionToken || found[0].modifiers?.length || !found[0].type) return undefined;
+    return checker.getTypeFromTypeNode(found[0].type).symbol ?? undefined;
   };
   const out = {};
   for (const t of tags) {
@@ -564,11 +685,16 @@ export function declarationChecks(materialBase, candidateBase, tags, gated) {
     if (!want) throw new Error(`api: material's .d.ts does not export ${t.class} from ${t.module}`);
     const got = membersOf(candidateBase, t);
     const checks = {};
+    const missing = `${t.module.replace(/\.js$/, '.d.ts')} does not export ${t.class}`;
     for (const [key, symbol] of want) {
+      if (symbol === AMBIGUOUS || got?.get(key) === AMBIGUOUS) { checks[key] = 'ambiguous key'; continue; }
       if (key !== 'new' && !declares(symbol)) continue;
-      const missing = `${t.module.replace(/\.js$/, '.d.ts')} does not export ${t.class}`;
       checks[key] = !got ? missing : key === 'new' ? construction(symbol, got.get('new')) : compare(symbol, got.get(key));
     }
+    const [mapWant, mapGot] = [tagMapEntry(materialBase, t), tagMapEntry(candidateBase, t)];
+    if (!mapWant || tagOf.get(mapWant) !== t.tag) throw new Error(`api: material's ${t.module} does not map ${t.tag} to its class`);
+    checks['tag map'] = mapGot && tagOf.get(mapGot) === t.tag ? null : !got ? missing
+      : `HTMLElementTagNameMap['${t.tag}'] in ${t.module.replace(/\.js$/, '.d.ts')} ${mapGot === null ? 'missing' : 'is not its class'}`;
     out[t.tag] = checks;
   }
   return out;
