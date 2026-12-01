@@ -14,7 +14,6 @@
       "MdFilledSelect",
       "MdFilledTonalIconButton",
       "MdFilterChip",
-      "MdIcon",
       "MdIconButton",
       "MdInputChip",
       "MdLinearProgress",
@@ -53,7 +52,6 @@
       "MdCircularProgress",
       "MdDialog",
       "MdFilterChip",
-      "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
       "MdOutlinedSelect",
@@ -79,9 +77,6 @@
     ],
     "fab/harness.js": [
       "FabHarness"
-    ],
-    "icon/icon.js": [
-      "MdIcon"
     ],
     "iconbutton/filled-icon-button.js": [
       "MdFilledIconButton"
@@ -165,7 +160,6 @@
     "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
-    "md-icon",
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
@@ -190,7 +184,6 @@
     "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
-    "md-icon",
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
@@ -216,7 +209,6 @@
     "md-filled-select",
     "md-filled-tonal-icon-button",
     "md-filter-chip",
-    "md-icon",
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
