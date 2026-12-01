@@ -94,3 +94,20 @@ test('checkComponent accepts a well-formed component and refuses malformed ones'
     { ...good, states: { default: {} } },
   ]) assert.throws(() => checkComponent(bad), /token-diff component/);
 });
+
+test('checkComponent accepts nested shadow and light-DOM parts and interaction states, and refuses malformed ones', () => {
+  const good = { tag: 'md-x', entries: { reference: '/a', candidate: '/b' },
+    parts: { host: {}, deep: { shadow: ['md-y', '.surface'], pseudo: '::after' }, icon: { light: '[slot=icon]' } },
+    states: { default: { markup: '<md-x></md-x>' }, hover: { markup: '<md-x></md-x>', interact: 'hover' },
+      focus: { markup: '<md-x></md-x>', interact: 'focus' }, press: { markup: '<md-x></md-x>', interact: 'press' } } };
+  assert.deepEqual(checkComponent(good), ['default', 'hover', 'focus', 'press']);
+  for (const bad of [
+    { ...good, parts: { deep: { shadow: [] } } },
+    { ...good, parts: { deep: { shadow: ['md-y', ''] } } },
+    { ...good, parts: { deep: { shadow: 1 } } },
+    { ...good, parts: { icon: { light: '' } } },
+    { ...good, parts: { icon: { light: 'i', shadow: '.x' } } },
+    { ...good, states: { default: { markup: '<md-x></md-x>', interact: 'drag' } } },
+    { ...good, states: { default: { markup: '<md-x></md-x>', other: 1 } } },
+  ]) assert.throws(() => checkComponent(bad), /token-diff component/);
+});

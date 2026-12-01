@@ -79,7 +79,11 @@ workflow and its coverage gate are documented here as the remaining gates land.
   - `<component>.diff.mjs` describes the component: entries, the parts whose computed styles are compared, the states
     its styles distinguish (including RTL where the inline direction matters), its tokens from
     `inventory/tokens.json`, tokens with no visible effect in a state (each with the state that shows it), and the
-    examples of its docs page.
+    examples of its docs page. A part may sit in a nested shadow root (`shadow: ['md-ripple', '.surface']`) or in the
+    light DOM (`light: '[slot=icon]'`); a state may add an interaction (`interact: 'hover' | 'focus' | 'press'`), done
+    with real input. Styles are read once every animation and transition in the component has been finished. The
+    examples live in the docs package (`packages/docs/src/examples/<page>.ts`), so the page and the visual diff render
+    the same markup.
   - `<component>.tokens.spec.mjs` runs the token differential (`support/token-diff.mjs`, spec 6.2): for every token in
     every state, the computed styles equal `@material/web`'s with the token unset and set, and the token changes the
     rendering. `<component>.visual.spec.mjs` runs the visual differential (`support/visual-diff.mjs`, spec 6.5): a

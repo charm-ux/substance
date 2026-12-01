@@ -1,5 +1,11 @@
 /**
  * The common Substance components, the counterpart of `@material/web/common.js`: importing it registers each of them
- * and re-exports its class. Components are added here as they land; none has landed yet, so it exports nothing.
+ * and re-exports its class. Components are added here as they land.
  */
-export {};
+import './button/filled-button.js';
+import './button/outlined-button.js';
+import './button/text-button.js';
+
+export * from './button/filled-button.js';
+export * from './button/outlined-button.js';
+export * from './button/text-button.js';
