@@ -55,12 +55,23 @@ function statusTags() {
 }
 
 /**
- * Three places where the analyzer records a class differently from @lit-labs/gen-manifest, which wrote @material/web's
+ * Places where the analyzer records a class differently from @lit-labs/gen-manifest, which wrote @material/web's
  * manifest, though the source says the same thing. Each is aligned to gen-manifest at the class that declares it (the
  * inheritance plugin then copies the result to subclasses):
  *
  * - A field default is the initializer as written. The analyzer collapses its whitespace (`{ mode: 'open', ... }`);
- *   gen-manifest keeps the line breaks. Only whitespace is restored: the analyzer still decides which text is a default.
+ *   gen-manifest keeps the line breaks. Only whitespace is restored: the analyzer still decides which text is a default,
+ *   apart from the next two cases.
+ * - A field initialized with a property access (`Corner.END_START`) or an arrow function: the analyzer records no
+ *   default; gen-manifest records the initializer as written, which is restored (on the field and on its attribute, as
+ *   the analyzer copies a field's default to its attribute).
+ * - A field initialized with a module constant (`DEFAULT_TYPEAHEAD_BUFFER_TIME`): the analyzer records the constant's
+ *   name, then replaces it with the constant's value (`200`) when it links the package; gen-manifest records the name.
+ *   The name is restored after that replacement, on the field (its attribute already holds the name).
+ * - A Lit `@property` on a setter (`@property() set typeaheadText(...)`): gen-manifest records neither an attribute
+ *   for it nor the member's `attribute`; the analyzer records both, and they are removed. (The element still observes
+ *   the attribute, which the manifest gate compares at run time.) On a getter (`@property() get checked()`) both
+ *   record the attribute, and it is kept.
  * - The attribute of a Lit `@property` has the type of its converter: `boolean` or `number` for `type: Boolean` or
  *   `type: Number`, otherwise `string`, as the attribute holds a string. The analyzer copies the field's type instead
  *   (`'_blank' | '_parent' | ...` for an attribute whose field has a union type).
@@ -87,8 +98,23 @@ function genManifestAlignment() {
   const memberName = (ts, member) => member.name && (ts.isIdentifier(member.name) || ts.isPrivateIdentifier(member.name)) ? member.name.getText() : null;
   const isStatic = (ts, member) => (member.modifiers ?? []).some(m => m.kind === ts.SyntaxKind.StaticKeyword);
   const key = (ts, member) => `${isStatic(ts, member) ? 'static ' : ''}${memberName(ts, member)}`;
+  // The initializer text of each field initialized with a module constant, by module path, class and field name, until
+  // the package link phase restores it on that field and on the copies the analyzer's inheritance made of it.
+  const constantNames = new Map();
+  const fieldKey = (module, className, name) => `${module}#${className}.${name}`;
   return {
     name: 'substance-gen-manifest-alignment',
+    packageLinkPhase({ customElementsManifest }) {
+      for (const mod of customElementsManifest.modules) {
+        for (const decl of mod.declarations ?? []) {
+          for (const m of decl.members ?? []) {
+            const from = m.inheritedFrom ?? { module: mod.path, name: decl.name };
+            const raw = m.static ? undefined : constantNames.get(fieldKey(from.module, from.name, m.name));
+            if (raw !== undefined) m.default = raw;
+          }
+        }
+      }
+    },
     analyzePhase({ ts, node, moduleDoc }) {
       if (node.kind !== ts.SyntaxKind.ClassDeclaration || !node.name) return;
       const decl = moduleDoc.declarations?.find(d => d.name === node.name.getText());
@@ -108,12 +134,26 @@ function genManifestAlignment() {
         }
         const options = propertyOptions(ts, member);
         if (options !== undefined && !statik) {
+          if (ts.isSetAccessorDeclaration(member)) {
+            decl.attributes = (decl.attributes ?? []).filter(a => a.fieldName !== name);
+            for (const m of own) delete m.attribute;
+            continue;
+          }
           for (const a of decl.attributes ?? []) if (a.fieldName === name) a.type = { text: converterType(ts, options) };
         }
         if (!ts.isPropertyDeclaration(member)) continue;
         const init = member.initializer;
         const raw = init && (init.kind === ts.SyntaxKind.AsExpression ? init.expression : init).getText().trim();
+        const dropped = init && (ts.isPropertyAccessExpression(init) || ts.isArrowFunction(init));
         for (const m of own) {
+          if (dropped && m.default === undefined) {
+            m.default = raw;
+            for (const a of decl.attributes ?? []) if (a.fieldName === name && a.default === undefined) a.default = raw;
+            continue;
+          }
+          if (init && ts.isIdentifier(init) && m.default === raw && m.resolveInitializer) {
+            if (!statik) constantNames.set(fieldKey(moduleDoc.path, decl.name, name), raw);
+          }
           if (raw && typeof m.default === 'string' && m.default !== raw && raw.replace(/\s+/g, ' ') === m.default) {
             for (const a of decl.attributes ?? []) if (a.fieldName === name && a.default === m.default) a.default = raw;
             m.default = raw;

@@ -263,12 +263,14 @@ test('rule: a tagName that is not a custom element name is the analyzer reading 
   assert.ok(isTagName('md-divider') && !isTagName('tag') && !isTagName('Md-x'));
 });
 
-// The three gen-manifest alignment rules of packages/substance/custom-elements-manifest.config.mjs change the candidate
-// before the gate reads it; each is shown on an analyzer run, with the difference it must not hide.
+// The gen-manifest alignment rules of packages/substance/custom-elements-manifest.config.mjs change the candidate before
+// the gate reads it; each is shown on an analyzer run, with the difference it must not hide.
 const ALIGNED = analyzeFixture({
   'src/g.ts': [
     "import { LitElement } from 'lit';",
     "import { property } from 'lit/decorators.js';",
+    'export const DELAY = 200;',
+    "export const Corner = { A: 'a' } as const;",
     '/** @tag md-g */',
     'export class G extends LitElement {',
     '  config = {',
@@ -282,12 +284,31 @@ const ALIGNED = analyzeFixture({
     '  run?(a: string): void;',
     '  run?(a: number): void;',
     '  run?(a: unknown): void {}',
+    "  @property({ attribute: 'corner' }) corner: string = Corner.A;",
+    '  onEnter = () => {',
+    '    this.count++;',
+    '  };',
+    '  @property({ type: Number }) delay = DELAY;',
+    '  get text() {',
+    "    return '';",
+    '  }',
+    "  @property({ attribute: 'text-attr' })",
+    '  set text(_value: string) {}',
+    '  @property({ type: Boolean })',
+    '  get on2() {',
+    '    return false;',
+    '  }',
+    '  set on2(_value: boolean) {}',
     '}',
     "customElements.define('md-g', G);",
+    '/** @tag md-h */',
+    'export class H extends G {}',
+    "customElements.define('md-h', H);",
     '',
   ].join('\n'),
 });
 const aligned = candidateTags(ALIGNED).get('md-g')[0];
+const alignedSub = candidateTags(ALIGNED).get('md-h')[0];
 const alignedMember = name => aligned.members.find(m => m.name === name);
 const alignedDiffs = edit => { const want = structuredClone(aligned); edit(want); return diffDeclarations(want, aligned).diffs; };
 
@@ -318,6 +339,38 @@ test('alignment rule 3, on an analyzer run: a body-less optional method is dropp
   // So the gate reports it as an extra when Material's class lacks it.
   const extra = alignedDiffs(w => { w.members = w.members.filter(m => m.name !== 'run'); });
   assert.deepEqual(extra.map(d => d.item), ['member run extra']);
+});
+
+test('alignment rule 4, on an analyzer run: a property access or arrow function default is kept as written', () => {
+  assert.equal(alignedMember('corner').default, 'Corner.A');
+  assert.equal(aligned.attributes.find(a => a.fieldName === 'corner').default, 'Corner.A');
+  assert.equal(alignedMember('onEnter').default, '() => {\n    this.count++;\n  }');
+  const differs = alignedDiffs(w => { w.members.find(m => m.name === 'corner').default = 'Corner.B'; });
+  assert.deepEqual(differs.map(d => d.item), ['member corner default']);
+  const missing = alignedDiffs(w => { delete w.members.find(m => m.name === 'onEnter').default; });
+  assert.deepEqual(missing.map(d => d.item), ['member onEnter default']);
+});
+
+test('alignment rule 5, on an analyzer run: a module constant default is its name, on the class and its subclasses', () => {
+  assert.equal(alignedMember('delay').default, 'DELAY');
+  assert.equal(aligned.attributes.find(a => a.fieldName === 'delay').default, 'DELAY');
+  assert.equal(alignedSub.members.find(m => m.name === 'delay').default, 'DELAY');
+  // The constant's value is a different text: the gate compares the default exactly.
+  const value = alignedDiffs(w => { w.members.find(m => m.name === 'delay').default = '200'; });
+  assert.deepEqual(value.map(d => d.item), ['member delay default']);
+});
+
+test('alignment rule 6, on an analyzer run: a decorated setter records no attribute, a decorated getter does; one recorded is reported', () => {
+  assert.ok(alignedMember('text'));
+  assert.equal(alignedMember('text').attribute, undefined);
+  assert.equal(aligned.attributes.find(a => a.fieldName === 'text'), undefined);
+  // A getter decorated with @property keeps its attribute, as in gen-manifest (md-radio's checked).
+  assert.equal(alignedMember('on2').attribute, 'on2');
+  assert.deepEqual(aligned.attributes.find(a => a.fieldName === 'on2').type, { text: 'boolean' });
+  const dropped = alignedDiffs(w => { delete w.members.find(m => m.name === 'on2').attribute; });
+  assert.deepEqual(dropped.map(d => d.item), ['member on2 attribute']);
+  const differs = alignedDiffs(w => { w.members.find(m => m.name === 'text').attribute = 'text-attr'; });
+  assert.deepEqual(differs.map(d => d.item), ['member text attribute']);
 });
 
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {

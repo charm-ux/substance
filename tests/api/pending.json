@@ -2,13 +2,8 @@
   "description": "What the Substance package does not provide yet, per gate (tests/api/*.test.mjs). import-surface: module -> export names not exported yet; manifest: tags whose declaration does not match yet; tokens: tags and style modules whose styles do not read the same --md-* tokens yet; docs: tags whose manifest does not yet document every event, slot, CSS part and CSS property their Material docs page lists (inventory/docs-contract.json). Entries are only ever removed: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names something outside inventory/. A component lane removes exactly its own entries, including its names under all.js and common.js.",
   "import-surface": {
     "all.js": [
-      "CloseMenuEvent",
-      "CloseReason",
-      "Corner",
       "FabSize",
       "FabVariant",
-      "FocusState",
-      "ListItem",
       "MdAssistChip",
       "MdBrandedFab",
       "MdChipSet",
@@ -24,8 +19,6 @@
       "MdIconButton",
       "MdInputChip",
       "MdLinearProgress",
-      "MdMenu",
-      "MdMenuItem",
       "MdOutlinedIconButton",
       "MdOutlinedSelect",
       "MdOutlinedTextField",
@@ -33,12 +26,9 @@
       "MdSecondaryTab",
       "MdSelectOption",
       "MdSlider",
-      "MdSubMenu",
       "MdSuggestionChip",
       "MdSwitch",
       "MdTabs",
-      "Menu",
-      "MenuItem",
       "SelectOption",
       "TextFieldType"
     ],
@@ -61,11 +51,6 @@
       "MdSuggestionChip"
     ],
     "common.js": [
-      "CloseMenuEvent",
-      "CloseReason",
-      "Corner",
-      "FocusState",
-      "ListItem",
       "MdAssistChip",
       "MdChipSet",
       "MdCircularProgress",
@@ -74,16 +59,11 @@
       "MdIcon",
       "MdIconButton",
       "MdLinearProgress",
-      "MdMenu",
-      "MdMenuItem",
       "MdOutlinedSelect",
       "MdOutlinedTextField",
       "MdPrimaryTab",
       "MdSelectOption",
-      "MdSubMenu",
       "MdTabs",
-      "Menu",
-      "MenuItem",
       "SelectOption",
       "TextFieldType"
     ],
@@ -122,28 +102,6 @@
     ],
     "iconbutton/outlined-icon-button.js": [
       "MdOutlinedIconButton"
-    ],
-    "menu/harness.js": [
-      "MenuHarness",
-      "MenuItemHarness"
-    ],
-    "menu/menu-item.js": [
-      "CloseMenuEvent",
-      "MdMenuItem",
-      "MenuItem"
-    ],
-    "menu/menu.js": [
-      "CloseMenuEvent",
-      "CloseReason",
-      "Corner",
-      "FocusState",
-      "ListItem",
-      "MdMenu",
-      "Menu",
-      "MenuItem"
-    ],
-    "menu/sub-menu.js": [
-      "MdSubMenu"
     ],
     "progress/circular-progress.js": [
       "MdCircularProgress"
@@ -228,8 +186,6 @@
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
-    "md-menu",
-    "md-menu-item",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
@@ -237,7 +193,6 @@
     "md-secondary-tab",
     "md-select-option",
     "md-slider",
-    "md-sub-menu",
     "md-suggestion-chip",
     "md-switch",
     "md-tabs"
@@ -258,8 +213,6 @@
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
-    "md-menu",
-    "md-menu-item",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
@@ -267,7 +220,6 @@
     "md-secondary-tab",
     "md-select-option",
     "md-slider",
-    "md-sub-menu",
     "md-suggestion-chip",
     "md-switch",
     "md-tabs",
@@ -289,8 +241,6 @@
     "md-icon-button",
     "md-input-chip",
     "md-linear-progress",
-    "md-menu",
-    "md-menu-item",
     "md-outlined-icon-button",
     "md-outlined-select",
     "md-outlined-text-field",
@@ -298,7 +248,6 @@
     "md-secondary-tab",
     "md-select-option",
     "md-slider",
-    "md-sub-menu",
     "md-suggestion-chip",
     "md-switch",
     "md-tabs"
