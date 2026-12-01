@@ -1,0 +1,5 @@
+---
+'@charm-ux/substance': minor
+---
+
+Add `md-ripple` (`ripple/ripple.js`, class `MdRipple`), `md-focus-ring` (`focus/md-focus-ring.js`, class `MdFocusRing`) and `md-elevation` (`elevation/elevation.js`, class `MdElevation`), matching `@material/web` 2.5.0: the same properties, attributes and reflection, `attach()`/`detach()`, `htmlFor` and `control` on the ripple and focus ring, the focus ring's `visibility-changed` event, and the `--md-ripple-*`, `--md-focus-ring-*` and `--md-elevation-*` tokens with the same fallbacks. Each `class.js` (`ripple/class.js`, `focus/class.js`, `elevation/class.js`) exports its class without registering it (a Substance extension). `all.js` now registers and exports them. The internal modules Material's components build on are added at Material's internal paths (`internal/aria`, `internal/controller`, `internal/events`, `internal/motion`), with the form mixins and the base validator under `internal/behaviors/`; `internal/` is not part of the promised import surface. `lit` 3.3.3 is now a direct runtime dependency.

@@ -1,5 +1,11 @@
 /**
  * Every Substance component, the counterpart of `@material/web/all.js`: importing it registers each component and
- * re-exports its class. Components are added here as they land; none has landed yet, so it exports nothing.
+ * re-exports its class. Components are added here as they land.
  */
-export {};
+import './elevation/elevation.js';
+import './focus/md-focus-ring.js';
+import './ripple/ripple.js';
+
+export * from './elevation/elevation.js';
+export * from './focus/md-focus-ring.js';
+export * from './ripple/ripple.js';

@@ -29,11 +29,26 @@ function copy() {
 }
 const cli = (dir, ...args) => spawnSync(process.execPath, [path.join(dir, SCRIPT), ...args], { cwd: dir, encoding: 'utf8' });
 
-test('the Substance gate on this checkout: the lock is verified, every vendored file is pending, nothing runs', () => {
-  const r = cli(root, '--no-build');
-  assert.equal(r.stderr, '');
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout, LINES);
+// The vendored test files that run against Substance: those of the components and internal modules that have landed, and
+// the testing/ helper tests, which need only lit (a direct dependency). The pending ledger is everything else.
+const RUNNING = ['elevation/elevation_test.ts', 'focus/internal/focus-ring_test.ts', 'focus/md-focus-ring_test.ts',
+  'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts', 'internal/controller/is-rtl_test.ts',
+  'internal/controller/string-converter_test.ts', 'internal/events/dispatch-hooks_test.ts',
+  'internal/events/form-label-activation_test.ts', 'internal/events/redispatch-event_test.ts',
+  'internal/motion/animation_test.ts', 'ripple/internal/ripple_test.ts', 'ripple/ripple_test.ts',
+  'testing/skip-animations_test.ts', 'testing/table/internal/test-table_test.ts', 'testing/tokens_test.ts'];
+
+test('the Substance gate: the lock is verified, and with every vendored file pending nothing runs', () => {
+  // The run itself needs the built library and a browser (scripts/verify-product.mjs runs it in CI); here a copy of the
+  // checkout with every file pending shows the gate verifies the lock and launches nothing.
+  const dir = copy();
+  try {
+    writeFileSync(path.join(dir, PENDING), JSON.stringify({ files: lock.tests }));
+    const r = cli(dir, '--no-build');
+    assert.equal(r.stderr, '');
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, LINES);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('tests/upstream/ holds exactly the known entries; anything else, a symlink or a wrong kind blocks', () => {
@@ -166,10 +181,11 @@ test('the committed baseline: canonical, every vendored test file in every engin
     o === 'passed' || o === 'skipped' || /^(failed|error): /.test(o)))));
 });
 
-test('the pending ledger: sorted, unique, only vendored test files; it lists all 62 today', () => {
+test('the pending ledger: sorted, unique, only vendored test files; it lists every file but those that run', () => {
   const pending = JSON.parse(readFileSync(path.join(root, PENDING), 'utf8'));
   assert.deepEqual(pendingProblems(pending, lock), []);
-  assert.deepEqual(pending.files, lock.tests);
+  assert.deepEqual(pending.files, lock.tests.filter(f => !RUNNING.includes(f)));
+  assert.ok(RUNNING.every(f => lock.tests.includes(f)));
   assert.deepEqual(pendingProblems({ files: ['radio/radio_test.ts', 'button/filled-button_test.ts'] }, lock), ['pending ledger is not sorted and unique']);
   assert.deepEqual(pendingProblems({ files: ['radio/radio_test.ts', 'radio/radio_test.ts'] }, lock), ['pending ledger is not sorted and unique']);
   assert.deepEqual(pendingProblems({ files: ['labs/card/card_test.ts'] }, lock), ['pending file is not a vendored test file: labs/card/card_test.ts']);
