@@ -19,6 +19,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { test } from '@playwright/test';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -138,18 +139,32 @@ export function statesPerTest(component, budget = PART_READS_PER_TEST) {
   return Math.max(1, Math.floor(budget / Object.keys(component.parts).length));
 }
 
-// Counts the diffs run on one page pair (one test: support/fixtures.mjs opens a pair per test) and throws once a test runs
-// more than statesPerTest(component), so a spec that diffs every state in one test fails at once instead of unbalancing
-// the shards. tokenDiff calls it first.
-const diffsPerPair = new WeakMap();
-export function countDiff(pages, component, budget = PART_READS_PER_TEST) {
-  const limit = statesPerTest(component, budget);
-  const count = (diffsPerPair.get(pages) ?? 0) + 1;
-  diffsPerPair.set(pages, count);
-  if (count > limit) {
-    throw new Error(`token-diff: one test runs at most ${limit} diffs of ${component.tag} (PART_READS_PER_TEST / its parts); split the states with stateChunks`);
+// The part reads charged to the running test. Every tokenDiff call charges its component's part count to the Playwright
+// test that runs it (test.info(): test id, repeat index and retry), whatever page pair or component it uses, and throws
+// once the test's total would pass PART_READS_PER_TEST, so a spec that diffs every state in one test fails at once
+// instead of unbalancing the shards. A worker runs one test at a time, so the charge restarts when the test changes. The
+// first diff of a test is always allowed (one state is the smallest unit), so a component with more parts than the budget
+// is diffed one state per test. `key` and `budget` are for the harness's own unit tests; tokenDiff passes neither.
+let charged = { key: null, reads: 0 };
+export function chargePartReads(component, { key = currentTestKey(), budget = PART_READS_PER_TEST } = {}) {
+  checkComponent(component);
+  if (!Number.isInteger(budget) || budget < 1) throw new Error('token-diff: budget');
+  if (typeof key !== 'string' || !key) throw new Error('token-diff: test key');
+  if (charged.key !== key) charged = { key, reads: 0 };
+  const parts = Object.keys(component.parts).length;
+  if (charged.reads > 0 && charged.reads + parts > budget) {
+    throw new Error(`token-diff: this test would read ${charged.reads + parts} part styles per snapshot, over PART_READS_PER_TEST (${budget}); split its states across tests with stateChunks`);
   }
-  return count;
+  charged.reads += parts;
+  return charged.reads;
+}
+
+// The running Playwright test, as a key for chargePartReads. Throws outside a running test.
+function currentTestKey() {
+  let info;
+  try { info = test.info(); } catch { info = null; }
+  if (!info) throw new Error('token-diff: tokenDiff runs only inside a Playwright test');
+  return `${info.testId}#${info.repeatEachIndex}#${info.retry}`;
 }
 
 // The component's states in the fewest consecutive chunks of at most statesPerTest(component, budget) states, as even
@@ -287,7 +302,7 @@ async function snapshot(page, { tag, parts, markup, dir, interaction, token, val
 // Runs one token (or, with token null, only the defaults) in one state on both pages. `pages` holds a reference and a
 // candidate page already opened on the component's entries (see support/fixtures.mjs: openLibrary).
 export async function tokenDiff(pages, component, { state, token = null, value = null }) {
-  countDiff(pages, component);
+  chargePartReads(component);
   const s = component.states[state];
   if (!s) throw new Error(`unknown state ${state}`);
   if (token !== null && (typeof value !== 'string' || !value)) throw new Error(`no probe value for ${token}`);

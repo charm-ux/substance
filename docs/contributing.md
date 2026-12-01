@@ -90,7 +90,8 @@ workflow and its coverage gate are documented here as the remaining gates land.
     every state, the computed styles equal `@material/web`'s with the token unset and set, and the token changes the
     rendering. Each test covers one token in one chunk of states from `stateChunks(component)`, at most
     `PART_READS_PER_TEST` (120) / the component's part count states, so tests stay close in time and CI's shards,
-    equal runs of tests by count, stay equal in time; `tokenDiff` fails a test that diffs more.
+    equal runs of tests by count, stay equal in time. `tokenDiff` charges every diff's part count to the
+    running test, whatever pair or component it uses, and fails the test past 120 (`tests/product/token-budget.spec.mjs`).
     `<component>.visual.spec.mjs` runs the visual differential (`support/visual-diff.mjs`, spec 6.5): a
     pixel diff of every docs example, within the page's tolerance in `tests/product/visual-diff.config.json` (0 unless
     the page has an entry; a non-zero tolerance needs a reason). `<component>.api.spec.mjs` checks the public API and

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  assessTokenDiff, changedProperties, checkComponent, countDiff, diffStyles, innermostFallback, PART_READS_PER_TEST, probeFor,
-  stateChunks, statesPerTest, tokensFromInventory,
+  assessTokenDiff, chargePartReads, changedProperties, checkComponent, diffStyles, innermostFallback, PART_READS_PER_TEST, probeFor,
+  stateChunks, statesPerTest, tokenDiff, tokensFromInventory,
 } from './token-diff.mjs';
 
 test('tokensFromInventory reads the divider entry of inventory/tokens.json', () => {
@@ -145,11 +145,23 @@ test('stateChunks splits the states in order into the fewest, most even chunks t
   assert.throws(() => stateChunks(sized(10, 12), 0), /budget/);
 });
 
-test('countDiff allows one chunk of diffs per page pair and refuses the next, per pair', () => {
-  const component = sized(26, 15);
-  const pages = { reference: {}, candidate: {} };
-  for (let i = 1; i <= 4; i++) assert.equal(countDiff(pages, component), i);
-  assert.throws(() => countDiff(pages, component), /one test runs at most 4 diffs of md-x .*stateChunks/);
-  // Another test's pair starts again.
-  assert.equal(countDiff({ reference: {}, candidate: {} }, component), 1);
+test('chargePartReads adds every diff of a test to one budget, across components, and restarts with the next test', () => {
+  // A chunk of four 26-part states (104 reads) fits; a fifth state of the same test does not.
+  for (let i = 1; i <= 4; i++) assert.equal(chargePartReads(sized(26, 15), { key: 'test-a' }), 26 * i);
+  assert.throws(() => chargePartReads(sized(26, 15), { key: 'test-a' }), /would read 130 part styles .*over PART_READS_PER_TEST \(120\).*stateChunks/);
+  // The budget counts part reads, not calls: one 100-part diff and then twenty one-part diffs fit, the twenty-first does not.
+  assert.equal(chargePartReads(sized(100, 1), { key: 'test-b' }), 100);
+  for (let i = 1; i <= 20; i++) chargePartReads(sized(1, 1), { key: 'test-b' });
+  assert.throws(() => chargePartReads(sized(1, 1), { key: 'test-b' }), /would read 121 part styles/);
+  // The next test starts again; its first diff is allowed even with more parts than the budget, its second is not.
+  assert.equal(chargePartReads(sized(200, 3), { key: 'test-c' }), 200);
+  assert.throws(() => chargePartReads(sized(1, 1), { key: 'test-c' }), /would read 201 part styles/);
+  assert.throws(() => chargePartReads(sized(1, 1), { key: '' }), /test key/);
+  assert.throws(() => chargePartReads(sized(1, 1), { key: 'test-d', budget: 0 }), /budget/);
+});
+
+test('tokenDiff charges the running test before touching a page, and refuses to run outside a Playwright test', async () => {
+  const untouchable = new Proxy({}, { get() { throw new Error('page touched'); } });
+  await assert.rejects(tokenDiff({ reference: untouchable, candidate: untouchable }, sized(2, 1), { state: 's1' }),
+    /tokenDiff runs only inside a Playwright test/);
 });
