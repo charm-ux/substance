@@ -6,13 +6,16 @@
 // attributes. Every normalisation rule in tests/api/gates.mjs has a test here; the analyzer fixtures are generated and
 // analysed at run time by the installed analyzer with the package's own config.
 import assert from 'node:assert/strict';
+import { rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import {
   candidateTags, diffDeclarations, flattenMaterial, itemsOf, isTagName, ledgerProblems, manifestGate, pendingProblems,
   prepareMaterial,
 } from './gates.mjs';
 import {
-  analyzeFixture, committedLists, denyPlugins, inventory as inv, materialData, materialManifest, substanceData,
+  analyzeFixture, committedLists, denyPlugins, inventory as inv, materialData, materialManifest, probe, scratchDir,
+  substanceData,
 } from './support.mjs';
 
 const { pending, ledger } = committedLists();
@@ -321,6 +324,72 @@ test('negative: a missing, repeated or unknown declaration, a wrong registration
     'manifest md-icon: registration (importing icon/icon.js must define md-icon as its exported MdIcon)',
     'manifest md-radio: registration (TypeError: x)',
   ]);
+});
+
+test('fail closed: a Material class that cannot be loaded or read stops the gate, pending or not', () => {
+  const broken = edit => {
+    const materialRegistration = structuredClone(materialRun.registration);
+    edit(materialRegistration);
+    return p => manifestGate({ inv, pending: p, ledger: noLedger, material, materialRegistration, ...asMaterial() });
+  };
+  const cases = [
+    [r => { r['md-divider'] = { error: 'TypeError: x' }; }, /run-time shape of md-divider was not probed \(TypeError: x\)/],
+    [r => { delete r['md-divider']; }, /run-time shape of md-divider was not probed/],
+    [r => { r['md-divider'].observed = null; }, /md-divider was not probed/],
+    [r => { r['md-divider'].properties = null; }, /md-divider was not probed/],
+    [r => { r['md-divider'].chain = null; }, /md-divider was not probed/],
+    [r => { r['md-divider'].same = false; }, /md-divider was not probed/],
+  ];
+  for (const [edit, message] of cases) {
+    const run = broken(edit);
+    assert.throws(() => run(none), message);
+    assert.throws(() => run({ ...none, manifest: ['md-divider'] }), message);
+  }
+  assert.throws(() => manifestGate({ inv, pending: none, ledger: noLedger, material, materialRegistration: undefined, ...asMaterial() }),
+    /was not probed/);
+});
+
+test('fail closed: a Substance class that cannot be loaded or read is a difference, allowed only while pending', () => {
+  for (const edit of [r => { r.observed = null; }, r => { r.properties = null; }, r => { r.chain = null; }, r => { delete r.properties; }]) {
+    const registration = structuredClone(materialRun.registration);
+    edit(registration['md-divider']);
+    const data = { manifest: materialAsCandidate(), registration };
+    assert.deepEqual(gate(data, none, noLedger).problems, ['manifest md-divider: run-time shape unreadable '
+      + '(observed attributes, reactive properties or prototype chain)']);
+    assert.deepEqual(gate(data, { ...none, manifest: ['md-divider'] }, noLedger).problems, []);
+  }
+  const registration = structuredClone(materialRun.registration);
+  delete registration['md-divider'];
+  assert.deepEqual(gate({ manifest: materialAsCandidate(), registration }, none, noLedger).problems,
+    ['manifest md-divider: registration (importing divider/divider.js must define md-divider as its exported MdDivider)']);
+});
+
+test('fail closed: the probe reports a module that throws, a missing module and a class that is not a Lit element', () => {
+  const dir = scratchDir('probe-');
+  try {
+    writeFileSync(path.join(dir, 'throws.js'), "throw new TypeError('boom');\n");
+    // Nothing here loads Lit (and its registry), so the module brings a minimal one of its own.
+    writeFileSync(path.join(dir, 'plain.js'), [
+      'const defined = new Map();',
+      'globalThis.customElements ??= { define: (n, c) => defined.set(n, c), get: n => defined.get(n) };',
+      "export class MdPlain {}\ncustomElements.define('md-plain', MdPlain);\n",
+    ].join('\n'));
+    const r = probe(dir, { modules: ['throws.js', 'nope.js'], tags: [
+      { tag: 'md-throws', module: 'throws.js', class: 'MdThrows' },
+      { tag: 'md-nope', module: 'nope.js', class: 'MdNope' },
+      { tag: 'md-plain', module: 'plain.js', class: 'MdPlain' },
+    ] });
+    assert.deepEqual(r.modules['throws.js'], { error: 'TypeError: boom' });
+    assert.match(r.modules['nope.js'].error, /^Error: Cannot find module/);
+    assert.deepEqual(r.tags['md-throws'], { error: 'TypeError: boom' });
+    assert.match(r.tags['md-nope'].error, /Cannot find module/);
+    const plain = r.tags['md-plain'];
+    assert.equal(plain.same, true);
+    assert.equal(plain.properties, null);
+    assert.equal(plain.chain, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a ledger entry excuses exactly its difference, and fails once that difference is gone', () => {

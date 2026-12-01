@@ -26,10 +26,12 @@ const texts = styles => styles.map(s => {
 });
 
 // The reactive properties Lit manages for an element, without internal state (`@state()`): name -> the attribute Lit
-// observes for it (null for none), whether it reflects, and its declared type's name.
+// observes for it (null for none), whether it reflects, and its declared type's name. Null (unreadable, which the gate
+// fails) when the class has no Lit property map.
 function reactiveProperties(element) {
+  if (!(element.elementProperties instanceof Map)) return null;
   const out = {};
-  for (const [name, options] of element.elementProperties ?? []) {
+  for (const [name, options] of element.elementProperties) {
     if (typeof name !== 'string' || options.state) continue;
     const attribute = options.attribute === false ? null : typeof options.attribute === 'string' ? options.attribute : name.toLowerCase();
     out[name] = { attribute, reflect: options.reflect === true, type: options.type?.name ?? null };
@@ -38,14 +40,16 @@ function reactiveProperties(element) {
 }
 
 // The names an element's own classes define on its prototype chain and as statics, down to (not including) Lit's
-// LitElement (which marks itself with a static `_$litElement$`).
+// LitElement (which marks itself with a static `_$litElement$`). Null (unreadable, which the gate fails) when the chain
+// never reaches LitElement.
 function chainNames(element) {
   const names = new Set();
-  for (let c = element; c && !Object.hasOwn(c, '_$litElement$') && c !== Function.prototype; c = Object.getPrototypeOf(c)) {
+  let c = element;
+  for (; c && !Object.hasOwn(c, '_$litElement$') && c !== Function.prototype; c = Object.getPrototypeOf(c)) {
     for (const n of Object.getOwnPropertyNames(c.prototype ?? {})) if (n !== 'constructor') names.add(n);
     for (const n of Object.getOwnPropertyNames(c)) if (!['length', 'name', 'prototype'].includes(n)) names.add(`static ${n}`);
   }
-  return [...names].sort();
+  return c && Object.hasOwn(c, '_$litElement$') ? [...names].sort() : null;
 }
 
 const out = { modules: {}, tags: {}, styleModules: {} };

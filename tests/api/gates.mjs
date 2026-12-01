@@ -376,6 +376,10 @@ export function diffDeclarations(material, candidate, runtime = { chain: [], obs
   return { diffs, extensions, privateExcluded };
 }
 
+/** Whether a probe result holds a readable run-time shape: observed attributes, reactive properties and the chain. */
+const runtimeShaped = r => Array.isArray(r?.observed) && Array.isArray(r.chain)
+  && r.properties !== null && typeof r.properties === 'object' && !Array.isArray(r.properties);
+
 /**
  * `material`: prepareMaterial(...); `manifest`: Substance's custom-elements.json (or null); `registration` and
  * `materialRegistration`: tag -> probe result ({exported, defined, same, observed, properties, chain} | {error}) for
@@ -393,19 +397,23 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
     diffs.set(t.tag, list);
     const flat = flattenMaterial(material, t.tag);
     if (flat.name !== t.class) out.problems.push(`manifest ${t.tag}: material's class ${flat.name} is not the inventory's ${t.class}`);
+    // Fail closed: Material's run-time shape is the reference, so a Material class that could not be loaded or read stops
+    // the gate (whatever is pending); a Substance class that could not be is a difference (allowed only while pending).
+    const runtime = materialRegistration?.[t.tag];
+    if (!runtimeShaped(runtime) || !runtime.exported || !runtime.defined || !runtime.same) {
+      throw new Error(`api: material's run-time shape of ${t.tag} was not probed${runtime?.error ? ` (${runtime.error})` : ''}`);
+    }
     const reg = registration[t.tag];
     if (!reg?.exported || !reg.defined || !reg.same) {
       list.push({ item: 'registration', detail: reg?.error ?? `importing ${t.module} must define ${t.tag} as its exported ${t.class}` });
-    }
-    const runtime = materialRegistration[t.tag];
-    if (!Array.isArray(runtime?.observed) || !Array.isArray(runtime.chain) || !runtime.properties) {
-      throw new Error(`api: material's run-time shape of ${t.tag} was not probed`);
+    } else if (!runtimeShaped(reg)) {
+      list.push({ item: 'run-time shape unreadable', detail: 'observed attributes, reactive properties or prototype chain' });
     }
     const found = byTag.get(t.tag) ?? [];
-    if (reg?.observed && JSON.stringify(reg.observed) !== JSON.stringify(runtime.observed)) {
+    if (runtimeShaped(reg) && JSON.stringify(reg.observed) !== JSON.stringify(runtime.observed)) {
       list.push({ item: 'observed attributes', detail: `${reg.observed.join(' ')} != ${runtime.observed.join(' ')}` });
     }
-    if (reg?.properties) {
+    if (runtimeShaped(reg)) {
       const core = new Set((found[0]?.members ?? []).filter(m => m.inheritedFrom?.package === CORE).map(m => m.name));
       for (const [name, want] of Object.entries(runtime.properties)) {
         const got = reg.properties[name];

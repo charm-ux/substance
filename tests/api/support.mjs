@@ -211,14 +211,19 @@ export function substanceData() {
   return candidateData(path.join(dir, 'dist'), JSON.parse(readFileSync(path.join(dir, 'custom-elements.json'), 'utf8')));
 }
 
+/** A fresh directory in ignored scratch (`.airig/api/<prefix>XXXXXX`); the caller removes it. */
+export function scratchDir(prefix) {
+  const scratch = path.join(root, SCRATCH);
+  mkdirSync(scratch, { recursive: true, mode: 0o700 });
+  return mkdtempSync(path.join(scratch, prefix));
+}
+
 /**
  * Runs the package's own analyzer and config (`cem analyze`, as the package build does) over TypeScript fixture sources
  * (`{ 'src/<path>.ts': text }`) in ignored scratch, and returns the manifest it writes.
  */
 export function analyzeFixture(sources) {
-  const scratch = path.join(root, SCRATCH);
-  mkdirSync(scratch, { recursive: true, mode: 0o700 });
-  const dir = mkdtempSync(path.join(scratch, 'fixture-'));
+  const dir = scratchDir('fixture-');
   try {
     const pkg = path.join(root, PACKAGE);
     for (const rel of PACKAGE_FILES) cpSync(path.join(pkg, rel), path.join(dir, rel));

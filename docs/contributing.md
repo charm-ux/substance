@@ -105,7 +105,8 @@ Three Node test files compare the built Substance package with the inventories a
   protected members (kind, type text, default, static, privacy, attribute, reflection, parameters, return type),
   attributes and events as Material's manifest, flattened along its superclasses and mixins; private members are not
   compared (the count is printed). At run time, importing the tag's module defines it as the exported class, observing
-  the same attributes, with the same Lit reactive properties (attribute, reflection, type). Items inherited from
+  the same attributes, with the same Lit reactive properties (attribute, reflection, type). These run-time checks fail
+  closed: a Material class that cannot be loaded or read stops the gate, and a Substance one is a difference. Items inherited from
   `@charm-ux/core` are listed as extensions, as are slots, parts and CSS properties Material's manifest does not record.
   Every normalisation rule is documented in `tests/api/gates.mjs` and has a test.
 - `tests/api/tokens-static.test.mjs`: each element's finalized styles read the same `--md-*` tokens with the same
