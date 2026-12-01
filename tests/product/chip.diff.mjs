@@ -38,20 +38,12 @@ const chip = (tag, attributes = '', icon = false) => `<div style="padding: 48px"
 // elevated, at rest, disabled and in each interaction. The filter and input chips: selected, at rest, disabled and in each
 // interaction, and with the trailing remove button (the filter chip's `removable`; every input chip has it). The input
 // chip: an avatar, at rest and disabled, and remove-only, whose focus lands on the remove button. Each state is a markup
-// plus the traits the token rules below read.
-//
-// The token spec runs each token in two halves of the states, so that every test stays short in the slowest engine: the
-// states every chip has (`at rest and interacting`), and the chip's own (elevated, selected, removable, avatar,
-// remove-only).
+// plus the traits the token rules below read. The token spec runs each token in chunks of these states (stateChunks).
 const TRAITS = Object.fromEntries(VARIANTS.map(v => [v, {}]));
 const STATES = Object.fromEntries(VARIANTS.map(v => [v, {}]));
-const KINDS = Object.fromEntries(VARIANTS.map(v => [v, []]));
 function state(variant, name, { attributes = '', icon = false, interact, dir, ...traits } = {}) {
   const tag = `md-${variant}-chip`;
   STATES[variant][name] = { markup: chip(tag, attributes, icon), ...(interact ? { interact } : {}), ...(dir ? { dir } : {}) };
-  const kind = traits.avatar ? 'avatar' : traits.removeOnly ? 'remove-only' : traits.elevated ? 'elevated' : traits.selected ? 'selected'
-    : traits.trailing && variant === 'filter' ? 'removable' : null;
-  KINDS[variant].push([name, kind]);
   TRAITS[variant][name] = { icon, interact: interact ?? null, disabled: false, elevated: false, selected: false, trailing: false,
     avatar: false, removeOnly: false, touch: null, ...traits };
 }
@@ -93,16 +85,6 @@ for (const variant of VARIANTS) {
     state(variant, 'remove-only focus', { ...base, attributes: ' remove-only', icon: true, removeOnly: true, interact: 'focus' });
   }
 }
-
-// Each chip's states in two halves: name -> states.
-export const HALVES = Object.fromEntries(VARIANTS.map(v => {
-  const own = [...new Set(KINDS[v].map(([, kind]) => kind).filter(Boolean))];
-  const named = own.length > 1 ? `${own.slice(0, -1).join(', ')} and ${own.at(-1)}` : own[0];
-  return [v, {
-    'at rest and interacting': KINDS[v].filter(([, kind]) => !kind).map(([name]) => name),
-    [named]: KINDS[v].filter(([, kind]) => kind).map(([name]) => name),
-  }];
-}));
 
 // The parts whose computed styles are compared: the host (shape, touch-target margin), the container and its background
 // layer, the outline, the primary action (spacing), the label, the leading icon and the slotted icon, the checkmark of a
