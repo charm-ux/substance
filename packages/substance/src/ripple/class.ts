@@ -5,7 +5,7 @@
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the class without its registration (a Substance extension: the class-only entry); `./ripple.js`
- * registers it.
+ * registers it. JSDoc documents the CSS properties Material's docs page lists.
  */
 
 import type { CSSResultOrNative } from 'lit';
@@ -25,6 +25,9 @@ import { styles } from './internal/ripple-styles.cssresult.js';
  *
  * @tag md-ripple
  * @final
+ *
+ * @cssprop --md-ripple-hover-color - The state layer color on hover.
+ * @cssprop --md-ripple-pressed-color - The state layer color when pressed.
  */
 export class MdRipple extends Ripple {
   static override styles: CSSResultOrNative[] = [styles];
