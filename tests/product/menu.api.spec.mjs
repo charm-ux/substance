@@ -357,20 +357,83 @@ test('arrow keys, Home and End move focus between items, skip a disabled one and
     'Home Apple', 'ArrowUp Apple', 'End Cherry', 'ArrowDown Cherry']);
 });
 
-test('typeahead: typing the start of an item\'s text focuses it, within typeahead-delay', async ({ openPair }) => {
-  await drivenSame(openPair, logged, MENU(' quick'), async page => {
-    const seen = [];
-    await page.evaluate(() => document.querySelector('md-menu').show());
+// A menu whose items share initial letters.
+const FRUIT = '<button id="anchor">Anchor</button><md-menu anchor="anchor" quick>'
+  + ['Olive', 'Orange', 'Banana', 'Blueberry', 'Red apple', 'Red cherry'].map(t => `<md-menu-item><div slot="headline">${t}</div></md-menu-item>`).join('')
+  + '</md-menu>';
+
+// Opens the menu (focus on its first item), sets typeahead-delay, then for each step presses the key, awaits the item it
+// should focus, and sleeps the step's pause; then closes the menu and waits past the delay.
+async function typeahead(page, delay, steps) {
+  await page.evaluate(delay => {
+    const menu = document.querySelector('md-menu');
+    menu.typeaheadDelay = delay;
+    menu.show();
+  }, delay);
+  await rest(page);
+  const seen = [];
+  for (const [key, want, pause] of steps) {
+    await page.keyboard.press(key);
+    await expect.poll(() => focused(page)).toBe(want);
+    seen.push(`${key} ${want}`);
+    if (pause) await page.waitForTimeout(pause);
+  }
+  await page.evaluate(() => document.querySelector('md-menu').close());
+  await rest(page);
+  // The search outlives the menu closing: wait it out, so the next round starts a new one.
+  await page.waitForTimeout(delay + 200);
+  return seen;
+}
+
+test('typeahead: typing the start of an item\'s text focuses it; a repeated first letter cycles through the items', async ({ openPair }) => {
+  // Each key past the default typeahead-delay (200 ms), so each is a new search.
+  await drivenSame(openPair, logged, FRUIT, page => typeahead(page, 200, [
+    ['b', 'Banana', 300], ['o', 'Olive', 300], ['o', 'Orange', 300], ['o', 'Olive', 300], ['r', 'Red apple', 300],
+    ['r', 'Red cherry', 300],
+  ]), ['b Banana', 'o Olive', 'o Orange', 'o Olive', 'r Red apple', 'r Red cherry']);
+});
+
+test('typeahead: keys within typeahead-delay extend the search, which tells apart items sharing an initial letter', async ({ openPair }) => {
+  await drivenSame(openPair, logged, FRUIT, async page => [
+    // Within the delay: 'b' then 'l' finds Blueberry ('bl'), past Banana.
+    ...await typeahead(page, 1000, [['b', 'Banana'], ['l', 'Blueberry']]),
+    // The configured delay counts: 400 ms between keys is past the default 200 ms but within a 1000 ms delay...
+    ...await typeahead(page, 1000, [['b', 'Banana', 400], ['l', 'Blueberry']]),
+    // ...and 150 ms is within the default delay but past a 100 ms one, so 'l' starts a new search, which matches nothing:
+    // focus stays on Banana.
+    ...await typeahead(page, 100, [['b', 'Banana', 150], ['l', 'Banana']]),
+  ], ['b Banana', 'l Blueberry', 'b Banana', 'l Blueberry', 'b Banana', 'l Banana']);
+});
+
+test('quirk: a Space within a typeahead search is part of it, and neither selects the item nor closes the menu', async ({ openPair }) => {
+  await drivenSame(openPair, logged, FRUIT, async page => {
+    await page.evaluate(() => {
+      const menu = document.querySelector('md-menu');
+      menu.typeaheadDelay = 1000;
+      menu.show();
+    });
     await rest(page);
-    for (const [key, want] of [['c', 'Cherry'], ['b', 'Banana'], ['a', 'Apple']]) {
+    await take(page);
+    const seen = [];
+    for (const [key, want] of [['r', 'Red apple'], ['e', 'Red apple'], ['d', 'Red apple'], ['Space', 'Red apple'], ['c', 'Red cherry']]) {
       await page.keyboard.press(key);
       await expect.poll(() => focused(page)).toBe(want);
       seen.push(`${key} ${want}`);
-      // Past typeahead-delay (200 ms), so the next key starts a new search.
-      await page.waitForTimeout(300);
     }
+    await rest(page);
+    seen.push(await take(page), await menuState(page));
+    // Past the delay, Space alone is a selection key: it selects the focused item and closes the menu.
+    await page.waitForTimeout(1200);
+    await page.keyboard.press('Space');
+    await expect.poll(() => menuState(page)).toEqual([false]);
+    await rest(page);
+    seen.push(await take(page), await menuState(page));
     return seen;
-  }, ['c Cherry', 'b Banana', 'a Apple']);
+  }, ['r Red apple', 'e Red apple', 'd Red apple', 'Space Red apple', 'c Red cherry', [], [true], [
+    'close-menu Red cherry initiator=Red cherry reason={"kind":"keydown","key":"Space"} path=Red cherry bubbles=true composed=true',
+    'closing md-menu open=false bubbles=false composed=false plain=true',
+    'closed md-menu open=false bubbles=false composed=false plain=true',
+  ], [false]]);
 });
 
 test('clicking an item dispatches close-menu with its reason and path, closes the menu and restores focus to the anchor', async ({ openPair }) => {
@@ -541,6 +604,43 @@ test('md-sub-menu opens its menu on ArrowRight and closes it on ArrowLeft, dispa
   ], [true, false], 'Fruits']);
 });
 
+test('in a right-to-left menu ArrowLeft opens a sub-menu and ArrowRight closes it; ArrowRight does not open it', async ({ openPair }) => {
+  await drivenSame(openPair, logged, `<div dir="rtl">${SUB}</div>`, async page => {
+    const seen = [];
+    await page.evaluate(() => document.querySelector('#root').show());
+    await rest(page);
+    await take(page);
+    seen.push(await focused(page));
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => focused(page)).toBe('Fig');
+    await rest(page);
+    seen.push(await take(page), await menuState(page), await focused(page));
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => focused(page)).toBe('Fruits');
+    await rest(page);
+    seen.push(await take(page), await menuState(page), await focused(page));
+    // On the sub-menu's item ArrowRight opens nothing: the root menu takes it as a navigation key (in RTL, the previous
+    // item, wrapping to the last).
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => focused(page)).toBe('Kiwi');
+    await rest(page);
+    seen.push(await take(page), await menuState(page), await focused(page));
+    return seen;
+  }, ['Fruits', [
+    'deactivate-items sub bubbles=true composed=true',
+    'deactivate-typeahead sub bubbles=true composed=true',
+    'opening inner open=true bubbles=false composed=false plain=true',
+    'opened inner open=true bubbles=false composed=false plain=true',
+  ], [true, true], 'Fig', [
+    'activate-typeahead sub bubbles=true composed=true',
+    'deactivate-items sub bubbles=true composed=true',
+    'closing inner open=false bubbles=false composed=false plain=true',
+    'closed inner open=false bubbles=false composed=false plain=true',
+    'activate-typeahead sub bubbles=true composed=true',
+    'deactivate-items sub bubbles=true composed=true',
+  ], [true, false], 'Fruits', [], [true, false], 'Kiwi']);
+});
+
 test('md-sub-menu dispatches request-activation on its item when Escape closes its menu, which closes only that menu', async ({ openPair }) => {
   await drivenSame(openPair, logged, SUB, async page => {
     await page.evaluate(() => document.querySelector('#root').show());
@@ -682,6 +782,192 @@ test('a menu in a right-to-left context opens towards the start of the line, as 
   }, MENU(' quick open default-focus="none"'));
   expect(reference[2]).toBeGreaterThan(0);
   expect(candidate).toEqual(reference);
+});
+
+// Positioning. Each case renders a menu (and its anchor) in the stage, sets it up in the page, opens it without its
+// animation and without moving focus, and reads every open menu's surface: its box (rounded to 0.01 px) and its style
+// attribute, which carries the positioning controller's output (top/bottom/inset-inline offsets, display, position). The
+// anchor's box is read too. Both libraries must give the same reading, and the reference's surfaces must be visible.
+async function geometry(stage, { markup, dir = '', setup = '', open = true }) {
+  stage.dir = dir;
+  stage.innerHTML = markup;
+  await window.settle(stage);
+  if (setup) await new Function('stage', `return (async () => { ${setup} })();`)(stage);
+  const root = stage.querySelector('md-menu');
+  if (open) {
+    root.quick = true;
+    root.defaultFocus = 'none';
+    root.open = true;
+  }
+  await window.settle(stage);
+  const box = el => {
+    const r = el.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(n => Math.round(n * 100) / 100);
+  };
+  return {
+    anchors: [...stage.querySelectorAll('button')].map(box),
+    menus: [...stage.querySelectorAll('md-menu')].filter(m => m.open).map(m => {
+      const surface = m.shadowRoot.querySelector('.menu');
+      return { id: m.id, box: box(surface), style: surface.getAttribute('style'), popover: surface.matches(':popover-open') };
+    }),
+  };
+}
+
+async function sameGeometry(openPair, cases) {
+  const pages = await openPair(pair);
+  const out = { reference: {}, candidate: {} };
+  for (const [name, c] of Object.entries(cases)) {
+    out.reference[name] = await run(pages.reference, geometry, c);
+    out.candidate[name] = await run(pages.candidate, geometry, c);
+  }
+  for (const [name, g] of Object.entries(out.reference)) {
+    expect(g.menus.length, `${name}: an open menu`).toBeGreaterThan(0);
+    for (const m of g.menus) {
+      const [left, top, width, height] = m.box;
+      expect(width > 0 && height > 0, `${name}: a visible surface`).toBe(true);
+      expect(left >= 0 && top >= 0 && left + width <= 800 && top + height <= 600, `${name}: in the viewport`).toBe(true);
+    }
+  }
+  expect(out.candidate).toEqual(out.reference);
+  return out.reference;
+}
+
+// A menu of three items and its anchor in a box at `place`: the shared position: relative parent Material's docs ask for
+// (the default absolute positioning places the surface relative to it).
+const placed = place => `<div style="position: absolute; ${place}">`
+  + MENU().replace('<button id="anchor">', '<button id="anchor" style="width: 120px; height: 40px">') + '</div>';
+// In the middle of the viewport.
+const CENTRED = placed('top: 250px; left: 300px');
+
+test('anchor-corner and menu-corner align the surface to the anchor in both directions, as with @material/web', async ({ openPair }) => {
+  const cases = {};
+  for (const dir of ['ltr', 'rtl']) {
+    for (const [anchorCorner, menuCorner] of [['end-start', 'start-start'], ['end-end', 'start-end'], ['start-start', 'end-start'],
+      ['start-end', 'end-end'], ['start-start', 'start-start'], ['end-end', 'end-end']]) {
+      cases[`${dir} ${anchorCorner} ${menuCorner}`] = { dir, markup: CENTRED
+        .replace('<md-menu ', `<md-menu anchor-corner="${anchorCorner}" menu-corner="${menuCorner}" `) };
+    }
+  }
+  const reference = await sameGeometry(openPair, cases);
+  // The corners matter: the default pair and its mirror place the surface differently, and so do the directions.
+  expect(reference['ltr end-start start-start'].menus[0].box).not.toEqual(reference['ltr start-end end-end'].menus[0].box);
+  expect(reference['ltr end-end start-end'].menus[0].box).not.toEqual(reference['rtl end-end start-end'].menus[0].box);
+});
+
+test('x-offset and y-offset move the surface, the inline offset following the direction, as with @material/web', async ({ openPair }) => {
+  const cases = {};
+  for (const dir of ['ltr', 'rtl']) {
+    for (const [x, y] of [[0, 0], [24, 12], [-24, -12]]) {
+      cases[`${dir} ${x} ${y}`] = { dir, markup: CENTRED.replace('<md-menu ', `<md-menu x-offset="${x}" y-offset="${y}" `) };
+    }
+  }
+  const reference = await sameGeometry(openPair, cases);
+  for (const dir of ['ltr', 'rtl']) {
+    expect(reference[`${dir} 24 12`].menus[0].box).not.toEqual(reference[`${dir} 0 0`].menus[0].box);
+    expect(reference[`${dir} -24 -12`].menus[0].box).not.toEqual(reference[`${dir} 0 0`].menus[0].box);
+  }
+});
+
+test('a surface that would overflow the viewport flips, unless no-horizontal-flip or no-vertical-flip, as with @material/web', async ({ openPair }) => {
+  // The anchor sits near the bottom end corner, and the menu is aligned to the anchor's end (anchor-corner end-end): the
+  // menu (112 px wide, 184 px tall) has no room below the anchor nor past its end.
+  const corner = dir => placed(`top: 470px; ${dir === 'rtl' ? 'right' : 'left'}: 640px`)
+    .replace('<md-menu ', '<md-menu anchor-corner="end-end" ');
+  const cases = {};
+  for (const dir of ['ltr', 'rtl']) {
+    for (const flags of ['', ' no-horizontal-flip', ' no-vertical-flip', ' no-horizontal-flip no-vertical-flip']) {
+      cases[`${dir}${flags || ' flips'}`] = { dir, markup: corner(dir).replace('<md-menu ', `<md-menu${flags} `) };
+    }
+    // With room on every side nothing flips.
+    cases[`${dir} room`] = { dir, markup: CENTRED };
+  }
+  const pages = await openPair(pair);
+  const reference = {};
+  const candidate = {};
+  for (const [name, c] of Object.entries(cases)) {
+    reference[name] = await run(pages.reference, geometry, c);
+    candidate[name] = await run(pages.candidate, geometry, c);
+    const [, , width, height] = reference[name].menus[0].box;
+    expect(width > 0 && height > 0, `${name}: a visible surface`).toBe(true);
+  }
+  expect(candidate).toEqual(reference);
+  for (const dir of ['ltr', 'rtl']) {
+    // Flipped, the surface fits in the viewport (800 x 600); each flip control changes where it goes.
+    const [left, top, width, height] = reference[`${dir} flips`].menus[0].box;
+    expect(left >= 0 && top >= 0 && left + width <= 800 && top + height <= 600, `${dir}: flipped into the viewport`).toBe(true);
+    expect(reference[`${dir} flips`].menus[0].box).not.toEqual(reference[`${dir} no-vertical-flip`].menus[0].box);
+    expect(reference[`${dir} flips`].menus[0].box).not.toEqual(reference[`${dir} no-horizontal-flip`].menus[0].box);
+  }
+});
+
+test('an anchor set as an element reference (anchorElement) positions the menu as the same anchor by id does', async ({ openPair }) => {
+  const byReference = CENTRED.replace(' anchor="anchor"', '');
+  const reference = await sameGeometry(openPair, {
+    id: { markup: CENTRED },
+    element: { markup: byReference, setup: "stage.querySelector('md-menu').anchorElement = stage.querySelector('#anchor');" },
+    'element rtl': { dir: 'rtl', markup: byReference, setup: "stage.querySelector('md-menu').anchorElement = stage.querySelector('#anchor');" },
+  });
+  expect(reference.element.menus[0].box).toEqual(reference.id.menus[0].box);
+  // Without an anchor the menu does not open its surface, in either library.
+  const [noAnchorReference, noAnchorCandidate] = await both(openPair, geometry, { markup: byReference });
+  expect(noAnchorReference.menus.map(m => m.box[2] * m.box[3])).toEqual([0]);
+  expect(noAnchorCandidate).toEqual(noAnchorReference);
+});
+
+test('after the anchor moves, reposition() moves the surface in every positioning mode, as with @material/web', async ({ openPair }) => {
+  const cases = {};
+  for (const positioning of ['absolute', 'fixed', 'document', 'popover']) {
+    const markup = CENTRED.replace('<md-menu ', `<md-menu positioning="${positioning}" `);
+    // The box holding the anchor (and the menu) moves.
+    const move = "stage.firstElementChild.style.left = '420px'; stage.firstElementChild.style.top = '120px';";
+    cases[`${positioning} before`] = { markup };
+    // Opened, then the anchor moves: the surface stays until reposition() is called.
+    cases[`${positioning} moved`] = { markup, setup: '' };
+    cases[`${positioning} repositioned`] = { markup };
+    cases[`${positioning} moved`].after = move;
+    cases[`${positioning} repositioned`].after = `${move} stage.querySelector('md-menu').reposition();`;
+  }
+  const pages = await openPair(pair);
+  const read = (page, c) => run(page, async (stage, c) => {
+    stage.innerHTML = c.markup;
+    await window.settle(stage);
+    const menu = stage.querySelector('md-menu');
+    menu.quick = true;
+    menu.defaultFocus = 'none';
+    menu.open = true;
+    await window.settle(stage);
+    if (c.after) new Function('stage', c.after)(stage);
+    await window.settle(stage);
+    const surface = menu.shadowRoot.querySelector('.menu');
+    const r = surface.getBoundingClientRect();
+    return { box: [r.left, r.top, r.width, r.height].map(n => Math.round(n * 100) / 100), style: surface.getAttribute('style') };
+  }, c);
+  const reference = {};
+  const candidate = {};
+  for (const [name, c] of Object.entries(cases)) {
+    reference[name] = await read(pages.reference, c);
+    candidate[name] = await read(pages.candidate, c);
+    expect(reference[name].box[2] > 0 && reference[name].box[3] > 0, `${name}: a visible surface`).toBe(true);
+  }
+  expect(candidate).toEqual(reference);
+  for (const positioning of ['absolute', 'fixed', 'document', 'popover']) {
+    expect(reference[`${positioning} repositioned`].box, positioning).not.toEqual(reference[`${positioning} before`].box);
+  }
+});
+
+test('an open sub-menu\'s surface is placed at its item by the sub-menu\'s corners, in both directions, as with @material/web', async ({ openPair }) => {
+  const box = place => `<div style="position: absolute; ${place}">${SUB}</div>`;
+  const show = "await stage.querySelector('#root').show(); await stage.querySelector('#sub').show();";
+  const reference = await sameGeometry(openPair, {
+    ltr: { markup: box('top: 100px; left: 100px'), setup: show, open: false },
+    rtl: { dir: 'rtl', markup: box('top: 100px; right: 100px'), setup: show, open: false },
+    'ltr corners': { markup: box('top: 100px; left: 100px').replace('<md-sub-menu ', '<md-sub-menu anchor-corner="end-start" menu-corner="start-start" '),
+      setup: show, open: false },
+    // Near the end of the line the sub-menu flips to the other side of its item.
+    'ltr flips': { markup: box('top: 100px; left: 600px'), setup: show, open: false },
+  });
+  for (const [name, g] of Object.entries(reference)) expect(g.menus.map(m => m.id), name).toEqual(['root', 'inner']);
+  expect(reference.ltr.menus[1].box).not.toEqual(reference['ltr corners'].menus[1].box);
 });
 
 test.describe('forced colours', () => {
