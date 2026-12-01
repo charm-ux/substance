@@ -106,12 +106,14 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     strategy:
       fail-fast: false
-      # Firefox runs in eight shards, Chromium and WebKit in six, sized so that the slowest shard's test step stays
-      # within 15 minutes once all 43 tags have landed: each engine's measured step times (21 tags), scaled by the
-      # inventory's token count for all tags over the landed ones' (about 2.1), with the measured spread between shards kept
-      # spare. Shards are equal runs of tests by count (see tests/product/playwright.config.mjs), so the token tests are kept
-      # close in time (tests/product/support/token-diff.mjs, stateChunks). The excluded legs are the shards past each
-      # engine's count, so every engine still runs shards 1..N of its own N.
+      # Firefox runs in eight shards, Chromium and WebKit in six: twenty browser jobs, which fit at once under the
+      # organisation's limit of about twenty concurrent jobs, so a run's wall-clock time is one shard's and no job waits for a
+      # runner (more, shorter shards queued and finished later; fewer, longer ones leave less room under the timeouts). With
+      # 24 tags the slowest shard's test step took about 16 minutes; the shards grow with each tag, so the counts must rise
+      # well before a shard nears Playwright's 28-minute global timeout. Shards are equal runs of tests by count (see
+      # tests/product/playwright.config.mjs), so the token tests are kept close in time (tests/product/support/
+      # token-diff.mjs, stateChunks). The excluded legs are the shards past each engine's count, so every engine still runs
+      # shards 1..N of its own N.
       matrix:
         engine: [chromium, firefox, webkit]
         shard: [1, 2, 3, 4, 5, 6, 7, 8]

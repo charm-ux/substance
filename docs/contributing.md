@@ -371,8 +371,10 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   genuinely differs, branch on `browserName` in the test and say why.
   Tests run fully parallel, so none may depend on another test's order or state.
   CI builds once and runs each engine in Playwright shards (eight for
-  Firefox, whose run is the longest, six for Chromium and WebKit, sized for
-  all 43 tags) plus the upstream gate as separate jobs (`.github/workflows/product.yml`), through
+  Firefox, whose run is the longest, six for Chromium and WebKit: twenty jobs,
+  which fit the organisation's concurrent-job limit at once; raise the counts
+  before a shard nears the 28-minute global timeout) plus the
+  upstream gate as separate jobs (`.github/workflows/product.yml`), through
   `verify:product --stage build|browser|upstream|evidence`; locally, run
   `verify:product` without arguments. The browser and upstream jobs run in the
   official Playwright container image (see "Playwright container image" below),

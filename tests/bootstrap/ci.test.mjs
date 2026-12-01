@@ -208,7 +208,7 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   const [, special, specialCount, otherCount] = shardArg;
   assert.match(browser, new RegExp(`name: browser \\(\\$\\{\\{ matrix\\.engine \\}\\}, shard \\$\\{\\{ matrix\\.shard \\}\\} of \\$\\{\\{ matrix\\.engine == '${special}' && ${specialCount} \\|\\| ${otherCount} \\}\\}\\)\n`));
   const count = engine => Number(engine === special ? specialCount : otherCount);
-  // Firefox, the slowest engine, in eight shards; Chromium and WebKit in six (sized for all 43 tags; see product.yml).
+  // Firefox, the slowest engine, in eight shards; Chromium and WebKit in six: twenty jobs, one wave of runners (see product.yml).
   assert.deepEqual(Object.fromEntries(engines.map(e => [e, count(e)])), { chromium: 6, firefox: 8, webkit: 6 });
   assert.equal(axis.length, Math.max(...engines.map(count)));
   const legs = engines.flatMap(e => axis.map(s => `${e} ${s}`)).filter(leg => !excluded.includes(leg));
