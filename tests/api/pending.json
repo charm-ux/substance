@@ -12,7 +12,6 @@
       "ListItemType",
       "MdAssistChip",
       "MdBrandedFab",
-      "MdCheckbox",
       "MdChipSet",
       "MdCircularProgress",
       "MdDialog",
@@ -49,12 +48,6 @@
       "SelectOption",
       "TextFieldType"
     ],
-    "checkbox/checkbox.js": [
-      "MdCheckbox"
-    ],
-    "checkbox/harness.js": [
-      "CheckboxHarness"
-    ],
     "chips/assist-chip.js": [
       "MdAssistChip"
     ],
@@ -81,7 +74,6 @@
       "ListItem",
       "ListItemType",
       "MdAssistChip",
-      "MdCheckbox",
       "MdChipSet",
       "MdCircularProgress",
       "MdDialog",
@@ -260,7 +252,6 @@
   "manifest": [
     "md-assist-chip",
     "md-branded-fab",
-    "md-checkbox",
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
@@ -296,7 +287,6 @@
   "tokens": [
     "md-assist-chip",
     "md-branded-fab",
-    "md-checkbox",
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
@@ -333,7 +323,6 @@
   "docs": [
     "md-assist-chip",
     "md-branded-fab",
-    "md-checkbox",
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
