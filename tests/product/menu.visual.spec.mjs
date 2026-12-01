@@ -15,7 +15,7 @@
 // open surface must be visible inside the captured stage before the pixels are compared.
 import { exampleEntries, examples, PAGE } from './menu.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
-import { assessVisual, comparePixels, decodePng, loadConfig, settleStage, toleranceFor, visualDiff } from './support/visual-diff.mjs';
+import { assessVisual, comparePixels, decodePng, loadConfig, requireIconFont, settleStage, toleranceFor, visualDiff } from './support/visual-diff.mjs';
 
 const allowed = toleranceFor(loadConfig(), PAGE);
 const pair = { reference: exampleEntries.material, candidate: exampleEntries.substance };
@@ -55,6 +55,8 @@ function boxes() {
 
 async function captureOpen(page, markup) {
   await page.evaluate(renderOpen, markup);
+  // The font first, so the glyphs' layout has settled before the screenshot (as in captureStage).
+  await requireIconFont(page);
   await page.evaluate(settleStage);
   const seen = await page.evaluate(boxes);
   const png = await page.locator('#stage').screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });

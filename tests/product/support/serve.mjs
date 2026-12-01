@@ -7,6 +7,10 @@
 //   /fixtures/<path>        tests/product/fixtures/<path>        (negative-control fixtures; plain browser modules)
 //   /fs/<path>              a dependency file under node_modules/.pnpm (what a bare import resolved to)
 //   /page.html?entry=<url>  an empty page that imports each entry module (only /lib/ and /fixtures/ entries)
+//   /fonts/material-symbols-outlined.woff2
+//                           the pinned Material Symbols Outlined font (scripts/site/pinned-asset.mjs), the one font the
+//                           docs site serves too: every harness page declares it, and fonts.googleapis.com requests for it
+//                           are answered with it (support/fixtures.mjs), so both libraries draw the same real glyphs
 //
 // Relative imports stay relative. A bare import (lit, tslib, @charm-ux/core, ...) is rewritten to the /fs/ URL of the file
 // that Node's package resolution finds from the importing file's real path, with the browser conditions (browser, import,
@@ -17,6 +21,8 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { PINNED_FONT } from '../../../scripts/site/pinned-asset.mjs';
+import { readPinnedFont } from '../../../scripts/sync.mjs';
 
 export const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // A name under the reserved .test top-level domain (RFC 6761): it never resolves, so only the route can answer it.
@@ -28,6 +34,20 @@ export const TREES = Object.freeze({
   '/fixtures/': 'tests/product/fixtures',
 });
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript' };
+// The icon font: its URL on ORIGIN, its family, and the @font-face rule that declares it (in every harness page, and in
+// the stylesheet that stands in for Google Fonts' Material Symbols Outlined one).
+export const ICON_FONT_URL = `/${PINNED_FONT.rel}`;
+export const ICON_FONT_FAMILY = 'Material Symbols Outlined';
+export const ICON_FONT_FACE = `@font-face{font-family:'${ICON_FONT_FAMILY}';font-style:normal;font-weight:100 700;font-display:block;`
+  + `src:url(${ORIGIN}${ICON_FONT_URL}) format('woff2')}`;
+
+// The stylesheet that answers a Google Fonts CSS request (support/fixtures.mjs routes fonts.googleapis.com here): the icon
+// font's @font-face when Material Symbols Outlined is among the requested families, an empty stylesheet otherwise (no other
+// font is served).
+export function googleFontsCss(url) {
+  const families = new URL(url).searchParams.getAll('family').map(f => f.split(':')[0].replaceAll('+', ' '));
+  return families.includes(ICON_FONT_FAMILY) ? `${ICON_FONT_FACE}\n` : '';
+}
 
 export class ResolveError extends Error {}
 
@@ -164,6 +184,7 @@ export function pageHtml(entries) {
   if (!entries.length || entries.some(e => !Object.keys(TREES).some(p => e.startsWith(p)) || !/^[\w./@-]+$/.test(e))) return null;
   const imports = entries.map(e => `import(${JSON.stringify(e)})`).join(', ');
   return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>harness</title>'
+    + `<style>${ICON_FONT_FACE}</style>`
     + `<script type="module">window.harnessReady = Promise.all([${imports}]).then(() => true);</script>`
     + '</head><body></body></html>\n';
 }
@@ -171,6 +192,7 @@ export function pageHtml(entries) {
 // A handler for one worker: (url) -> { status, contentType, body }, for a URL on ORIGIN. Module text is cached per file.
 export function createHarnessHandler({ root = ROOT } = {}) {
   const cache = new Map();
+  let font;
   return (url, method = 'GET') => {
     const reply = (status, contentType, body) => ({ status, contentType, body });
     if (url.origin !== ORIGIN) return reply(404, 'text/plain', 'not found\n');
@@ -178,6 +200,11 @@ export function createHarnessHandler({ root = ROOT } = {}) {
     if (url.pathname === '/page.html') {
       const html = pageHtml(url.searchParams.getAll('entry'));
       return html ? reply(200, 'text/html; charset=utf-8', html) : reply(400, 'text/plain', 'bad entry\n');
+    }
+    if (url.pathname === ICON_FONT_URL) {
+      // Read once per worker; readPinnedFont throws unless the installed bytes are exactly the pinned font.
+      font ??= readPinnedFont(root, 'root');
+      return reply(200, 'font/woff2', font);
     }
     const file = fileFor(url.pathname, root);
     if (!file) return reply(404, 'text/plain', 'not found\n');

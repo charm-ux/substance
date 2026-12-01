@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';
-import { assessVisual, checkConfig, comparePixels, decodePng, loadConfig, PngError, settleStage, toleranceFor } from './visual-diff.mjs';
+import { assessVisual, checkConfig, comparePixels, decodePng, iconFontReady, loadConfig, PngError, settleStage, toleranceFor } from './visual-diff.mjs';
 
 const chunk = (type, data) => {
   const head = Buffer.alloc(8);
@@ -238,4 +238,19 @@ test('settleStage throws rather than capture a stage that keeps animating', asyn
   const restart = () => span.animations.push(animation('again', { onFinish: restart }));
   restart();
   await assert.rejects(settleStage(env(node('div', { children: [span] }))), /still animating or rendering after 10 rounds/);
+});
+
+test('iconFontReady needs a loaded face of the family, not only document.fonts.check', async () => {
+  const fonts = (faces, check = true, load = async () => []) => Object.assign(faces, { load, check: () => check });
+  const face = (family, status) => ({ family, status });
+  assert.equal(await iconFontReady({ fonts: fonts([face('"Material Symbols Outlined"', 'loaded')]) }), true);
+  assert.equal(await iconFontReady({ fonts: fonts([face('Material Symbols Outlined', 'loaded')]) }), true);
+  // check() passes vacuously when no face of the family is declared: not ready.
+  assert.equal(await iconFontReady({ fonts: fonts([]) }), false);
+  assert.equal(await iconFontReady({ fonts: fonts([face('Roboto', 'loaded')]) }), false);
+  for (const status of ['unloaded', 'loading', 'error']) {
+    assert.equal(await iconFontReady({ fonts: fonts([face('Material Symbols Outlined', status)]) }), false, status);
+  }
+  assert.equal(await iconFontReady({ fonts: fonts([face('Material Symbols Outlined', 'loaded')], false) }), false);
+  assert.equal(await iconFontReady({ fonts: fonts([face('Material Symbols Outlined', 'loaded')], true, async () => { throw new Error('x'); }) }), false);
 });

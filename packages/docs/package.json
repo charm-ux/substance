@@ -9,7 +9,7 @@
     "#litro/page-manifest": "./server/stubs/page-manifest.ts"
   },
   "scripts": {
-    "build": "pnpm --filter @charm-ux/substance run build && node ../../scripts/sync.mjs notices packages/docs/public/THIRD_PARTY_NOTICES.md && litro generate",
+    "build": "pnpm --filter @charm-ux/substance run build && node ../../scripts/sync.mjs notices packages/docs/public/THIRD_PARTY_NOTICES.md && node ../../scripts/sync.mjs font && litro generate",
     "build:prefixed": "node scripts/build-prefixed.mjs",
     "preview": "node ./scripts/preview.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "16.18.126",
+    "material-symbols": "0.49.0",
     "nitropack": "2.13.5",
     "vite": "8.1.6"
   }
