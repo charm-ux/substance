@@ -36,12 +36,33 @@ test('the built Substance package passes: every component not pending reads the 
   console.log(`# tokens: ${pending.tokens.length} of 44 components and style modules pending`);
 });
 
-test('permanent negative: removing any one pending entry from the committed list fails the gate', () => {
-  assert.ok(pending.tokens.length > 0);
-  for (const key of pending.tokens) {
-    const r = gate(substance, { ...pending, tokens: pending.tokens.filter(k => k !== key) });
-    assert.ok(r.problems.some(p => p.startsWith(`tokens ${key}: `)), key);
+/** Asserts that removing any one pending entry fails the gate for `data`; returns how many were checked (0 when none). */
+function everyPendingEntryIsNeeded(data, p) {
+  for (const key of p.tokens) {
+    const r = gate(data, { ...p, tokens: p.tokens.filter(k => k !== key) }, noLedger);
+    assert.ok(r.problems.some(x => x.startsWith(`tokens ${key}: `)), key);
   }
+  return p.tokens.length;
+}
+
+test('permanent negative: removing any one pending entry from the committed list fails the gate', () => {
+  // Over whatever is pending; nothing need remain (the empty, finished list is tested below).
+  console.log(`# tokens: ${everyPendingEntryIsNeeded(substance, pending)} pending entries each shown to be needed`);
+});
+
+test('permanent negative on a fixed fixture: a candidate without md-divider or the typescale styles needs both pending', () => {
+  // Material with one element and the style module unbuilt, whatever the committed list holds.
+  const unbuilt = ['md-divider', 'typography/md-typescale-styles.js'];
+  const styles = structuredClone(material.styles);
+  for (const key of unbuilt) delete styles[key];
+  const fixture = { ...none, tokens: [...unbuilt] };
+  assert.deepEqual(gate({ ...material, styles }, fixture, noLedger).problems, []);
+  assert.equal(everyPendingEntryIsNeeded({ ...material, styles }, fixture), 2);
+});
+
+test('the finished state passes: nothing pending, the committed ledger, a candidate that satisfies everything', () => {
+  assert.deepEqual(gate(material, none, ledger).problems, []);
+  assert.equal(everyPendingEntryIsNeeded(material, none), 0);
 });
 
 test('the inventory\'s rule: whitespace-normalised fallbacks, private --_* ignored, every distinct fallback recorded', () => {

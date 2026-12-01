@@ -105,12 +105,35 @@ test('@material/web 2.5.0 itself passes with nothing pending, and fails on every
   }
 });
 
-test('permanent negative: removing any one pending tag from the committed list fails the gate', () => {
-  assert.ok(pending.manifest.length > 0);
-  for (const tag of pending.manifest) {
-    const r = gate(substance, { ...pending, manifest: pending.manifest.filter(t => t !== tag) });
-    assert.ok(r.problems.some(p => p.startsWith(`manifest ${tag}: `)), tag);
+/** Asserts that removing any one pending tag fails the gate for `data`; returns how many were checked (0 when none). */
+function everyPendingTagIsNeeded(data, p) {
+  for (const tag of p.manifest) {
+    const r = gate(data, { ...p, manifest: p.manifest.filter(t => t !== tag) }, noLedger);
+    assert.ok(r.problems.some(x => x.startsWith(`manifest ${tag}: `)), tag);
   }
+  return p.manifest.length;
+}
+
+test('permanent negative: removing any one pending tag from the committed list fails the gate', () => {
+  // Over whatever is pending; nothing need remain (the empty, finished list is tested below).
+  console.log(`# manifest: ${everyPendingTagIsNeeded(substance, pending)} pending tags each shown to be needed`);
+});
+
+test('permanent negative on a fixed fixture: a candidate without md-divider or md-switch needs both pending', () => {
+  // Material with two tags unbuilt (no declaration, no registration), whatever the committed list holds.
+  const unbuilt = ['md-divider', 'md-switch'];
+  const manifest = materialAsCandidate();
+  manifest.modules = manifest.modules.filter(m => !unbuilt.includes(m.declarations[0].tagName));
+  const registration = structuredClone(materialRun.registration);
+  for (const tag of unbuilt) delete registration[tag];
+  const fixture = { ...none, manifest: [...unbuilt] };
+  assert.deepEqual(gate({ manifest, registration }, fixture, noLedger).problems, []);
+  assert.equal(everyPendingTagIsNeeded({ manifest, registration }, fixture), 2);
+});
+
+test('the finished state passes: nothing pending, the committed ledger, a candidate that satisfies everything', () => {
+  assert.deepEqual(gate(asMaterial(), none, ledger).problems, []);
+  assert.equal(everyPendingTagIsNeeded(asMaterial(), none), 0);
 });
 
 test('flattening: Material\'s classes list own members only; the chain adds mixins, then the superclass', () => {

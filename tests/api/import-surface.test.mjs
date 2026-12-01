@@ -61,16 +61,38 @@ test('the built Substance package passes: everything not pending matches, extens
     + `extensions: ${r.extensions.join('; ') || 'none'}`);
 });
 
-test('permanent negative: removing any one pending name from the committed list fails the gate', () => {
+/** Asserts that removing any one pending name fails the gate for `data`; returns how many were checked (0 when none). */
+function everyPendingNameIsNeeded(data, p) {
   let checked = 0;
-  for (const [rel, names] of Object.entries(pending['import-surface'])) {
+  for (const [rel, names] of Object.entries(p['import-surface'])) {
     for (const name of names) {
-      const r = gate(substance, without(pending, rel, name));
-      assert.ok(r.problems.some(p => p.startsWith(`import-surface ${rel}: `)), `${rel} ${name}`);
+      const r = gate(data, without(p, rel, name), noLedger);
+      assert.ok(r.problems.some(x => x.startsWith(`import-surface ${rel}: `)), `${rel} ${name}`);
       checked++;
     }
   }
-  assert.ok(checked > 0);
+  return checked;
+}
+
+test('permanent negative: removing any one pending name from the committed list fails the gate', () => {
+  // Over whatever is pending; nothing need remain (the empty, finished list is tested below).
+  console.log(`# import-surface: ${everyPendingNameIsNeeded(substance, pending)} pending names each shown to be needed`);
+});
+
+test('permanent negative on a fixed fixture: a candidate without menu/menu.js needs every one of its pending names', () => {
+  // Material with one module unbuilt: it passes only with all that module's names pending, whatever the committed list holds.
+  const unbuilt = { ...material, files: material.files.filter(f => f !== 'menu/menu.js') };
+  const names = gateKeys(inv)['import-surface']['menu/menu.js'];
+  const fixture = { ...none, 'import-surface': { 'menu/menu.js': [...names] } };
+  assert.deepEqual(gate(unbuilt, fixture, noLedger).problems, []);
+  assert.equal(everyPendingNameIsNeeded(unbuilt, fixture), names.length);
+  assert.ok(names.length > 1);
+});
+
+test('the finished state passes: nothing pending, the committed ledger, a candidate that satisfies everything', () => {
+  assert.deepEqual(gate(material, none, ledger).problems, []);
+  assert.equal(everyPendingNameIsNeeded(material, none), 0);
+  assert.deepEqual(pendingProblems(none, inv), []);
 });
 
 test('negative: a missing module, a missing or extra export and an unloadable module fail when not pending', () => {
@@ -121,7 +143,10 @@ test('negative: an unlisted public module fails; class-only entries, the root ba
 });
 
 test('negative: pending names outside the inventory, unsorted lists and a malformed ledger are rejected', () => {
-  const p = structuredClone(pending);
+  // A fixed, well-formed list (not the committed one, which may be empty), then broken.
+  const p = { ...structuredClone(none), 'import-surface': { 'menu/menu.js': [] }, manifest: ['md-divider'], tokens: ['md-divider', 'md-switch'] };
+  p['import-surface']['menu/menu.js'] = [...gateKeys(inv)['import-surface']['menu/menu.js']];
+  assert.deepEqual(pendingProblems(p, inv), []);
   p['import-surface']['divider/divider.js'] = ['MdDivider', 'MdNope'];
   p['import-surface']['nope.js'] = ['X'];
   p.manifest = [...p.manifest, 'md-zzz'];

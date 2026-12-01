@@ -149,7 +149,9 @@ Each gate also runs on `@material/web` itself, which must pass with nothing pend
 is not built yet: modules with their export names, tags for the manifest, tags and style modules for tokens. It only
 shrinks: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names
 something outside the inventory. A component lane removes exactly its own entries (including its names under `all.js`
-and `common.js`) in the same change as the component. A difference that genuinely cannot match goes in
+and `common.js`) in the same change as the component. Removing any one pending entry must fail its gate (a permanent
+test over whatever is pending; a fixed fixture keeps that check real once the list is empty). An empty list, with
+every gate passing, is the finished state. A difference that genuinely cannot match goes in
 `tests/api/ledger.json` (gate, key, the difference as the gate reports it, reason) only with the owner's approval; an
 entry that no longer matches a difference fails.
 
