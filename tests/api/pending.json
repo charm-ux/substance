@@ -7,7 +7,6 @@
       "MdAssistChip",
       "MdBrandedFab",
       "MdChipSet",
-      "MdCircularProgress",
       "MdDialog",
       "MdFab",
       "MdFilledIconButton",
@@ -16,7 +15,6 @@
       "MdIcon",
       "MdIconButton",
       "MdInputChip",
-      "MdLinearProgress",
       "MdOutlinedIconButton",
       "MdPrimaryTab",
       "MdSecondaryTab",
@@ -45,12 +43,10 @@
     "common.js": [
       "MdAssistChip",
       "MdChipSet",
-      "MdCircularProgress",
       "MdDialog",
       "MdFilterChip",
       "MdIcon",
       "MdIconButton",
-      "MdLinearProgress",
       "MdPrimaryTab",
       "MdTabs"
     ],
@@ -90,16 +86,6 @@
     "iconbutton/outlined-icon-button.js": [
       "MdOutlinedIconButton"
     ],
-    "progress/circular-progress.js": [
-      "MdCircularProgress"
-    ],
-    "progress/harness.js": [
-      "CircularProgressHarness",
-      "LinearProgressHarness"
-    ],
-    "progress/linear-progress.js": [
-      "MdLinearProgress"
-    ],
     "slider/harness.js": [
       "SliderHarness"
     ],
@@ -131,7 +117,6 @@
     "md-assist-chip",
     "md-branded-fab",
     "md-chip-set",
-    "md-circular-progress",
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
@@ -140,7 +125,6 @@
     "md-icon",
     "md-icon-button",
     "md-input-chip",
-    "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
@@ -152,7 +136,6 @@
     "md-assist-chip",
     "md-branded-fab",
     "md-chip-set",
-    "md-circular-progress",
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
@@ -161,7 +144,6 @@
     "md-icon",
     "md-icon-button",
     "md-input-chip",
-    "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
@@ -174,7 +156,6 @@
     "md-assist-chip",
     "md-branded-fab",
     "md-chip-set",
-    "md-circular-progress",
     "md-dialog",
     "md-fab",
     "md-filled-icon-button",
@@ -183,7 +164,6 @@
     "md-icon",
     "md-icon-button",
     "md-input-chip",
-    "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
