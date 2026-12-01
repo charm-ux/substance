@@ -294,6 +294,11 @@ const ALIGNED = analyzeFixture({
     '  }',
     "  @property({ attribute: 'text-attr' })",
     '  set text(_value: string) {}',
+    '  @property({ type: Boolean })',
+    '  get on2() {',
+    '    return false;',
+    '  }',
+    '  set on2(_value: boolean) {}',
     '}',
     "customElements.define('md-g', G);",
     '/** @tag md-h */',
@@ -355,10 +360,15 @@ test('alignment rule 5, on an analyzer run: a module constant default is its nam
   assert.deepEqual(value.map(d => d.item), ['member delay default']);
 });
 
-test('alignment rule 6, on an analyzer run: a decorated accessor records no attribute; one recorded is reported', () => {
+test('alignment rule 6, on an analyzer run: a decorated setter records no attribute, a decorated getter does; one recorded is reported', () => {
   assert.ok(alignedMember('text'));
   assert.equal(alignedMember('text').attribute, undefined);
   assert.equal(aligned.attributes.find(a => a.fieldName === 'text'), undefined);
+  // A getter decorated with @property keeps its attribute, as in gen-manifest (md-radio's checked).
+  assert.equal(alignedMember('on2').attribute, 'on2');
+  assert.deepEqual(aligned.attributes.find(a => a.fieldName === 'on2').type, { text: 'boolean' });
+  const dropped = alignedDiffs(w => { delete w.members.find(m => m.name === 'on2').attribute; });
+  assert.deepEqual(dropped.map(d => d.item), ['member on2 attribute']);
   const differs = alignedDiffs(w => { w.members.find(m => m.name === 'text').attribute = 'text-attr'; });
   assert.deepEqual(differs.map(d => d.item), ['member text attribute']);
 });

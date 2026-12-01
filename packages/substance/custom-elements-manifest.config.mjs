@@ -68,9 +68,10 @@ function statusTags() {
  * - A field initialized with a module constant (`DEFAULT_TYPEAHEAD_BUFFER_TIME`): the analyzer records the constant's
  *   name, then replaces it with the constant's value (`200`) when it links the package; gen-manifest records the name.
  *   The name is restored after that replacement, on the field (its attribute already holds the name).
- * - A Lit `@property` on an accessor (`@property() set typeaheadText(...)`): gen-manifest records neither an attribute
+ * - A Lit `@property` on a setter (`@property() set typeaheadText(...)`): gen-manifest records neither an attribute
  *   for it nor the member's `attribute`; the analyzer records both, and they are removed. (The element still observes
- *   the attribute, which the manifest gate compares at run time.)
+ *   the attribute, which the manifest gate compares at run time.) On a getter (`@property() get checked()`) both
+ *   record the attribute, and it is kept.
  * - The attribute of a Lit `@property` has the type of its converter: `boolean` or `number` for `type: Boolean` or
  *   `type: Number`, otherwise `string`, as the attribute holds a string. The analyzer copies the field's type instead
  *   (`'_blank' | '_parent' | ...` for an attribute whose field has a union type).
@@ -133,7 +134,7 @@ function genManifestAlignment() {
         }
         const options = propertyOptions(ts, member);
         if (options !== undefined && !statik) {
-          if (ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) {
+          if (ts.isSetAccessorDeclaration(member)) {
             decl.attributes = (decl.attributes ?? []).filter(a => a.fieldName !== name);
             for (const m of own) delete m.attribute;
             continue;
