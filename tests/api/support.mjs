@@ -210,40 +210,229 @@ export async function denyPlugins() {
   return [memberDenyListPlugin(), methodDenyListPlugin(), core.methodDenyListPlugin()];
 }
 
+/** The TypeScript compiler options the `.d.ts` comparison reads both packages with. */
+export const DECLARATION_OPTIONS = Object.freeze({ strict: true, strictNullChecks: true, strictFunctionTypes: true,
+  noEmit: true, skipLibCheck: true });
+
 /**
- * The type annotation each tag class's `.d.ts` declares for its members (TypeScript's checker, strict): tag -> member key
- * (`name` or `static name`) -> the annotation text exactly as written, for the property and accessor members declared in
- * `base`'s own files with an annotation (a getter's return type, else a property's type, else a setter's parameter type).
+ * The `.d.ts` comparison (spec section 6.3; the rule is in tests/api/gates.mjs): reads each tag class from Material's `.d.ts`
+ * (`materialBase`) and from the candidate's (`candidateBase`, the same module paths) in one TypeScript program, and compares
+ * every member Material's `.d.ts` declares with a type on that class, inherited ones included, the custom element and Lit
+ * callbacks included. Returns tag -> member key (`name`, `static name`, `[symbol]`) -> null when the candidate's member
+ * matches, else the difference as text. `gated`: the tags not pending in the manifest gate, whose classes a type may name
+ * without their members being compared there again.
  */
-export function declaredMemberTypes(base, tags) {
+export function declarationChecks(materialBase, candidateBase, tags, gated) {
+  if (!(gated instanceof Set)) throw new Error('api: declarationChecks needs the set of gated tags');
   const ts = createRequire(path.join(root, 'package.json'))('typescript');
-  const dts = rel => path.join(base, rel.replace(/\.js$/, '.d.ts'));
-  const program = ts.createProgram([...new Set(tags.map(t => dts(t.module)))].filter(f => existsSync(f)), {
-    noEmit: true, skipLibCheck: true, strict: true, module: ts.ModuleKind.NodeNext,
+  const dts = (base, rel) => path.join(base, rel.replace(/\.js$/, '.d.ts'));
+  const files = [...new Set(tags.flatMap(t => [dts(materialBase, t.module), dts(candidateBase, t.module)]))].filter(f => existsSync(f));
+  const program = ts.createProgram(files, { ...DECLARATION_OPTIONS, module: ts.ModuleKind.NodeNext,
     moduleResolution: ts.ModuleResolutionKind.NodeNext, target: ts.ScriptTarget.ES2022 });
   const checker = program.getTypeChecker();
-  const own = d => !path.relative(base, d.getSourceFile().fileName).startsWith('..');
-  const text = symbol => {
-    const decls = (symbol.declarations ?? []).filter(own);
-    const typed = decls.find(d => (ts.isGetAccessorDeclaration(d) || ts.isPropertyDeclaration(d)) && d.type);
-    if (typed) return typed.type.getText();
-    const setter = decls.find(d => ts.isSetAccessorDeclaration(d) && d.parameters[0]?.type);
-    return setter ? setter.parameters[0].type.getText() : undefined;
+  for (const [k, v] of Object.entries(DECLARATION_OPTIONS)) if (program.getCompilerOptions()[k] !== v) throw new Error(`api: ${k}`);
+  const within = (base, d) => !path.relative(base, d.getSourceFile().fileName).startsWith('..');
+  const keyOf = symbol => {
+    const name = symbol.declarations?.[0]?.name;
+    return name && ts.isComputedPropertyName(name) ? name.getText() : symbol.name;
+  };
+  // The class's members by key, instance and static side: key -> symbol.
+  const membersOf = (base, t) => {
+    const sf = program.getSourceFile(dts(base, t.module));
+    const exported = sf && checker.getExportsOfModule(checker.getSymbolAtLocation(sf)).find(s => s.name === t.class);
+    if (!exported) return null;
+    const cls = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+    const out = new Map();
+    for (const [prefix, type] of [['', checker.getDeclaredTypeOfSymbol(cls)], ['static ', checker.getTypeOfSymbol(cls)]]) {
+      for (const symbol of type.getProperties()) out.set(`${prefix}${keyOf(symbol)}`, symbol);
+    }
+    return out;
+  };
+  // A declaration inside `declare global { ... }` augments a global (HTMLElement's popover, say), not the tag class.
+  const global = d => {
+    for (let n = d.parent; n; n = n.parent) if (ts.isModuleDeclaration(n) && n.flags & ts.NodeFlags.GlobalAugmentation) return true;
+    return false;
+  };
+  // A member's declarations; it "declares a type" when one is a method, or a property or accessor with a type annotation
+  // (a private member's .d.ts declaration has none).
+  const typed = d => ts.isMethodDeclaration(d) || ts.isMethodSignature(d)
+    || ((ts.isPropertyDeclaration(d) || ts.isPropertySignature(d) || ts.isGetAccessorDeclaration(d)) && d.type)
+    || (ts.isSetAccessorDeclaration(d) && d.parameters[0]?.type);
+  const str = type => checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
+  // No escape: any, unknown and never are counted wherever they occur in a union, intersection, type argument or function
+  // type, and the counts must be equal on both sides (assignability alone lets any match everything).
+  const escapes = type => {
+    const count = { any: 0, unknown: 0, never: 0 };
+    const seen = new Set();
+    const walk = (t, depth) => {
+      if (depth > 8 || seen.has(t)) return;
+      seen.add(t);
+      if (t.flags & ts.TypeFlags.Any) count.any++;
+      if (t.flags & ts.TypeFlags.Unknown) count.unknown++;
+      if (t.flags & ts.TypeFlags.Never) count.never++;
+      if (t.isUnionOrIntersection()) for (const x of t.types) walk(x, depth + 1);
+      if (t.flags & ts.TypeFlags.Object && t.objectFlags & ts.ObjectFlags.Reference) {
+        for (const x of checker.getTypeArguments(t)) walk(x, depth + 1);
+      }
+      if (t.flags & ts.TypeFlags.Object && !(t.objectFlags & ts.ObjectFlags.Class) && !(t.objectFlags & ts.ObjectFlags.Interface)) {
+        for (const sig of checker.getSignaturesOfType(t, ts.SignatureKind.Call)) {
+          for (const p of sig.getParameters()) walk(checker.getTypeOfSymbol(p), depth + 1);
+          walk(sig.getReturnType(), depth + 1);
+        }
+      }
+    };
+    walk(type, 0);
+    return count;
+  };
+  // Where each package declares a symbol: its path inside its own package, or null outside both.
+  const placeOf = symbol => {
+    const file = symbol?.declarations?.[0]?.getSourceFile().fileName;
+    if (!file) return null;
+    for (const base of [materialBase, candidateBase]) {
+      const rel = path.relative(base, file);
+      if (!rel.startsWith('..') && !path.isAbsolute(rel)) return rel;
+    }
+    return null;
+  };
+  // Two symbols correspond when they are one symbol, or each package declares one of that name at the same module path
+  // (Substance's FocusRing for Material's FocusRing; a module's own unique symbol).
+  const corresponds = (x, y) => x === y || (!!x && !!y && x.name === y.name && placeOf(x) !== null && placeOf(x) === placeOf(y));
+  // The tag classes gated in their own right (not pending): `<module>.d.ts#<Class>`, by the path inside either package.
+  const gatedClasses = new Set(tags.filter(t => gated.has(t.tag)).map(t => `${t.module.replace(/\.js$/, '.d.ts')}#${t.class}`));
+  // A member Material's .d.ts declares with a type (not a global augmentation).
+  const declares = symbol => {
+    const decls = (symbol.declarations ?? []).filter(d => within(materialBase, d) && !global(d));
+    return decls.length > 0 && decls.some(typed);
+  };
+  const gatedClass = symbol => gatedClasses.has(`${placeOf(symbol)}#${symbol.name}`);
+  // Pairs of types under comparison: a revisited pair is assumed equivalent (a class whose members refer to itself).
+  const assumed = new Map();
+  const pairwise = (xs, ys, depth) => xs.length === ys.length && xs.every((x, i) => equivalent(x, ys[i], depth + 1));
+  const matched = (xs, ys, depth) => xs.length === ys.length && xs.every(x => ys.some(y => equivalent(x, y, depth + 1)))
+    && ys.every(y => xs.some(x => equivalent(x, y, depth + 1)));
+  // Equivalent types: mutually assignable; or, where a type names a declaration of its own package (which the other
+  // package necessarily declares again: the class itself in PropertyValues<FocusRing>, a module's private unique symbol),
+  // the same structure with corresponding declarations: one generic declaration with equivalent type arguments; the
+  // corresponding class of a tag in `gated` (taken as itself: that tag's class is gated in its own right); any other
+  // corresponding class with every member Material's .d.ts declares on it matching by the member rule; or a
+  // corresponding interface with the same members, each equivalent.
+  const classOf = t => (t.flags & ts.TypeFlags.Object ? (t.objectFlags & ts.ObjectFlags.Reference ? t.target : t).symbol : undefined);
+  // Two classes, each package's own (not one class): compared by the member rule even when mutually assignable, since
+  // assignability compares their methods' parameters bivariantly.
+  const twoClasses = (a, b) => {
+    const [x, y] = [classOf(a), classOf(b)];
+    return !!x && !!y && x !== y && !!(x.flags & ts.SymbolFlags.Class) && !!(y.flags & ts.SymbolFlags.Class);
+  };
+  function equivalent(a, b, depth = 0) {
+    if (a === b) return true;
+    if (depth > 12) return false;
+    if (!twoClasses(a, b) && checker.isTypeAssignableTo(a, b) && checker.isTypeAssignableTo(b, a)) return true;
+    if (a.aliasSymbol && b.aliasSymbol && corresponds(a.aliasSymbol, b.aliasSymbol)
+      && pairwise(a.aliasTypeArguments ?? [], b.aliasTypeArguments ?? [], depth)) return true;
+    if (a.flags & ts.TypeFlags.UniqueESSymbol && b.flags & ts.TypeFlags.UniqueESSymbol) return corresponds(a.symbol, b.symbol);
+    if (a.isUnion() && b.isUnion()) return matched(a.types, b.types, depth);
+    if (a.isIntersection() && b.isIntersection()) return matched(a.types, b.types, depth);
+    if (!(a.flags & ts.TypeFlags.Object && b.flags & ts.TypeFlags.Object)) return false;
+    const [sa, sb] = [classOf(a), classOf(b)];
+    if (!sa || !sb || !corresponds(sa, sb)) return false;
+    const args = t => (t.objectFlags & ts.ObjectFlags.Reference ? checker.getTypeArguments(t) : []);
+    if (!pairwise(args(a), args(b), depth)) return false;
+    // One generic declaration (lit's PropertyValueMap) with equivalent type arguments, or the corresponding class of a
+    // tag that is gated in its own right (not pending).
+    if (sa === sb || (sa.flags & ts.SymbolFlags.Class && sb.flags & ts.SymbolFlags.Class && gatedClass(sa) && gatedClass(sb))) return true;
+    if (checker.getSignaturesOfType(a, ts.SignatureKind.Call).length || checker.getSignaturesOfType(b, ts.SignatureKind.Call).length
+      || checker.getSignaturesOfType(a, ts.SignatureKind.Construct).length || checker.getSignaturesOfType(b, ts.SignatureKind.Construct).length) return false;
+    // Any other corresponding class (a controller, an internal base, a pending tag's class) is compared as a tag class is:
+    // every member Material's .d.ts declares on it with a type, by the member rule (`compare`); an interface or type
+    // literal member by member. A pair already under comparison is assumed equivalent (a class whose members name it).
+    if (assumed.get(a)?.has(b)) return true;
+    if (!assumed.has(a)) assumed.set(a, new Set());
+    assumed.get(a).add(b);
+    try {
+      if (sa.flags & ts.SymbolFlags.Class || sb.flags & ts.SymbolFlags.Class) {
+        if (!(sa.flags & ts.SymbolFlags.Class && sb.flags & ts.SymbolFlags.Class)) return false;
+        const [want, got] = (sa.declarations ?? []).some(d => within(materialBase, d)) ? [a, b] : [b, a];
+        const theirs = new Map(got.getProperties().map(p => [keyOf(p), p]));
+        return want.getProperties().filter(declares).every(x => compare(x, theirs.get(keyOf(x))) === null);
+      }
+      const props = t => new Map(t.getProperties().map(p => [keyOf(p), p]));
+      const [pa, pb] = [props(a), props(b)];
+      if (pa.size !== pb.size) return false;
+      for (const [key, x] of pa) {
+        const y = pb.get(key);
+        if (!y || optional(x) !== optional(y) || readonly(x) !== readonly(y)) return false;
+        if (!equivalent(checker.getTypeOfSymbol(x), checker.getTypeOfSymbol(y), depth + 1)) return false;
+      }
+      return true;
+    } finally {
+      assumed.get(a).delete(b);
+    }
+  }
+  const same = (a, b) => equivalent(a, b) && JSON.stringify(escapes(a)) === JSON.stringify(escapes(b));
+  const typeDiff = (what, want, got) => (same(want, got) ? null : `${what} ${str(got)} != ${str(want)}`);
+  const readonly = symbol => {
+    const decls = symbol.declarations ?? [];
+    if (decls.some(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Readonly)) return true;
+    return decls.some(ts.isGetAccessorDeclaration) && !decls.some(ts.isSetAccessorDeclaration);
+  };
+  const optional = symbol => (symbol.flags & ts.SymbolFlags.Optional) !== 0;
+  const isMethod = symbol => (symbol.flags & ts.SymbolFlags.Method) !== 0;
+  const setterType = symbol => {
+    const set = (symbol.declarations ?? []).find(d => ts.isSetAccessorDeclaration(d) && d.parameters[0]?.type);
+    return set ? checker.getTypeFromTypeNode(set.parameters[0].type) : null;
+  };
+  const paramOptional = p => {
+    const d = p.valueDeclaration;
+    return !!d && ts.isParameter(d) && checker.isOptionalParameter(d);
+  };
+  const paramRest = p => { const d = p.valueDeclaration; return !!d && ts.isParameter(d) && !!d.dotDotDotToken; };
+  // Methods: every overload, each parameter's type, optionality and rest-ness separately, and the return type (a method's
+  // parameters are bivariant even under strictFunctionTypes, so whole-signature assignability would be too weak).
+  const signatures = (want, got) => {
+    const a = checker.getSignaturesOfType(checker.getTypeOfSymbol(want), ts.SignatureKind.Call);
+    const b = checker.getSignaturesOfType(checker.getTypeOfSymbol(got), ts.SignatureKind.Call);
+    if (a.length !== b.length) return `signatures ${b.length} != ${a.length}`;
+    for (let i = 0; i < a.length; i++) {
+      const at = i ? ` (overload ${i + 1})` : '';
+      const pa = a[i].getParameters();
+      const pb = b[i].getParameters();
+      if (pa.length !== pb.length) return `parameters${at} ${pb.length} != ${pa.length}`;
+      if ((a[i].getTypeParameters()?.length ?? 0) !== (b[i].getTypeParameters()?.length ?? 0)) return `type parameters${at}`;
+      for (let j = 0; j < pa.length; j++) {
+        const name = `parameter ${j + 1}${at}`;
+        if (paramOptional(pa[j]) !== paramOptional(pb[j])) return `${name} optional ${paramOptional(pb[j])} != ${paramOptional(pa[j])}`;
+        if (paramRest(pa[j]) !== paramRest(pb[j])) return `${name} rest ${paramRest(pb[j])} != ${paramRest(pa[j])}`;
+        const d = typeDiff(name, checker.getTypeOfSymbol(pa[j]), checker.getTypeOfSymbol(pb[j]));
+        if (d) return d;
+      }
+      const d = typeDiff(`return${at}`, a[i].getReturnType(), b[i].getReturnType());
+      if (d) return d;
+    }
+    return null;
+  };
+  const compare = (want, got) => {
+    if (!got || !(got.declarations ?? []).some(typed)) return 'missing from the .d.ts';
+    if (isMethod(want) !== isMethod(got)) return `kind ${isMethod(got) ? 'method' : 'property'} != ${isMethod(want) ? 'method' : 'property'}`;
+    if (optional(want) !== optional(got)) return `optional ${optional(got)} != ${optional(want)}`;
+    if (readonly(want) !== readonly(got)) return `readonly ${readonly(got)} != ${readonly(want)}`;
+    if (isMethod(want)) return signatures(want, got);
+    const read = typeDiff('type', checker.getTypeOfSymbol(want), checker.getTypeOfSymbol(got));
+    if (read) return read;
+    const [ws, gs] = [setterType(want), setterType(got)];
+    if (ws && gs) return typeDiff('setter type', ws, gs);
+    return ws || gs ? `setter ${gs ? 'declared' : 'missing'}` : null;
   };
   const out = {};
   for (const t of tags) {
-    const sf = program.getSourceFile(dts(t.module));
-    const exported = sf && checker.getExportsOfModule(checker.getSymbolAtLocation(sf)).find(s => s.name === t.class);
-    if (!exported) continue;
-    const cls = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
-    const types = {};
-    for (const [prefix, type] of [['', checker.getDeclaredTypeOfSymbol(cls)], ['static ', checker.getTypeOfSymbol(cls)]]) {
-      for (const symbol of type.getProperties()) {
-        const found = text(symbol);
-        if (found !== undefined) types[`${prefix}${symbol.name}`] = found;
-      }
+    const want = membersOf(materialBase, t);
+    if (!want) throw new Error(`api: material's .d.ts does not export ${t.class} from ${t.module}`);
+    const got = membersOf(candidateBase, t);
+    const checks = {};
+    for (const [key, symbol] of want) {
+      if (!declares(symbol)) continue;
+      checks[key] = got ? compare(symbol, got.get(key)) : `${t.module.replace(/\.js$/, '.d.ts')} does not export ${t.class}`;
     }
-    out[t.tag] = types;
+    out[t.tag] = checks;
   }
   return out;
 }
@@ -251,9 +440,9 @@ export function declaredMemberTypes(base, tags) {
 /**
  * Everything the gates read from one package: `moduleDir` holds its module tree (Substance: `<build>/dist`; Material: the
  * package itself), `manifest` its custom elements manifest. Returns { files, runtime, declared, registration, styles,
- * manifest }.
+ * manifest, declarations } (`declarations`: declarationChecks against Material's `.d.ts`).
  */
-export function candidateData(moduleDir, manifest) {
+export function candidateData(moduleDir, manifest, gated) {
   const files = walk(moduleDir).filter(rel => rel.endsWith('.js'));
   const present = new Set(files);
   const surface = Object.keys(inventory.importSurface.modules).filter(rel => present.has(rel));
@@ -264,13 +453,16 @@ export function candidateData(moduleDir, manifest) {
   for (const [tag, r] of Object.entries(probed.tags)) styles[tag] = r.error ? { error: r.error } : { styles: r.styles };
   return {
     files, runtime: probed.modules, declared: declaredExports(moduleDir, surface), registration: probed.tags, styles, manifest,
+    declarations: declarationChecks(materialDir(), moduleDir, inventory.tags.tags, gated),
   };
 }
 
 /** The built Substance package's data for the gates (built into scratch when needed). */
 export function substanceData() {
   const dir = buildSubstance();
-  return candidateData(path.join(dir, 'dist'), JSON.parse(readFileSync(path.join(dir, 'custom-elements.json'), 'utf8')));
+  const pending = new Set(readJson(PENDING).manifest);
+  return candidateData(path.join(dir, 'dist'), JSON.parse(readFileSync(path.join(dir, 'custom-elements.json'), 'utf8')),
+    new Set(inventory.tags.tags.map(t => t.tag).filter(t => !pending.has(t))));
 }
 
 /** A fresh directory in ignored scratch (`.airig/api/<prefix>XXXXXX`); the caller removes it. */
@@ -303,11 +495,9 @@ export function analyzeFixture(sources) {
 }
 
 /** @material/web 2.5.0's own data for the gates (its manifest is left to the caller). */
-export const materialData = () => candidateData(materialDir(), null);
+export const materialData = () => candidateData(materialDir(), null, new Set(inventory.tags.tags.map(t => t.tag)));
 
 /** @material/web 2.5.0's custom elements manifest, as published. */
-/** What Material's `.d.ts` declares for each tag's members (declaredMemberTypes). */
-export const materialMemberTypes = () => declaredMemberTypes(materialDir(), inventory.tags.tags);
 export const materialManifest = () => JSON.parse(readFileSync(path.join(materialDir(), 'custom-elements.json'), 'utf8'));
 
 /** The committed pending list and ledger. */

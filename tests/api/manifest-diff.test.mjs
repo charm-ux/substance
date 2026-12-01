@@ -3,10 +3,11 @@
 // type text, default, static, privacy, readonly where recorded, attribute, reflection, parameters, return type),
 // attributes, events, and the slots, parts and CSS properties Material's manifest records, as @material/web 2.5.0's
 // custom-elements.json flattened along its inheritance; and importing the tag's module defines it, observing the same
-// attributes. Every normalisation rule in tests/api/gates.mjs has a test here; the analyzer fixtures are generated and
-// analysed at run time by the installed analyzer with the package's own config.
+// attributes; and every member Material's .d.ts declares on the tag class has an equivalent declaration in Substance's
+// built .d.ts (TypeScript's checker). Every normalisation rule in tests/api/gates.mjs has a test here; the analyzer and
+// .d.ts fixtures are generated and read at run time by the installed analyzer and TypeScript.
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
@@ -14,20 +15,19 @@ import {
   prepareMaterial, requiredChainNames,
 } from './gates.mjs';
 import {
-  analyzeFixture, committedLists, denyPlugins, inventory as inv, materialData, materialManifest, materialMemberTypes, probe,
-  scratchDir, substanceData,
+  DECLARATION_OPTIONS, PACKAGE, analyzeFixture, committedLists, declarationChecks, denyPlugins, inventory as inv, materialData,
+  materialManifest, probe, root, scratchDir, substanceData,
 } from './support.mjs';
 
 const { pending, ledger } = committedLists();
 const rawMaterial = materialManifest();
 const material = prepareMaterial(rawMaterial, await denyPlugins());
 const materialRun = materialData();
-const materialTypes = materialMemberTypes();
 const substance = substanceData();
 const none = { description: 'none', 'import-surface': {}, manifest: [], tokens: [] };
 const noLedger = { description: 'none', entries: [] };
 const gate = (data, p = pending, l = ledger) => manifestGate({
-  inv, pending: p, ledger: l, material, materialRegistration: materialRun.registration, materialTypes, ...data,
+  inv, pending: p, ledger: l, material, materialRegistration: materialRun.registration, declarations: materialRun.declarations, ...data,
 });
 const flat = tag => flattenMaterial(material, tag);
 // The form API Material's form controls get from labs/behaviors mixins (absent from Material's manifest).
@@ -88,7 +88,7 @@ test('the built Substance package passes: every tag not pending matches, extensi
   assert.deepEqual(r.ledgered, []);
   const built = inv.tags.tags.filter(t => !pending.manifest.includes(t.tag)).map(t => t.tag);
   assert.equal(r.notes.length, built.length);
-  for (const line of [...r.notes, ...r.extensions, ...r.types]) console.log(`# manifest: ${line}`);
+  for (const line of [...r.notes, ...r.extensions]) console.log(`# manifest: ${line}`);
   console.log(`# manifest: ${pending.manifest.length} of 43 tags pending`);
 });
 
@@ -173,7 +173,7 @@ test('rules, proven on an analyzer run: an element with md-divider\'s API matche
   assert.ok(rawMaterial.modules.find(m => m.path === 'divider/divider.js').declarations[0].members.some(m => m.name === 'styles'));
   // With it: no difference at all, and the two private members are excluded and counted.
   const r = diffDeclarations(flat('md-divider'), fixtureDivider);
-  assert.deepEqual(r, { diffs: [], extensions: [], types: [], privateExcluded: { material: 0, substance: 2 } });
+  assert.deepEqual(r, { diffs: [], extensions: [], privateExcluded: { material: 0, substance: 2 } });
   // The deny-lists are the analyzer's own: without them Material's static styles would be a missing member.
   const unfiltered = flattenMaterial(prepareMaterial(rawMaterial, []), 'md-divider');
   assert.deepEqual(diffDeclarations(unfiltered, fixtureDivider).diffs, [{ item: 'member static styles missing' }]);
@@ -245,7 +245,12 @@ test('rule: a tagName that is not a custom element name is the analyzer reading 
 });
 
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {
-  const run = edit => gate(asMaterial(edit), none, noLedger).problems;
+  // The type, parameter and return text is compared for members Material's .d.ts does not declare: here, these.
+  const textOnly = structuredClone(materialRun.declarations);
+  delete textOnly['md-divider'].inset;
+  delete textOnly['md-checkbox']['[getFormValue]'];
+  delete textOnly['md-checkbox'].formStateRestoreCallback;
+  const run = edit => gate({ ...asMaterial(edit), declarations: textOnly }, none, noLedger).problems;
   const onDivider = fn => (tag, decl) => { if (tag === 'md-divider') fn(decl); };
   const inset = d => d.members.find(m => m.name === 'inset');
   assert.deepEqual(run(onDivider(d => { inset(d).type = { text: 'string' }; })), ['manifest md-divider: member inset type ("string" != "boolean")']);
@@ -409,7 +414,8 @@ test('fail closed: a Material class that cannot be loaded or read stops the gate
   const broken = edit => {
     const materialRegistration = structuredClone(materialRun.registration);
     edit(materialRegistration);
-    return p => manifestGate({ inv, pending: p, ledger: noLedger, material, materialRegistration, ...asMaterial() });
+    return p => manifestGate({ inv, pending: p, ledger: noLedger, material, materialRegistration,
+      declarations: materialRun.declarations, ...asMaterial() });
   };
   const cases = [
     [r => { r['md-divider'] = { error: 'TypeError: x' }; }, /run-time shape of md-divider was not probed \(TypeError: x\)/],
@@ -424,8 +430,8 @@ test('fail closed: a Material class that cannot be loaded or read stops the gate
     assert.throws(() => run(none), message);
     assert.throws(() => run({ ...none, manifest: ['md-divider'] }), message);
   }
-  assert.throws(() => manifestGate({ inv, pending: none, ledger: noLedger, material, materialRegistration: undefined, ...asMaterial() }),
-    /was not probed/);
+  assert.throws(() => manifestGate({ inv, pending: none, ledger: noLedger, material, materialRegistration: undefined,
+    declarations: materialRun.declarations, ...asMaterial() }), /was not probed/);
 });
 
 test('fail closed: a Substance class that cannot be loaded or read is a difference, allowed only while pending', () => {
@@ -504,38 +510,194 @@ test('rule, proven on an analyzer run: the analyzer drops custom element callbac
     ['manifest md-ripple: run-time member connectedCallback missing']);
 });
 
-test('rule, proven with TypeScript\'s checker: a type that differs from the manifest passes only as Material\'s .d.ts declares it', () => {
-  // The checker reads Material's .d.ts: htmlFor and control are declared nullable; the manifest writes them without null.
-  assert.equal(materialTypes['md-ripple'].htmlFor, 'string | null');
-  assert.equal(materialTypes['md-ripple'].control, 'HTMLElement | null');
-  assert.equal(materialTypes['md-focus-ring'].htmlFor, 'string | null');
+// A small pair of packages for the .d.ts comparison, written for this test: Material's side and a candidate made from it
+// by text edits. Both import lit (one copy), as both real packages do.
+const DTS_MATERIAL = [
+  "import type { PropertyValues } from 'lit';",
+  'declare const MARK: unique symbol;',
+  'interface MarkEvent extends Event {',
+  '    [MARK]: true;',
+  '}',
+  'export declare class MdX extends HTMLElement {',
+  '    get htmlFor(): string | null;',
+  '    set htmlFor(htmlFor: string | null);',
+  "    target: '_blank' | '_top' | '';",
+  '    count: number;',
+  '    value: Promise<string>;',
+  '    readonly label: string;',
+  '    hint?: string;',
+  '    static shadow: boolean;',
+  '    attach(control: HTMLElement): void;',
+  '    pick(a: string, b?: number, ...rest: string[]): boolean;',
+  '    handleEvent(event: MarkEvent): void;',
+  '    protected update(changed: PropertyValues<MdX>): void;',
+  '    connectedCallback(): void;',
+  '    private secret;',
+  '}',
+  'export {};',
+  '',
+].join('\n');
+const X_TAGS = [{ tag: 'md-x', module: 'x/x.js', class: 'MdX' }];
+// Classes named in member types: a controller that is no tag's class (with a method naming itself) and another tag's class.
+const DTS_FILES = {
+  'x/x.d.ts': DTS_MATERIAL,
+  'y/y.d.ts': ['export declare class MdY extends HTMLElement {', '    level: number;', '}', ''].join('\n'),
+  'z/z.d.ts': [
+    "import type { MdY } from '../y/y.js';",
+    'export declare class Controller {',
+    '    value: string;',
+    '    follow(next: Controller): boolean;',
+    '}',
+    'export declare class MdZ extends HTMLElement {',
+    '    controller: Controller;',
+    '    peer: MdY | null;',
+    '}',
+    '',
+  ].join('\n'),
+};
+const DTS_TAGS = [...X_TAGS, { tag: 'md-y', module: 'y/y.js', class: 'MdY' }, { tag: 'md-z', module: 'z/z.js', class: 'MdZ' }];
+
+/**
+ * The .d.ts differences of `tag` in a candidate made from DTS_FILES by `edits` ([from, to] text replacements, each in the
+ * one file that has `from`; null: no files), with the tags in `gated` not pending.
+ */
+function dtsDiffs(edits, tag = 'md-x', gated = new Set(DTS_TAGS.map(t => t.tag))) {
+  const dir = scratchDir('dts-');
+  try {
+    writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n');
+    symlinkSync(path.join(root, PACKAGE, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
+    const files = { ...DTS_FILES };
+    for (const [from, to] of edits ?? []) {
+      const hits = Object.keys(files).filter(rel => files[rel].includes(from));
+      assert.equal(hits.length, 1, from);
+      files[hits[0]] = files[hits[0]].replace(from, to);
+    }
+    for (const [rel, text] of Object.entries(DTS_FILES)) {
+      mkdirSync(path.dirname(path.join(dir, 'material', rel)), { recursive: true });
+      writeFileSync(path.join(dir, 'material', rel), text);
+      if (edits === null) continue;
+      mkdirSync(path.dirname(path.join(dir, 'candidate', rel)), { recursive: true });
+      writeFileSync(path.join(dir, 'candidate', rel), files[rel]);
+    }
+    const checks = declarationChecks(path.join(dir, 'material'), path.join(dir, 'candidate'), DTS_TAGS, gated)[tag];
+    return Object.fromEntries(Object.entries(checks).filter(([, d]) => d !== null));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('rule, proven with TypeScript\'s checker: members are compared on the .d.ts, strictly, with no escape', () => {
+  // The checker runs strict, with strictNullChecks and strictFunctionTypes.
+  assert.deepEqual(DECLARATION_OPTIONS, { strict: true, strictNullChecks: true, strictFunctionTypes: true, noEmit: true, skipLibCheck: true });
+  // Every member declared with a type is compared, callbacks included; a private one has no type and is not.
+  const all = (() => {
+    const dir = scratchDir('dts-');
+    try {
+      writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n');
+      symlinkSync(path.join(root, PACKAGE, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
+      mkdirSync(path.join(dir, 'x'));
+      writeFileSync(path.join(dir, 'x/x.d.ts'), DTS_MATERIAL);
+      return declarationChecks(dir, dir, X_TAGS, new Set(['md-x']))['md-x'];
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  })();
+  assert.deepEqual(Object.keys(all).sort(), ['attach', 'connectedCallback', 'count', 'handleEvent', 'hint', 'htmlFor', 'label',
+    'pick', 'static shadow', 'target', 'update', 'value']);
+  assert.ok(Object.values(all).every(d => d === null));
+  // Passes: quote style and union order; an extra member; the class itself in PropertyValues<MdX> and the module's own
+  // unique symbol, each declared again by the candidate.
+  assert.deepEqual(dtsDiffs([["target: '_blank' | '_top' | '';", 'target: "" | "_top" | "_blank";'], ['    count: number;', '    count: number;\n    scope: string;']]), {});
+  // Negatives.
+  assert.deepEqual(dtsDiffs([['get htmlFor(): string | null;', 'get htmlFor(): string;']]), { htmlFor: 'type string != string | null' });
+  assert.deepEqual(dtsDiffs([['get htmlFor(): string | null;', 'get htmlFor(): number;']]), { htmlFor: 'type number != string | null' });
+  assert.deepEqual(dtsDiffs([['get htmlFor(): string | null;', 'get htmlFor(): any;']]), { htmlFor: 'type any != string | null' });
+  assert.deepEqual(dtsDiffs([['set htmlFor(htmlFor: string | null);', 'set htmlFor(htmlFor: string);']]), { htmlFor: 'setter type string != string | null' });
+  assert.deepEqual(dtsDiffs([['count: number;', 'count: unknown;']]), { count: 'type unknown != number' });
+  assert.deepEqual(dtsDiffs([['count: number;', 'count: never;']]), { count: 'type never != number' });
+  assert.deepEqual(dtsDiffs([['value: Promise<string>;', 'value: Promise<any>;']]), { value: 'type Promise<any> != Promise<string>' });
+  assert.deepEqual(dtsDiffs([['readonly label: string;', 'label: string;']]), { label: 'readonly false != true' });
+  assert.deepEqual(dtsDiffs([['hint?: string;', 'hint: string;']]), { hint: 'optional false != true' });
+  assert.deepEqual(dtsDiffs([['static shadow: boolean;', 'shadow: boolean;']]), { 'static shadow': 'missing from the .d.ts' });
+  assert.deepEqual(dtsDiffs([['attach(control: HTMLElement): void;', '']]), { attach: 'missing from the .d.ts' });
+  // A narrowed method parameter fails although the method types are assignable both ways (method parameters are bivariant).
+  assert.deepEqual(dtsDiffs([['attach(control: HTMLElement): void;', 'attach(control: HTMLButtonElement): void;']]),
+    { attach: 'parameter 1 HTMLButtonElement != HTMLElement' });
+  assert.deepEqual(dtsDiffs([['attach(control: HTMLElement): void;', 'attach(control: HTMLElement): boolean;']]), { attach: 'return boolean != void' });
+  assert.deepEqual(dtsDiffs([['attach(control: HTMLElement): void;', 'attach: (control: HTMLElement) => void;']]), { attach: 'kind property != method' });
+  assert.deepEqual(dtsDiffs([['pick(a: string, b?: number, ...rest: string[])', 'pick(a: string, b: number, ...rest: string[])']]),
+    { pick: 'parameter 2 optional false != true' });
+  assert.deepEqual(dtsDiffs([['pick(a: string, b?: number, ...rest: string[])', 'pick(a: string, b?: number)']]), { pick: 'parameters 2 != 3' });
+  assert.deepEqual(dtsDiffs([['interface MarkEvent extends Event {\n    [MARK]: true;', 'interface MarkEvent extends Event {\n    [MARK]: false;']]),
+    { handleEvent: 'parameter 1 MarkEvent != MarkEvent' });
+  // The custom element callbacks the deny-lists drop from the manifests: a changed parameter list or return type fails.
+  assert.deepEqual(dtsDiffs([['connectedCallback(): void;', 'connectedCallback(force: boolean): void;']]), { connectedCallback: 'parameters 1 != 0' });
+  assert.deepEqual(dtsDiffs([['connectedCallback(): void;', 'connectedCallback(): number;']]), { connectedCallback: 'return number != void' });
+  // Fail closed: no candidate .d.ts at all.
+  assert.ok(Object.values(dtsDiffs(null)).every(d => d === 'x/x.d.ts does not export MdX'));
+  assert.equal(Object.keys(dtsDiffs(null)).length, 12);
+  assert.throws(() => declarationChecks(root, root, X_TAGS), /set of gated tags/);
+});
+
+test('rule, proven with TypeScript\'s checker: only the class of a gated tag is taken as itself; any other is compared', () => {
+  const pendingY = new Set(['md-x', 'md-z']);
+  // Identical: a controller (whose method names it again) and a pending tag's class both pass, compared member by member.
+  assert.deepEqual(dtsDiffs([], 'md-z', pendingY), {});
+  // A class that is no tag's class, with a changed member type, a narrowed method parameter (though both classes are
+  // assignable each way: method parameters are bivariant) or a missing member, fails.
+  assert.deepEqual(dtsDiffs([['    value: string;', '    value: number;']], 'md-z'), { controller: 'type Controller != Controller' });
+  assert.deepEqual(dtsDiffs([['follow(next: Controller): boolean;', 'follow(next: Controller & { x: 1 }): boolean;']], 'md-z'),
+    { controller: 'type Controller != Controller' });
+  assert.deepEqual(dtsDiffs([['    value: string;\n', '']], 'md-z'), { controller: 'type Controller != Controller' });
+  // ... an extra member does not (a candidate member Material's .d.ts does not declare is not compared).
+  assert.deepEqual(dtsDiffs([['    value: string;', '    value: string;\n    extra: number;']], 'md-z'), {});
+  // A pending tag's class named in a type, with a changed member type, fails ...
+  const level = [['    level: number;', '    level: string;']];
+  assert.deepEqual(dtsDiffs(level, 'md-z', pendingY), { peer: 'type MdY | null != MdY | null' });
+  // ... and once that tag is gated its class is taken as itself: the difference is reported on the tag itself.
+  assert.deepEqual(dtsDiffs(level, 'md-z'), {});
+  assert.deepEqual(dtsDiffs(level, 'md-y'), { level: 'type string != number' });
+});
+
+test('the .d.ts comparison on the real packages: Material passes against itself on all 43 tags, callbacks included', () => {
+  for (const t of inv.tags.tags) {
+    const checks = materialRun.declarations[t.tag];
+    assert.ok(Object.keys(checks).length > 0, t.tag);
+    assert.deepEqual(Object.entries(checks).filter(([, d]) => d !== null), [], t.tag);
+  }
+  // Material's .d.ts declares htmlFor nullable where its manifest does not; the callbacks and Lit's are compared.
   assert.equal(flat('md-ripple').members.find(m => m.name === 'htmlFor').type.text, 'string');
-  // The analyzer writes the annotation as written, so a getter typed as the .d.ts declares it has that type text.
-  const halo = candidateTags(analyzeFixture(ATTACHABLE_LIKE)).get('md-halo')[0];
-  assert.equal(halo.members.find(m => m.name === 'htmlFor').type.text, 'string | null');
-  const onRipple = text => materialAsCandidate((tag, d) => {
-    if (tag === 'md-ripple') d.members.find(m => m.name === 'htmlFor').type = { text };
+  for (const key of ['htmlFor', 'control', 'attach', 'detach', 'connectedCallback', 'render', 'update', 'static styles']) {
+    assert.ok(Object.hasOwn(materialRun.declarations['md-ripple'], key), key);
+  }
+  // Substance's built elements match on every member Material's .d.ts declares.
+  for (const tag of inv.tags.tags.map(t => t.tag).filter(t => !pending.manifest.includes(t))) {
+    assert.deepEqual(Object.keys(substance.declarations[tag]).sort(), Object.keys(materialRun.declarations[tag]).sort(), tag);
+  }
+});
+
+test('the gate reads the .d.ts comparison: a difference fails, the manifest text is not compared for it, missing fails closed', () => {
+  const with_ = (tag, key, diff) => ({ ...materialRun.declarations, [tag]: { ...materialRun.declarations[tag], [key]: diff } });
+  assert.deepEqual(gate({ ...asMaterial(), declarations: with_('md-ripple', 'htmlFor', 'type string != string | null') }, none, noLedger).problems,
+    ['manifest md-ripple: member htmlFor .d.ts (type string != string | null)']);
+  // For a member compared on the .d.ts the manifest's type, parameter and return text is not compared ...
+  const text = asMaterial((tag, d) => {
+    if (tag !== 'md-ripple') return;
+    d.members.find(m => m.name === 'htmlFor').type = { text: 'whatever' };
+    d.members.find(m => m.name === 'attach').parameters = [{ name: 'control', type: { text: 'whatever' } }];
   });
-  const run = (text, types = materialTypes) => manifestGate({ inv, pending: none, ledger: noLedger, material,
-    materialRegistration: materialRun.registration, materialTypes: types, manifest: onRipple(text), registration: materialRun.registration });
-  // The .d.ts type: accepted and listed.
-  const dts = run('string | null');
-  assert.deepEqual(dts.problems, []);
-  assert.ok(dts.types.includes('md-ripple member htmlFor type "string | null": manifest type differs from Material\'s .d.ts; .d.ts wins (manifest "string")'));
-  // Negative: a type that matches neither fails.
-  assert.deepEqual(run('number').problems, ['manifest md-ripple: member htmlFor type ("number" != "string")']);
-  // Negative: without what the .d.ts declares, the .d.ts type is a difference (fail closed).
-  assert.deepEqual(run('string | null', {}).problems, ['manifest md-ripple: member htmlFor type ("string | null" != "string")']);
-  // A type that matches the manifest but not the .d.ts is reported (listed, not failed).
-  const manifestType = run('string');
-  assert.deepEqual(manifestType.problems, []);
-  assert.ok(manifestType.types.includes('md-ripple member htmlFor type "string": matches Material\'s manifest but not its .d.ts ("string | null")'));
-  // Nothing else is relaxed: with the .d.ts type on another member the gate still fails.
-  const other = materialAsCandidate((tag, d) => {
-    if (tag === 'md-divider') d.members.find(m => m.name === 'inset').type = { text: 'boolean | null' };
-  });
-  assert.deepEqual(gate({ manifest: other, registration: materialRun.registration }, none, noLedger).problems,
-    ['manifest md-divider: member inset type ("boolean | null" != "boolean")']);
+  assert.deepEqual(gate(text, none, noLedger).problems, []);
+  // ... and a member Material's .d.ts does not declare keeps the manifest text comparison.
+  const withoutHtmlFor = { ...materialRun.declarations, 'md-ripple': { ...materialRun.declarations['md-ripple'] } };
+  delete withoutHtmlFor['md-ripple'].htmlFor;
+  assert.deepEqual(gate({ ...text, declarations: withoutHtmlFor }, none, noLedger).problems,
+    ['manifest md-ripple: member htmlFor type ("whatever" != "string")']);
+  // Fail closed: no comparison at all stops the gate; one missing for a tag is a difference.
+  assert.throws(() => manifestGate({ inv, pending: none, ledger: noLedger, material, materialRegistration: materialRun.registration, ...asMaterial() }),
+    /no \.d\.ts comparison/);
+  const noRipple = { ...materialRun.declarations };
+  delete noRipple['md-ripple'];
+  assert.deepEqual(gate({ ...asMaterial(), declarations: noRipple }, none, noLedger).problems, ['manifest md-ripple: .d.ts comparison missing']);
 });
 
 test('a ledger entry excuses exactly its difference, and fails once that difference is gone', () => {

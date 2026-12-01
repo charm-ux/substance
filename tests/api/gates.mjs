@@ -213,12 +213,28 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   Substance's side. The same plugins, imported from the installed analyzer, are run over Material's manifest first.
 // - The analyzer's core method deny-list: whatever the config, it drops the custom element callbacks (`CORE_DENIED`:
 //   connectedCallback, ...) from every class. That plugin, imported from the installed analyzer, is run over Material's
-//   manifest too. Unlike the Lit names, these stay required at run time: the presence rule below still checks them.
-// - A member's type text: Material's generator writes some types other than its own `.d.ts` declares them (`string` for a
-//   getter declared `string | null`). Where Substance's type text differs from Material's manifest, it is accepted only
-//   when it equals exactly the type annotation Material's `.d.ts` declares for that member (read with TypeScript's
-//   checker, `materialTypes`), and listed as `.d.ts wins`; anything else is still a difference. A type that matches the
-//   manifest but not the `.d.ts` is listed, not failed.
+//   manifest too. Unlike the Lit names, these stay required at run time: the presence rule below still checks them, and
+//   their signatures are compared on the `.d.ts` (below). @charm-ux/core's CharmElement defines connectedCallback, so
+//   presence alone cannot catch a port that drops Material's override; its behaviour is for the behaviour tests.
+// - Member types are compared on the `.d.ts`, not on the manifest's type text (Material's generator writes some types
+//   other than its own `.d.ts` declares them, `string` for a getter declared `string | null`, and type text differs in
+//   quotes, union order and inferred forms). TypeScript consumers compile against the `.d.ts`, so for every member
+//   Material's `.d.ts` declares with a type on the tag class (inherited ones, mixin members, and the custom element and Lit
+//   callbacks the deny-lists drop from the manifests included; private members have no type there),
+//   `declarationChecks` (tests/api/support.mjs) reads Substance's built `.d.ts` and Material's in one TypeScript program
+//   (strict, strictNullChecks, strictFunctionTypes) and requires the same member on the same side (instance or static),
+//   the same kind (method or property), optional and readonly alike, and equivalent types: for a property its type and
+//   any setter's type; for a method each overload's every parameter (type, optional, rest) and its return type
+//   separately, since method parameters are bivariant even under strictFunctionTypes. Types are equivalent when mutually
+//   assignable, or, where they name a declaration of their own package that the other package declares again at the
+//   same module path (the class in `PropertyValues<FocusRing>`, a module's private unique symbol), the same structure over
+//   those corresponding declarations. Two such classes are never accepted on assignability: the class of a tag that is
+//   not pending in this gate is taken as itself (it is gated in its own right); any other (a controller, an internal base
+//   such as FocusRing, a pending tag's class) must match on every member Material's `.d.ts` declares on it, by this same
+//   member rule. A corresponding interface has the same members, each equivalent. There is no escape: any, unknown and never must occur alike on both
+//   sides, and a member missing from Substance's `.d.ts`, or a `.d.ts` comparison missing for a tag, is a difference. For
+//   those members the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does not
+//   declare keep the manifest text comparison.
 // - `readonly` is compared only where Material's manifest records it (its generator writes no `readonly` at 2.5.0).
 // - An attribute's `default` is the analyzer's copy of its field's default (compared on the member); it is checked to equal
 //   that field's default instead of being compared with Material, which records none on attributes.
@@ -239,8 +255,9 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   deny-list names, `DENIED` below). A missing one is a `run-time member <name> missing` difference.
 // - A Substance member or attribute that Material's manifest lacks is not failed when Material's class has it at run time
 //   (a chain name; an attribute it observes); it is listed.
-// - Not compared for such members (no record exists): the kind, type text, default and method signature. A class field
-//   (not on the prototype) that Material sets only in a mixin's constructor is not on the chain and so is not required.
+// - Not compared for such members in the manifest (no record exists): the kind, type text, default and method signature;
+//   their types and signatures are compared on the `.d.ts` (above). A class field (not on the prototype) that Material
+//   sets only in a mixin's constructor is not on the chain and so is not required.
 //
 // Beyond the manifest, each tag is checked at run time against Material's: importing its module defines the tag as the
 // exported class; the class observes exactly the attributes Material's does (Lit's `observedAttributes`); and its reactive
@@ -270,6 +287,8 @@ export function requiredChainNames(chain, flatMaterial) {
     return !/^(_\$|__)/.test(name) && !(isStatic && LIT_STATICS.has(name)) && !DENIED.includes(name) && !priv.has(key);
   });
 }
+// The manifest's type text fields of a member, not compared for members whose types are compared on the `.d.ts`.
+const TYPE_TEXT = ['type', 'parameters', 'return'];
 const CATEGORIES = ['member', 'attribute', 'event', 'slot', 'css-part', 'css-property'];
 const DOCUMENTED = new Set(['slot', 'css-part', 'css-property']);
 const FIELDS = {
@@ -364,14 +383,13 @@ export function candidateTags(manifest) {
 
 /**
  * The differences between Material's flattened declaration and Substance's for one tag: {diffs: [{item, detail}],
- * extensions: [text], types: [text], privateExcluded: {material, substance}}. `runtime` is what Material's class has at run
- * time ({chain, observed} from the probe), the evidence for members and attributes its manifest does not record.
- * `declared` is member key -> the type annotation Material's `.d.ts` declares for it (see the type text rule above).
+ * extensions: [text], privateExcluded: {material, substance}}. `runtime` is what Material's class has at run time
+ * ({chain, observed} from the probe), the evidence for members and attributes its manifest does not record. `onDts`: the
+ * member keys whose types are compared on the `.d.ts` instead (see the rule above).
  */
-export function diffDeclarations(material, candidate, runtime = { chain: [], observed: [] }, declared = {}) {
+export function diffDeclarations(material, candidate, runtime = { chain: [], observed: [] }, onDts = new Set()) {
   const diffs = [];
   const extensions = [];
-  const types = [];
   if (material.name !== candidate.name) diffs.push({ item: 'class name', detail: `${candidate.name} != ${material.name}` });
   const a = itemsOf(material);
   const b = itemsOf(candidate);
@@ -388,15 +406,10 @@ export function diffDeclarations(material, candidate, runtime = { chain: [], obs
       for (const f of FIELDS[cat]) {
         if (cat === 'member' && f === 'readonly' && !Object.hasOwn(want.fields, 'readonly')) continue;
         if (cat === 'attribute' && f === 'default' && !Object.hasOwn(want.fields, 'default')) continue;
+        if (cat === 'member' && TYPE_TEXT.includes(f) && onDts.has(key)) continue;
         const x = JSON.stringify(want.fields[f] ?? null);
         const y = JSON.stringify(got.fields[f] ?? null);
-        const dts = cat === 'member' && f === 'type' && Object.hasOwn(declared, key) ? declared[key] : undefined;
-        if (x !== y && dts !== undefined && got.fields.type === dts) {
-          types.push(`member ${key} type ${y}: manifest type differs from Material's .d.ts; .d.ts wins (manifest ${x})`);
-        } else if (x !== y) diffs.push({ item: `${cat} ${key} ${f}`, detail: `${y} != ${x}` });
-        else if (dts !== undefined && got.fields.type !== null && got.fields.type !== dts) {
-          types.push(`member ${key} type ${y}: matches Material's manifest but not its .d.ts (${JSON.stringify(dts)})`);
-        }
+        if (x !== y) diffs.push({ item: `${cat} ${key} ${f}`, detail: `${y} != ${x}` });
       }
     }
     for (const [key, got] of b[cat]) {
@@ -416,7 +429,7 @@ export function diffDeclarations(material, candidate, runtime = { chain: [], obs
       diffs.push({ item: `attribute ${name} default`, detail: 'not a copy of its field default' });
     }
   }
-  return { diffs, extensions, types, privateExcluded };
+  return { diffs, extensions, privateExcluded };
 }
 
 /** Whether a probe result holds a readable run-time shape: observed attributes, reactive properties and the chain. */
@@ -426,11 +439,12 @@ const runtimeShaped = r => Array.isArray(r?.observed) && Array.isArray(r.chain)
 /**
  * `material`: prepareMaterial(...); `manifest`: Substance's custom-elements.json (or null); `registration` and
  * `materialRegistration`: tag -> probe result ({exported, defined, same, observed, properties, chain} | {error}) for
- * Substance and Material; `materialTypes`: tag -> member key -> the type annotation Material's `.d.ts` declares (without
- * it no type text is accepted from the `.d.ts`). The result also lists `types`: the type text cases of that rule.
+ * Substance and Material; `declarations`: Substance's `.d.ts` comparison, tag -> member key -> null or the difference
+ * (declarationChecks in tests/api/support.mjs).
  */
-export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration, materialTypes = {} }) {
-  const out = { ...result(), types: [] };
+export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration, declarations }) {
+  if (declarations === null || typeof declarations !== 'object') throw new Error('api: no .d.ts comparison for the manifest gate');
+  const out = result();
   const tags = inv.tags.tags;
   if (tags.length !== 43) out.problems.push('manifest: the inventory does not hold the 43 tags');
   const waiting = new Set(pending.manifest ?? []);
@@ -456,6 +470,9 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
       list.push({ item: 'run-time shape unreadable', detail: 'observed attributes, reactive properties or prototype chain' });
     }
     const found = byTag.get(t.tag) ?? [];
+    const checks = declarations[t.tag];
+    if (checks === null || typeof checks !== 'object') list.push({ item: '.d.ts comparison missing' });
+    for (const [key, diff] of Object.entries(checks ?? {})) if (diff !== null) list.push({ item: `member ${key} .d.ts`, detail: diff });
     if (runtimeShaped(reg) && JSON.stringify(reg.observed) !== JSON.stringify(runtime.observed)) {
       list.push({ item: 'observed attributes', detail: `${reg.observed.join(' ')} != ${runtime.observed.join(' ')}` });
     }
@@ -480,12 +497,12 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
       }
     }
     if (found.length !== 1) { list.push({ item: found.length ? 'declared more than once' : 'declaration missing' }); continue; }
-    const { diffs: d, extensions, types, privateExcluded } = diffDeclarations(flat, found[0], runtime, materialTypes[t.tag] ?? {});
+    const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime, new Set(Object.keys(checks ?? {})));
     list.push(...d);
     if (!waiting.has(t.tag)) {
       out.extensions.push(...extensions.map(e => `${t.tag} ${e}`));
-      out.types.push(...types.map(e => `${t.tag} ${e}`));
-      out.notes.push(`${t.tag}: private members not compared: ${privateExcluded.material} in material, ${privateExcluded.substance} in substance`);
+      out.notes.push(`${t.tag}: private members not compared: ${privateExcluded.material} in material, ${privateExcluded.substance} in substance;`
+        + ` ${Object.keys(checks ?? {}).length} members compared on the .d.ts`);
     }
   }
   for (const tag of byTag.keys()) {

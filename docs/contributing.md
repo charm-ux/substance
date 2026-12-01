@@ -130,11 +130,24 @@ Three Node test files compare the built Substance package with the inventories a
   - Manifest: Substance's manifest declares the same class with the public and protected members (kind, type text,
     default, static, privacy, attribute, reflection, parameters, return type), attributes and events that Material's
     manifest records, flattened along its superclasses. Private members are not compared (the count is printed).
+  - `.d.ts`: TypeScript consumers compile against the `.d.ts`, so every member Material's `.d.ts` declares with a type
+    on the tag class (inherited ones, mixin members, and the custom element and Lit callbacks the analyzer's deny-lists
+    drop from the manifests included) is compared with Substance's built `.d.ts` by TypeScript's checker (strict,
+    strictNullChecks, strictFunctionTypes): the same member on the same side (instance or static), the same kind,
+    optional and readonly alike, and equivalent types (mutually assignable, or the same structure over declarations
+    each package declares at the same module path, such as the class in `PropertyValues<FocusRing>`; such a class is
+    taken as itself only when it is the class of a tag not pending in this gate, and any other is compared member by
+    member by this rule). A property's type and any setter's type are compared; a method's every overload, each
+    parameter (type, optional, rest) and its return type separately. There is no escape: `any`, `unknown` and `never`
+    must occur alike on both sides, and a member missing from Substance's `.d.ts` is a difference. For these members
+    the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does not declare keep
+    that comparison.
   - Material's manifest records no members of mixins (the form API from `labs/behaviors`: `disabled`, `form`, `labels`,
     `checkValidity`, `static formAssociated`, ...). For those, presence only is checked at run time: every name on
     Material's class (prototype chain and statics below LitElement) must be on Substance's class or in its manifest,
-    except Lit's own names and names Material's manifest records as private. Their kind, type text, default and
-    signature are not compared, and a class field that is not on the prototype is not required.
+    except Lit's own names and names Material's manifest records as private. Their types and signatures are compared
+    on the `.d.ts` (above); their manifest kind and default are not, and a class field that is not on the prototype is
+    not required.
   - Run time: importing the tag's module defines it as the exported class; it observes the same attributes, and its Lit
     reactive properties (not `@state()`) have the same attribute, reflection, declared type and use of `converter`,
     `hasChanged` and `noAccessor` (whether set, not what they do). These checks fail closed: a Material class that
