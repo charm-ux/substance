@@ -218,8 +218,9 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 // Events are compared where Material's manifest records them (name and type text); an event Substance documents beyond
 // that is listed too. Every event Substance's manifest lists for a tag, compared or listed, must be backed by a product
 // test that proves the element dispatches it: an entry of tests/product/events.json (tag -> event -> {spec, test}) naming
-// a spec under tests/product/ and the literal title of a test the spec registers unconditionally (`specTitles`, read from
-// its syntax; `eventTestProblems`). The events of every declaration of the tag are checked, however many there are. An
+// a spec under tests/product/ and the literal title of a test the spec registers (`specTitles`, read from its syntax;
+// a spec that aliases or shadows `test`, or names a skip, fixme, fail or only, backs nothing: `specRefusals`;
+// `eventTestProblems`). The events of every declaration of the tag are checked, however many there are. An
 // event without a backing entry, an entry whose spec or test does not exist, and an entry for an event the manifest does
 // not list are problems, whatever is pending.
 //
@@ -593,22 +594,65 @@ export const SPEC_PATH = /^tests\/product\/[a-z0-9][a-z0-9.-]*\.spec\.mjs$/;
 
 const ts = createRequire(import.meta.url)('typescript');
 
+/** Where a spec that backs an event may import `test` from: the product fixtures, or Playwright itself. */
+export const TEST_SOURCES = ['./support/fixtures.mjs', '@playwright/test'];
+const DISABLING = new Set(['skip', 'fixme', 'fail', 'only']);
+
 /**
- * The titles of the tests a Playwright spec registers unconditionally, read from its syntax (TypeScript's parser), never
- * from its text, so comments and strings name nothing. Only these statements are read, starting at the top level of the
- * module:
- * - `test(<title>, [options,] <function>)`: a test, when <title> is a string literal or a template without substitutions
- *   (a title built at run time is never found) and its body contains no call of `test.skip(...)`, `test.fixme(...)` or
- *   `test.fail(...)`, at any depth (a conditional skip is a skip).
- * - `test.describe(<title>, <function>)` (or `test.describe.serial` / `.parallel`): its body's statements are read the
- *   same way. A scope (the module or a describe body) with a statement that calls `test.skip(...)`, `test.fixme(...)` or
- *   `test.fail(...)` registers nothing.
- * Every other statement is not read: tests inside `if`, loops, blocks, other functions, `test.skip(...)`,
- * `test.fixme(...)`, `test.only(...)`, `test.describe.skip(...)` / `.fixme(...)` / `.only(...)` are not found.
+ * Why a Playwright spec cannot back an event, from its syntax (TypeScript's parser); [] when it can. A deliberately
+ * narrow rule, so nothing has to be evaluated:
+ * - the spec imports `test` under that name, exactly once, from one of TEST_SOURCES (`import { test } from ...`);
+ * - no other binding is named `test` anywhere (a local function, variable, parameter, class or other import), and `test`
+ *   is used only as a callee (`test(...)`) or as the object of a member access (`test.describe(...)`), so it has no alias
+ *   (`const t = test`, `run(test)`, `test['describe']`);
+ * - nothing anywhere names `skip`, `fixme`, `fail` or `only` as a member of any expression (`x.skip`, `x['skip']`): the
+ *   product rules forbid skips, and a spec that backs an event may not contain one, conditional, in a hook or aliased.
+ */
+export function specRefusals(source) {
+  const file = ts.createSourceFile('spec.mjs', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const refusals = new Set();
+  let imports = 0;
+  const visit = node => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && TEST_SOURCES.includes(node.moduleSpecifier.text)) {
+      for (const el of node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)
+        ? node.importClause.namedBindings.elements : []) {
+        if (el.name.text === 'test' && !el.propertyName && !el.isTypeOnly) imports += 1;
+      }
+    }
+    if ((ts.isPropertyAccessExpression(node) && DISABLING.has(node.name.text))
+      || (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+        && DISABLING.has(node.argumentExpression.text))) {
+      refusals.add(`uses .${node.name?.text ?? node.argumentExpression.text}`);
+    }
+    if (ts.isIdentifier(node) && node.text === 'test') {
+      const parent = node.parent;
+      const trusted = ts.isImportSpecifier(parent) && !parent.propertyName && ts.isStringLiteral(parent.parent.parent.parent.moduleSpecifier)
+        && TEST_SOURCES.includes(parent.parent.parent.parent.moduleSpecifier.text);
+      const memberName = (ts.isPropertyAccessExpression(parent) && parent.name === node)
+        || ((ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isPropertyDeclaration(parent)) && parent.name === node);
+      const used = (ts.isCallExpression(parent) && parent.expression === node)
+        || (ts.isPropertyAccessExpression(parent) && parent.expression === node);
+      if (!trusted && !memberName && !used) refusals.add('binds or aliases test other than by importing it');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  if (imports !== 1) refusals.add(`does not import test exactly once from ${TEST_SOURCES.join(' or ')}`);
+  return [...refusals].sort(byCodePoint);
+}
+
+/**
+ * The titles of the tests a Playwright spec registers, read from its syntax, never from its text, so comments and
+ * strings name nothing; none when the spec has a specRefusals reason. A title is the first argument, a string literal or
+ * a template without substitutions (a title built at run time is never found), of a `test(<title>, [options,]
+ * <function>)` statement at the top level of the module or directly in the function body of a `test.describe(<title>,
+ * <function>)` (or `.serial` / `.parallel`) statement that is itself read. Every other statement is not read: tests
+ * inside `if`, loops, blocks, other functions or hooks are not found.
  */
 export function specTitles(source) {
-  const file = ts.createSourceFile('spec.mjs', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
   const titles = new Set();
+  if (specRefusals(source).length) return titles;
+  const file = ts.createSourceFile('spec.mjs', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
   const isTestRef = (node, ...names) => {
     let n = node;
     for (const name of [...names].reverse()) {
@@ -617,30 +661,20 @@ export function specTitles(source) {
     }
     return ts.isIdentifier(n) && n.text === 'test';
   };
-  const SKIPS = ['skip', 'fixme', 'fail'];
-  const skipsCall = node => ts.isCallExpression(node) && SKIPS.some(k => isTestRef(node.expression, k));
-  const containsSkip = node => {
-    let found = false;
-    const walk = n => { if (found) return; if (skipsCall(n)) { found = true; return; } ts.forEachChild(n, walk); };
-    walk(node);
-    return found;
-  };
   const literal = node => (node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : null);
   const isFunction = node => node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
-  const statementsOf = fn => (ts.isBlock(fn.body) ? fn.body.statements : []);
   const readScope = statements => {
-    const calls = statements.filter(st => ts.isExpressionStatement(st) && ts.isCallExpression(st.expression)).map(st => st.expression);
-    if (calls.some(skipsCall)) return;
-    for (const call of calls) {
+    for (const st of statements) {
+      if (!ts.isExpressionStatement(st) || !ts.isCallExpression(st.expression)) continue;
+      const call = st.expression;
       const args = call.arguments;
       const title = literal(args[0]);
       const fn = args[args.length - 1];
       if (title === null || !isFunction(fn)) continue;
-      if (ts.isIdentifier(call.expression) && call.expression.text === 'test' && args.length >= 2 && args.length <= 3) {
-        if (!containsSkip(fn.body)) titles.add(title);
-      } else if (args.length === 2 && (isTestRef(call.expression, 'describe') || isTestRef(call.expression, 'describe', 'serial')
-        || isTestRef(call.expression, 'describe', 'parallel'))) {
-        readScope(statementsOf(fn));
+      if (isTestRef(call.expression) && args.length >= 2 && args.length <= 3) titles.add(title);
+      else if (args.length === 2 && ts.isBlock(fn.body) && (isTestRef(call.expression, 'describe')
+        || isTestRef(call.expression, 'describe', 'serial') || isTestRef(call.expression, 'describe', 'parallel'))) {
+        readScope(fn.body.statements);
       }
     }
   };
@@ -651,12 +685,12 @@ export function specTitles(source) {
 /**
  * Checks tests/product/events.json (`events`: { description, events: { tag: { event: { spec, test } } } }, tags and events
  * sorted) against the inventory and the specs: `titles` maps a spec path to its specTitles, or to null when the file does
- * not exist. Returns { problems, entries: Map(JSON [tag, event] -> {spec, test}) } (only well-formed, existing entries).
+ * not exist; `refusals` (optional) maps a spec path to its specRefusals, and a spec with one backs nothing. Returns { problems, entries: Map(JSON [tag, event] -> {spec, test}) } (only well-formed, existing entries).
  */
 export function eventTestProblems(eventTests, inv) {
   const problems = [];
   const entries = new Map();
-  const { events, titles } = eventTests ?? {};
+  const { events, titles, refusals } = eventTests ?? {};
   if (!events || typeof events !== 'object' || Array.isArray(events)
     || JSON.stringify(Object.keys(events).sort()) !== '["description","events"]' || typeof events.description !== 'string'
     || !events.description.trim() || !events.events || typeof events.events !== 'object' || Array.isArray(events.events)) {
@@ -681,6 +715,8 @@ export function eventTestProblems(eventTests, inv) {
       if (!SPEC_PATH.test(entry.spec)) { problems.push(`${where}: ${entry.spec} is not a spec under tests/product/`); continue; }
       const found = titles?.get(entry.spec);
       if (!found) { problems.push(`${where}: ${entry.spec} does not exist`); continue; }
+      const refused = refusals?.get(entry.spec) ?? [];
+      if (refused.length) { problems.push(...refused.map(r => `${where}: ${entry.spec} cannot back an event: it ${r}`)); continue; }
       if (!found.has(entry.test)) { problems.push(`${where}: ${entry.spec} has no test titled ${JSON.stringify(entry.test)}`); continue; }
       entries.set(JSON.stringify([tag, name]), entry);
     }

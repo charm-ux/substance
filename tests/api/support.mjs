@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { packageDir } from '../../scripts/inventory/material-web.mjs';
 import { BARREL, renderBarrel } from '../../scripts/sync.mjs';
-import { EVENT_TESTS, SPEC_PATH, specTitles } from './gates.mjs';
+import { EVENT_TESTS, SPEC_PATH, specRefusals, specTitles } from './gates.mjs';
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const PACKAGE = 'packages/substance';
@@ -800,6 +800,7 @@ export const materialManifest = () => JSON.parse(readFileSync(path.join(material
 export function eventTests(base = root) {
   const events = readJson(EVENT_TESTS, base);
   const titles = new Map();
+  const refusals = new Map();
   for (const byEvent of Object.values(events?.events ?? {})) {
     for (const entry of Object.values(byEvent ?? {})) {
       const spec = entry?.spec;
@@ -807,9 +808,10 @@ export function eventTests(base = root) {
       let source = null;
       try { if (lstatSync(path.join(base, spec)).isFile()) source = readFileSync(path.join(base, spec), 'utf8'); } catch { /* missing */ }
       titles.set(spec, source === null ? null : specTitles(source));
+      if (source !== null) refusals.set(spec, specRefusals(source));
     }
   }
-  return { events, titles };
+  return { events, titles, refusals };
 }
 
 /** The committed pending list and ledger. */

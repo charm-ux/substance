@@ -259,11 +259,19 @@ Four Node test files compare the built Substance package with the inventories an
     normalisation rule is documented in `tests/api/gates.mjs` and has a test.
   - Every event Substance's manifest lists, whether Material records it or not, on any declaration of the tag, needs a
     product test that proves the element dispatches it: an entry in `tests/product/events.json` naming a spec under
-    `tests/product/` and the literal title of a test the spec registers unconditionally. Titles are read from the spec's
-    syntax (TypeScript's parser): `test('<literal>', fn)` at the top level or inside `test.describe(...)` bodies; never
-    from comments, strings, dead code, `test.skip`/`fixme`/`only`, `describe.skip`/`fixme`, or a test or scope that calls
-    `test.skip(...)`, `test.fixme(...)` or `test.fail(...)`. A missing entry, a spec or title that does not exist, and an
-    entry for an event the manifest does not list fail, whether or not the tag is pending.
+    `tests/product/` and the literal title of a test the spec registers. The rule is deliberately narrow and read from
+    the spec's syntax (TypeScript's parser), never its text:
+    - the spec imports `test` under that name, once, from `./support/fixtures.mjs` or `@playwright/test`, binds nothing
+      else named `test` (no local function, variable, parameter or other import) and uses `test` only as `test(...)` or
+      `test.<member>`, never as a value (`const t = test`);
+    - it names no `skip`, `fixme`, `fail` or `only` member of any expression, anywhere (conditional, in a hook or
+      aliased);
+    - its titles are the literal first arguments of `test('<title>', fn)` statements at the top level or directly in
+      `test.describe('<title>', fn)` bodies, never ones in comments, strings, conditionals, loops, hooks or other
+      functions.
+
+    A missing entry, a spec that breaks this rule, a spec or title that does not exist, and an entry for an event the
+    manifest does not list fail, whether or not the tag is pending.
 - `tests/api/tokens-static.test.mjs`: each element's finalized styles read the same `--md-*` tokens with the same
   fallbacks as `inventory/tokens.json`, by the inventory's own rule.
 - `tests/api/docs-contract.test.mjs` (spec D7): for each of the 41 tags of `inventory/docs-contract.json`, Substance's

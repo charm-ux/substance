@@ -12,7 +12,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   CORE_DENIED, DENIED, EVENT_TESTS, candidateTags, diffDeclarations, eventTestProblems, flattenMaterial, itemsOf, isTagName,
-  ledgerProblems, manifestGate, pendingProblems, prepareMaterial, requiredChainNames, specTitles,
+  ledgerProblems, manifestGate, pendingProblems, prepareMaterial, requiredChainNames, specRefusals, specTitles,
 } from './gates.mjs';
 import {
   DECLARATION_OPTIONS, PACKAGE, analyzeFixture, committedLists, declarationChecks, denyPlugins, eventTests, inventory as inv,
@@ -959,6 +959,21 @@ test('permanent negatives: a title only in a comment, a string, dead code or a s
     'test.fixme() in its body': "test('t', () => { test.fixme(); });",
     'skip in its describe': "test.describe('g', () => { test.skip(); test('t', () => {}); });",
     'skip at the top level': "test.skip(true);\ntest('t', () => {});",
+    'skip in an if (true)': "if (true) test.skip();\ntest('t', () => {});",
+    'skip in a hook': "test.beforeEach(() => test.skip());\ntest('t', () => {});",
+    'skip in a describe\'s hook': "test.describe('g', () => { test.beforeEach(() => test.skip()); test('t', () => {}); });",
+    'aliased skip': "const t = test;\nt.skip(true, 'pending');\ntest('t', () => {});",
+    'aliased skip in a describe': "test.describe('g', () => { const t = test; t.skip(); test('t', () => {}); });",
+    'skip by element access': "test['skip']();\ntest('t', () => {});",
+    'skip by a computed name': "const k = 'sk' + 'ip';\ntest[k]();\ntest('t', () => {});",
+    'skip on another object': "const runner = { skip() {} };\nrunner.skip();\ntest('t', () => {});",
+    'only elsewhere': "test.describe.only('g', () => {});\ntest('t', () => {});",
+    'local function test': "function test() {}\ntest('t', () => {});",
+    'local const test': "{ const test = () => {}; }\ntest('t', () => {});",
+    'parameter named test': "const f = test => test;\ntest('t', () => {});",
+    'test aliased': "const t = test;\ntest('t', () => {});",
+    'test passed on': "register(test);\ntest('t', () => {});",
+    'test in shorthand': "const o = { test };\ntest('t', () => {});",
     'dead if (false)': "if (false) { test('t', () => {}); }",
     'inside a block': "{ test('t', () => {}); }",
     'inside a function': "function later() { test('t', () => {}); }",
@@ -969,6 +984,70 @@ test('permanent negatives: a title only in a comment, a string, dead code or a s
   for (const [name, source] of Object.entries(cases)) assert.deepEqual(titles(source), [], name);
   // The same spec without the defect does register it.
   assert.deepEqual(titles("test('t', () => {});"), ['t']);
+});
+
+test('rule: only a spec that imports test under that name, exactly once, from the fixtures or Playwright can back events', () => {
+  const body = "\ntest('t', () => {});\n";
+  const accepted = [
+    "import { test } from './support/fixtures.mjs';",
+    "import { expect, test } from '@playwright/test';",
+    "import { expect, test } from './support/fixtures.mjs';\nimport { MATERIAL } from './support/fixtures.mjs';",
+  ];
+  for (const head of accepted) {
+    assert.deepEqual(specRefusals(head + body), [], head);
+    assert.deepEqual([...specTitles(head + body)], ['t'], head);
+  }
+  const refused = {
+    'no import': ["does not import test exactly once from ./support/fixtures.mjs or @playwright/test"],
+    "import { test } from './elsewhere.mjs';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import { run as test } from './support/fixtures.mjs';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import test from '@playwright/test';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import * as test from '@playwright/test';": [
+      'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+    "import { test } from './support/fixtures.mjs';\nimport { test } from '@playwright/test';": [
+      'does not import test exactly once from ./support/fixtures.mjs or @playwright/test'],
+  };
+  for (const [head, want] of Object.entries(refused)) {
+    const source = (head === 'no import' ? '' : head) + body;
+    assert.deepEqual(specRefusals(source), want, head);
+    assert.deepEqual([...specTitles(source)], [], head);
+  }
+  // Sol's case: the runner aliased away, a local no-op named test.
+  const aliased = [
+    "import { test as productTest } from './support/fixtures.mjs';",
+    'function test() {}',
+    "test('dispatches', () => {});",
+    "productTest('unrelated', () => {});",
+  ].join('\n');
+  assert.deepEqual(specRefusals(aliased), [
+    'binds or aliases test other than by importing it', 'does not import test exactly once from ./support/fixtures.mjs or @playwright/test']);
+  assert.deepEqual([...specTitles(aliased)], []);
+  assert.deepEqual(specRefusals("import { test } from './support/fixtures.mjs';\nif (true) test.skip();\n"), ['uses .skip']);
+  assert.deepEqual(specRefusals("import { test } from './support/fixtures.mjs';\ntest.describe.fixme('g', () => {});\n"), ['uses .fixme']);
+});
+
+test('negative: a spec that cannot back events fails each entry naming it, with the reason, pending or not', () => {
+  const manifest = materialAsCandidate();
+  const all = backing(manifest);
+  const source = [
+    "import { test as productTest } from './support/fixtures.mjs';",
+    'function test() {}',
+    "test('md-dialog dispatches cancel', () => {});",
+  ].join('\n');
+  const events = structuredClone(all.events);
+  events.events = { 'md-dialog': { cancel: events.events['md-dialog'].cancel } };
+  const refused = { events, titles: new Map([[FIXTURE_SPEC, new Set(['md-dialog dispatches cancel'])]]),
+    refusals: new Map([[FIXTURE_SPEC, specRefusals(source)]]) };
+  assert.deepEqual(eventTestProblems(refused, inv).problems, [
+    `${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} cannot back an event: it binds or aliases test other than by importing it`,
+    `${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} cannot back an event: it does not import test exactly once from ./support/fixtures.mjs or @playwright/test`,
+  ]);
+  // And through specTitles alone: the refused spec registers no title.
+  assert.deepEqual(eventTestProblems({ events, titles: new Map([[FIXTURE_SPEC, specTitles(source)]]) }, inv).problems,
+    [`${EVENT_TESTS} md-dialog cancel: ${FIXTURE_SPEC} has no test titled "md-dialog dispatches cancel"`]);
 });
 
 test('negative: a backing entry whose title is only in a comment of the spec fails', () => {
