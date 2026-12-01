@@ -1,0 +1,265 @@
+{
+  "count": 43,
+  "license": "Apache-2.0",
+  "source": "@material/web 2.5.0",
+  "tags": [
+    {
+      "class": "MdAssistChip",
+      "module": "chips/assist-chip.js",
+      "page": "chip",
+      "tag": "md-assist-chip"
+    },
+    {
+      "class": "MdBrandedFab",
+      "module": "fab/branded-fab.js",
+      "page": "fab",
+      "tag": "md-branded-fab"
+    },
+    {
+      "class": "MdCheckbox",
+      "module": "checkbox/checkbox.js",
+      "page": "checkbox",
+      "tag": "md-checkbox"
+    },
+    {
+      "class": "MdChipSet",
+      "module": "chips/chip-set.js",
+      "page": "chip",
+      "tag": "md-chip-set"
+    },
+    {
+      "class": "MdCircularProgress",
+      "module": "progress/circular-progress.js",
+      "page": "progress",
+      "tag": "md-circular-progress"
+    },
+    {
+      "class": "MdDialog",
+      "module": "dialog/dialog.js",
+      "page": "dialog",
+      "tag": "md-dialog"
+    },
+    {
+      "class": "MdDivider",
+      "module": "divider/divider.js",
+      "page": "divider",
+      "tag": "md-divider"
+    },
+    {
+      "class": "MdElevatedButton",
+      "module": "button/elevated-button.js",
+      "page": "button",
+      "tag": "md-elevated-button"
+    },
+    {
+      "class": "MdElevation",
+      "module": "elevation/elevation.js",
+      "page": "elevation",
+      "tag": "md-elevation"
+    },
+    {
+      "class": "MdFab",
+      "module": "fab/fab.js",
+      "page": "fab",
+      "tag": "md-fab"
+    },
+    {
+      "class": "MdFilledButton",
+      "module": "button/filled-button.js",
+      "page": "button",
+      "tag": "md-filled-button"
+    },
+    {
+      "class": "MdFilledField",
+      "module": "field/filled-field.js",
+      "page": null,
+      "tag": "md-filled-field"
+    },
+    {
+      "class": "MdFilledIconButton",
+      "module": "iconbutton/filled-icon-button.js",
+      "page": "icon-button",
+      "tag": "md-filled-icon-button"
+    },
+    {
+      "class": "MdFilledSelect",
+      "module": "select/filled-select.js",
+      "page": "select",
+      "tag": "md-filled-select"
+    },
+    {
+      "class": "MdFilledTextField",
+      "module": "textfield/filled-text-field.js",
+      "page": "text-field",
+      "tag": "md-filled-text-field"
+    },
+    {
+      "class": "MdFilledTonalButton",
+      "module": "button/filled-tonal-button.js",
+      "page": "button",
+      "tag": "md-filled-tonal-button"
+    },
+    {
+      "class": "MdFilledTonalIconButton",
+      "module": "iconbutton/filled-tonal-icon-button.js",
+      "page": "icon-button",
+      "tag": "md-filled-tonal-icon-button"
+    },
+    {
+      "class": "MdFilterChip",
+      "module": "chips/filter-chip.js",
+      "page": "chip",
+      "tag": "md-filter-chip"
+    },
+    {
+      "class": "MdFocusRing",
+      "module": "focus/md-focus-ring.js",
+      "page": "focus-ring",
+      "tag": "md-focus-ring"
+    },
+    {
+      "class": "MdIcon",
+      "module": "icon/icon.js",
+      "page": "icon",
+      "tag": "md-icon"
+    },
+    {
+      "class": "MdIconButton",
+      "module": "iconbutton/icon-button.js",
+      "page": "icon-button",
+      "tag": "md-icon-button"
+    },
+    {
+      "class": "MdInputChip",
+      "module": "chips/input-chip.js",
+      "page": "chip",
+      "tag": "md-input-chip"
+    },
+    {
+      "class": "MdLinearProgress",
+      "module": "progress/linear-progress.js",
+      "page": "progress",
+      "tag": "md-linear-progress"
+    },
+    {
+      "class": "MdList",
+      "module": "list/list.js",
+      "page": "list",
+      "tag": "md-list"
+    },
+    {
+      "class": "MdListItem",
+      "module": "list/list-item.js",
+      "page": "list",
+      "tag": "md-list-item"
+    },
+    {
+      "class": "MdMenu",
+      "module": "menu/menu.js",
+      "page": "menu",
+      "tag": "md-menu"
+    },
+    {
+      "class": "MdMenuItem",
+      "module": "menu/menu-item.js",
+      "page": "menu",
+      "tag": "md-menu-item"
+    },
+    {
+      "class": "MdOutlinedButton",
+      "module": "button/outlined-button.js",
+      "page": "button",
+      "tag": "md-outlined-button"
+    },
+    {
+      "class": "MdOutlinedField",
+      "module": "field/outlined-field.js",
+      "page": null,
+      "tag": "md-outlined-field"
+    },
+    {
+      "class": "MdOutlinedIconButton",
+      "module": "iconbutton/outlined-icon-button.js",
+      "page": "icon-button",
+      "tag": "md-outlined-icon-button"
+    },
+    {
+      "class": "MdOutlinedSelect",
+      "module": "select/outlined-select.js",
+      "page": "select",
+      "tag": "md-outlined-select"
+    },
+    {
+      "class": "MdOutlinedTextField",
+      "module": "textfield/outlined-text-field.js",
+      "page": "text-field",
+      "tag": "md-outlined-text-field"
+    },
+    {
+      "class": "MdPrimaryTab",
+      "module": "tabs/primary-tab.js",
+      "page": "tabs",
+      "tag": "md-primary-tab"
+    },
+    {
+      "class": "MdRadio",
+      "module": "radio/radio.js",
+      "page": "radio",
+      "tag": "md-radio"
+    },
+    {
+      "class": "MdRipple",
+      "module": "ripple/ripple.js",
+      "page": "ripple",
+      "tag": "md-ripple"
+    },
+    {
+      "class": "MdSecondaryTab",
+      "module": "tabs/secondary-tab.js",
+      "page": "tabs",
+      "tag": "md-secondary-tab"
+    },
+    {
+      "class": "MdSelectOption",
+      "module": "select/select-option.js",
+      "page": "select",
+      "tag": "md-select-option"
+    },
+    {
+      "class": "MdSlider",
+      "module": "slider/slider.js",
+      "page": "slider",
+      "tag": "md-slider"
+    },
+    {
+      "class": "MdSubMenu",
+      "module": "menu/sub-menu.js",
+      "page": "menu",
+      "tag": "md-sub-menu"
+    },
+    {
+      "class": "MdSuggestionChip",
+      "module": "chips/suggestion-chip.js",
+      "page": "chip",
+      "tag": "md-suggestion-chip"
+    },
+    {
+      "class": "MdSwitch",
+      "module": "switch/switch.js",
+      "page": "switch",
+      "tag": "md-switch"
+    },
+    {
+      "class": "MdTabs",
+      "module": "tabs/tabs.js",
+      "page": "tabs",
+      "tag": "md-tabs"
+    },
+    {
+      "class": "MdTextButton",
+      "module": "button/text-button.js",
+      "page": "button",
+      "tag": "md-text-button"
+    }
+  ]
+}
