@@ -1,0 +1,492 @@
+// The three API gates as pure functions over already-read data, so each test file can run a gate against the built Substance
+// package, against @material/web itself (every pending entry must then count as satisfied) and against edited copies.
+//
+// Every gate returns { problems, extensions, notes, ledgered }. `problems` must be empty for the gate to pass. A gate compares
+// every inventory entry: one listed in tests/api/pending.json must still differ (a pending entry that already matches is a
+// problem, so the list only shrinks); one not listed must match, apart from differences an entry of tests/api/ledger.json
+// names (a ledger entry that no longer matches a difference is a problem too). The pending list and the ledger may only name
+// what the inventory holds.
+import { varReads } from '../../scripts/inventory/material-web.mjs';
+import { GATES, byCodePoint } from './support.mjs';
+
+const sorted = list => [...list].sort(byCodePoint);
+const isSortedUnique = list => list.every((v, i) => i === 0 || byCodePoint(list[i - 1], v) < 0);
+const result = () => ({ problems: [], extensions: [], notes: [], ledgered: [] });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pending list and ledger.
+
+/** The inventory keys of each gate: import-surface -> {module: [names]}, manifest -> [tags], tokens -> [tags + style modules]. */
+export function gateKeys(inv) {
+  const surface = {};
+  for (const [rel, entry] of Object.entries(inv.importSurface.modules)) {
+    surface[rel] = sorted(new Set([...entry.exports, ...(entry.declarationExports ?? [])]));
+  }
+  return {
+    'import-surface': surface,
+    manifest: inv.tags.tags.map(t => t.tag),
+    tokens: [...Object.values(inv.tokens.components).map(c => c.tag), ...Object.keys(inv.tokens.styleModules)],
+  };
+}
+
+/** Shape problems of tests/api/pending.json: unknown gates, names outside the inventory, unsorted or repeated entries. */
+export function pendingProblems(pending, inv) {
+  const problems = [];
+  const keys = gateKeys(inv);
+  if (!pending || typeof pending !== 'object' || Array.isArray(pending)) return ['pending: not an object'];
+  for (const k of Object.keys(pending)) if (k !== 'description' && !GATES.includes(k)) problems.push(`pending: unknown gate ${k}`);
+  if (typeof pending.description !== 'string' || !pending.description) problems.push('pending: description missing');
+  const surface = pending['import-surface'];
+  if (!surface || typeof surface !== 'object' || Array.isArray(surface)) {
+    problems.push('pending: import-surface must be an object of module -> export names');
+  } else {
+    if (!isSortedUnique(Object.keys(surface))) problems.push('pending: import-surface modules not sorted');
+    for (const [rel, names] of Object.entries(surface)) {
+      if (!Object.hasOwn(keys['import-surface'], rel)) { problems.push(`pending: import-surface ${rel} is not in the inventory`); continue; }
+      if (!Array.isArray(names) || !names.length || !names.every(n => typeof n === 'string') || !isSortedUnique(names)) {
+        problems.push(`pending: import-surface ${rel} needs a sorted, non-empty list of export names`);
+        continue;
+      }
+      for (const n of names) {
+        if (!keys['import-surface'][rel].includes(n)) problems.push(`pending: import-surface ${rel} ${n} is not in the inventory`);
+      }
+    }
+  }
+  for (const gate of ['manifest', 'tokens']) {
+    const list = pending[gate];
+    if (!Array.isArray(list) || !list.every(n => typeof n === 'string') || !isSortedUnique(list)) {
+      problems.push(`pending: ${gate} must be a sorted list of unique names`);
+      continue;
+    }
+    for (const n of list) if (!keys[gate].includes(n)) problems.push(`pending: ${gate} ${n} is not in the inventory`);
+  }
+  return problems;
+}
+
+/** Shape problems of tests/api/ledger.json. An entry names a gate, an inventory key, one difference (`item`) and a reason. */
+export function ledgerProblems(ledger, inv) {
+  const problems = [];
+  const keys = gateKeys(inv);
+  if (!ledger || typeof ledger !== 'object' || Array.isArray(ledger)) return ['ledger: not an object'];
+  if (JSON.stringify(Object.keys(ledger).sort()) !== '["description","entries"]') problems.push('ledger: expected description and entries');
+  if (!Array.isArray(ledger.entries)) return [...problems, 'ledger: entries must be a list'];
+  const seen = new Set();
+  for (const e of ledger.entries) {
+    const id = JSON.stringify([e?.gate, e?.key, e?.item]);
+    if (!e || typeof e !== 'object' || Array.isArray(e) || JSON.stringify(Object.keys(e).sort()) !== '["gate","item","key","reason"]'
+      || !GATES.includes(e.gate) || typeof e.item !== 'string' || !e.item || typeof e.reason !== 'string' || !e.reason.trim()) {
+      problems.push(`ledger: malformed entry ${id}`);
+      continue;
+    }
+    const known = e.gate === 'import-surface' ? Object.hasOwn(keys[e.gate], e.key) : keys[e.gate].includes(e.key);
+    if (!known) problems.push(`ledger: ${e.gate} ${e.key} is not in the inventory`);
+    if (seen.has(id)) problems.push(`ledger: duplicate entry ${id}`);
+    seen.add(id);
+  }
+  return problems;
+}
+
+/**
+ * Settles one gate's differences: `diffs` maps every inventory key of the gate to its differences ([{item, detail}]);
+ * `isPending(key)` says whether the pending list holds the whole key. A pending key must still differ; a key that is not
+ * pending must not, apart from ledgered differences; a ledger entry must match a difference of a key that is not pending.
+ */
+function settle(gate, diffs, isPending, ledger, out) {
+  const entries = (ledger?.entries ?? []).filter(e => e.gate === gate);
+  const used = new Set();
+  for (const [key, list] of diffs) {
+    if (isPending(key)) {
+      if (!list.length) out.problems.push(`${gate} ${key}: pending but already matches; remove it from tests/api/pending.json`);
+      continue;
+    }
+    for (const d of list) {
+      const entry = entries.find(e => e.key === key && e.item === d.item);
+      if (entry) { used.add(entry); out.ledgered.push(`${gate} ${key}: ${d.item}`); continue; }
+      out.problems.push(`${gate} ${key}: ${d.item}${d.detail ? ` (${d.detail})` : ''}`);
+    }
+  }
+  for (const e of entries) {
+    if (used.has(e)) continue;
+    out.problems.push(isPending(e.key)
+      ? `${gate} ${e.key}: ledger entry for a pending key: ${e.item}`
+      : `${gate} ${e.key}: ledger entry no longer matches a difference; remove it: ${e.item}`);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Import surface (spec section 3.1).
+
+// The inventory's rule for a published public module: a .js file outside these top-level directories and outside any
+// `internal/` directory, or a top-level `testing/` module.
+const PRIVATE_TOP = new Set(['labs', 'testing', 'tokens', 'sass', 'migrations']);
+export const isPublicModule = rel => {
+  const parts = rel.split('/');
+  return rel.endsWith('.js') && ((!PRIVATE_TOP.has(parts[0]) && !parts.includes('internal'))
+    || (parts[0] === 'testing' && parts.length === 2));
+};
+
+// Substance extensions to the surface: allowed, listed, never required.
+export const EXTENSIONS = Object.freeze([
+  { kind: 'root barrel (generated; @material/web has no root entry)', test: rel => rel === 'index.js' },
+  { kind: 'class-only entry (the class without registration)', test: rel => rel === 'class.js' || rel.endsWith('/class.js') },
+]);
+
+/**
+ * Pending is per module and export name, so aggregate modules (all.js, common.js) shrink one component at a time. A pending
+ * name may be missing (it must be: one exported everywhere the inventory expects it is a problem); any other difference
+ * (a missing name that is not pending, an extra name, a module that does not load) needs fixing or a ledger entry.
+ * `files`: every .js file of the candidate's module tree (dist/); `runtime`: rel -> {exports} | {error} for the inventory's
+ * modules that exist; `declared`: rel -> names | null (no .d.ts).
+ */
+export function importSurfaceGate({ inv, pending, ledger, files, runtime, declared }) {
+  const out = result();
+  const modules = inv.importSurface.modules;
+  if (Object.keys(modules).length !== 65) out.problems.push('import-surface: the inventory does not hold the 65 modules');
+  const present = new Set(files);
+  const pendingNames = pending['import-surface'] ?? {};
+  const diffs = new Map();
+  for (const [rel, entry] of Object.entries(modules)) {
+    const list = [];
+    diffs.set(rel, list);
+    const want = { runtime: entry.exports, declared: entry.declarationExports ?? entry.exports };
+    if (!want.runtime.length) out.problems.push(`import-surface ${rel}: the inventory lists no exports`);
+    const waiting = new Set(pendingNames[rel] ?? []);
+    const all = sorted(new Set([...want.runtime, ...want.declared]));
+    const got = { runtime: null, declared: null };
+    if (present.has(rel)) {
+      const r = runtime[rel];
+      if (r?.exports) got.runtime = r.exports;
+      else list.push({ item: 'module does not load', detail: r?.error ?? 'not probed' });
+      got.declared = declared[rel] ?? null;
+      if (got.declared === null) list.push({ item: 'declarations missing', detail: rel.replace(/\.js$/, '.d.ts') });
+    } else if (!all.every(n => waiting.has(n))) {
+      list.push({ item: 'module missing' });
+    }
+    for (const name of all) {
+      const at = ['runtime', 'declared'].filter(k => want[k].includes(name));
+      if (waiting.has(name)) {
+        if (at.every(k => got[k]?.includes(name))) {
+          out.problems.push(`import-surface ${rel}: ${name} is pending but already exported; remove it from tests/api/pending.json`);
+        }
+      } else {
+        for (const k of at) if (got[k] && !got[k].includes(name)) list.push({ item: `${k} export ${name} missing` });
+      }
+    }
+    for (const k of ['runtime', 'declared']) {
+      for (const name of got[k] ?? []) if (!want[k].includes(name)) list.push({ item: `${k} export ${name} extra` });
+    }
+  }
+  settle('import-surface', diffs, () => false, ledger, out);
+  for (const rel of files) {
+    if (!isPublicModule(rel) || Object.hasOwn(modules, rel)) continue;
+    const ext = EXTENSIONS.find(e => e.test(rel));
+    if (ext) out.extensions.push(`${rel}: ${ext.kind}`);
+    else out.problems.push(`import-surface ${rel}: a public module @material/web 2.5.0 does not publish and no listed Substance extension (move it under internal/ or list the extension)`);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Custom elements manifest (spec section 6.3).
+//
+// Material's 2.5.0 manifest (written by @lit-labs/gen-manifest) is per declaration: a class lists only its own members, and
+// names its superclass and mixins. Substance's (the analyzer with custom-elements-manifest-inheritance) lists each class with
+// every inherited member, attribute and event, each marked `inheritedFrom`. So Material's side is flattened here along its
+// declarations: own items first, then each mixin in the listed order, then the superclass, an earlier one hiding a later
+// one of the same key; the chain stops at a class of another package (lit's LitElement). Then both sides are normalised by
+// the rules below (each has a test in manifest-diff.test.mjs) and compared item by item.
+//
+// Scope: public and protected members are the API (protected is what a subclass sees, e.g. MdFilledButton extends
+// FilledButton). Private members are not compared, on either side, and their number per tag is reported; a member that is
+// private on one side only is a `privacy` difference. Slots, CSS parts and CSS properties are compared where Material's
+// manifest records them (2.5.0 records none for the 43 tags); ones Substance documents beyond that are listed, not failed
+// (their behaviour is gated by the product and visual tests).
+//
+// Normalisation, all of it representation:
+// - Module paths and order: Substance's manifest names `src/<path>.ts` and the sorter plugin orders members by name; items
+//   are compared by key, never by position, and module paths are not compared (the import-surface gate checks the modules).
+// - Defaults the schema leaves implicit: a member without `privacy` is public (the analyzer writes privacy only for an
+//   explicit modifier); without `static` or `reflects`, false.
+// - The analyzer's Lit deny-lists: with `litelement: true` Substance's analyzer drops the members named `properties` and
+//   `styles` and Lit's lifecycle methods (render, update, updated, ...) from every class, so they can never appear on
+//   Substance's side. The same plugins, imported from the installed analyzer, are run over Material's manifest first.
+// - `readonly` is compared only where Material's manifest records it (its generator writes no `readonly` at 2.5.0).
+// - An attribute's `default` is the analyzer's copy of its field's default (compared on the member); it is checked to equal
+//   that field's default instead of being compared with Material, which records none on attributes.
+// - Attribute names are compared lower-cased. For a property without an explicit `attribute`, Lit observes the lower-cased
+//   property name and Material's manifest records that; the analyzer records the property name as written. HTML attribute
+//   names are case-insensitive, and what the element really observes is compared exactly, at run time (below).
+// - A declaration whose `tagName` is not a valid custom element name (no hyphen, e.g. `tag` for a
+//   `customElements.define(tag, ...)` with a variable) is the analyzer reading a variable, not a tag.
+// Not compared: descriptions, summaries, deprecation notes, `inheritedFrom` (other than to label core extensions),
+// superclasses and type references (the type text is compared).
+//
+// Material's manifest has a gap: its generator records no members of a mixin (a `kind: "mixin"` declaration has none), so
+// the API Material's elements get from their mixins (disabled, form, name, value, checkValidity, ... from labs/behaviors)
+// is missing from it. Substance's analyzer does record such members. So a Substance member or attribute that Material's
+// manifest lacks is not failed when Material's class has it at run time (a name on its prototype chain or static side
+// below LitElement; an attribute it observes); it is listed. Its type text and default cannot be compared with a record
+// that does not exist; what Lit manages for it is compared at run time, below.
+//
+// Beyond the manifest, each tag is checked at run time against Material's: importing its module defines the tag as the
+// exported class; the class observes exactly the attributes Material's does (Lit's `observedAttributes`); and its reactive
+// properties (Lit's `elementProperties`, without `@state()` internals) have the same names, attributes, reflection and
+// declared types, apart from ones inherited from @charm-ux/core (by Substance's manifest).
+//
+// Other extras on Substance's side (a member, attribute or event Material's manifest lacks) are differences, except items
+// inherited from @charm-ux/core (`inheritedFrom.package`), which are labelled Substance extensions and listed.
+
+const CORE = '@charm-ux/core';
+const CATEGORIES = ['member', 'attribute', 'event', 'slot', 'css-part', 'css-property'];
+const DOCUMENTED = new Set(['slot', 'css-part', 'css-property']);
+const FIELDS = {
+  member: ['kind', 'type', 'default', 'static', 'privacy', 'readonly', 'attribute', 'reflects', 'parameters', 'return'],
+  attribute: ['fieldName', 'type', 'default'],
+  event: ['type'],
+  slot: [],
+  'css-part': [],
+  'css-property': ['default'],
+};
+export const isTagName = name => typeof name === 'string' && /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/.test(name);
+
+const param = p => `${p.rest ? '...' : ''}${p.name}${p.optional ? '?' : ''}: ${p.type?.text ?? ''}${p.default !== undefined ? ` = ${p.default}` : ''}`;
+
+/** One declaration's items, normalised: category -> Map(key -> {fields, core}). */
+export function itemsOf(decl) {
+  const items = Object.fromEntries(CATEGORIES.map(c => [c, new Map()]));
+  const core = x => x.inheritedFrom?.package === CORE;
+  for (const m of decl.members ?? []) {
+    const fields = {
+      kind: m.kind, type: m.type?.text ?? null, default: m.default ?? null, static: m.static === true,
+      privacy: m.privacy ?? 'public', attribute: m.attribute?.toLowerCase() ?? null, reflects: m.reflects === true,
+      parameters: (m.parameters ?? []).map(param), return: m.return?.type?.text ?? null,
+    };
+    if (Object.hasOwn(m, 'readonly')) fields.readonly = m.readonly === true;
+    items.member.set(`${fields.static ? 'static ' : ''}${m.name}`, { fields, core: core(m) });
+  }
+  for (const a of decl.attributes ?? []) {
+    const fields = { fieldName: a.fieldName ?? null, type: a.type?.text ?? null };
+    if (Object.hasOwn(a, 'default')) fields.default = a.default;
+    items.attribute.set(a.name.toLowerCase(), { fields, core: core(a) });
+  }
+  for (const e of decl.events ?? []) items.event.set(e.name, { fields: { type: e.type?.text ?? null }, core: core(e) });
+  for (const s of decl.slots ?? []) items.slot.set(s.name, { fields: {}, core: core(s) });
+  for (const p of decl.cssParts ?? []) items['css-part'].set(p.name, { fields: {}, core: core(p) });
+  for (const p of decl.cssProperties ?? []) items['css-property'].set(p.name, { fields: { default: p.default ?? null }, core: core(p) });
+  return items;
+}
+
+/** Material's manifest, indexed and with the analyzer's Lit deny-lists applied (a deep copy; the input is not changed). */
+export function prepareMaterial(manifest, denyPlugins) {
+  const copy = structuredClone(manifest);
+  for (const moduleDoc of copy.modules) for (const plugin of denyPlugins) plugin.moduleLinkPhase({ moduleDoc });
+  const index = new Map();
+  for (const mod of copy.modules) for (const d of mod.declarations ?? []) index.set(`${mod.path}#${d.name}`, d);
+  return { manifest: copy, index };
+}
+
+/** Material's declaration for `tag`, flattened along its superclass and mixins. Throws on an unresolvable reference. */
+export function flattenMaterial({ manifest, index }, tag) {
+  const found = manifest.modules.filter(m => !m.path.startsWith('labs/'))
+    .flatMap(m => (m.declarations ?? []).filter(d => d.tagName === tag));
+  if (found.length !== 1) throw new Error(`api: material declares ${tag} ${found.length} times`);
+  const flat = { name: found[0].name, members: [], attributes: [], events: [], slots: [], cssParts: [], cssProperties: [] };
+  const seen = Object.fromEntries(Object.keys(flat).filter(k => k !== 'name').map(k => [k, new Set()]));
+  const visit = (decl, depth) => {
+    if (depth > 50) throw new Error(`api: material inheritance too deep at ${tag}`);
+    for (const k of Object.keys(seen)) {
+      for (const item of decl[k] ?? []) {
+        const id = k === 'members' ? `${item.static ? 'static ' : ''}${item.name}` : item.name;
+        if (seen[k].has(id)) continue;
+        seen[k].add(id);
+        flat[k].push(item);
+      }
+    }
+    for (const ref of [...(decl.mixins ?? []), ...(decl.superclass ? [decl.superclass] : [])]) {
+      if (ref.package && ref.package !== '@material/web') continue; // lit's LitElement: outside the manifest
+      const next = index.get(`${ref.module}#${ref.name}`);
+      if (!next) throw new Error(`api: material reference ${ref.module}#${ref.name} does not resolve`);
+      visit(next, depth + 1);
+    }
+  };
+  visit(found[0], 0);
+  return flat;
+}
+
+/** Substance's declarations by tag (valid custom element names only): tag -> [declaration]. */
+export function candidateTags(manifest) {
+  const out = new Map();
+  for (const mod of manifest?.modules ?? []) {
+    for (const d of mod.declarations ?? []) {
+      if (!d.customElement || !isTagName(d.tagName)) continue;
+      if (!out.has(d.tagName)) out.set(d.tagName, []);
+      out.get(d.tagName).push(d);
+    }
+  }
+  return out;
+}
+
+/**
+ * The differences between Material's flattened declaration and Substance's for one tag: {diffs: [{item, detail}],
+ * extensions: [text], privateExcluded: {material, substance}}. `runtime` is what Material's class has at run time
+ * ({chain, observed} from the probe), the evidence for members and attributes its manifest does not record.
+ */
+export function diffDeclarations(material, candidate, runtime = { chain: [], observed: [] }) {
+  const diffs = [];
+  const extensions = [];
+  if (material.name !== candidate.name) diffs.push({ item: 'class name', detail: `${candidate.name} != ${material.name}` });
+  const a = itemsOf(material);
+  const b = itemsOf(candidate);
+  const isPrivate = x => x?.fields.privacy === 'private';
+  const privateExcluded = {
+    material: [...a.member.values()].filter(isPrivate).length,
+    substance: [...b.member.values()].filter(isPrivate).length,
+  };
+  for (const cat of CATEGORIES) {
+    for (const [key, want] of a[cat]) {
+      const got = b[cat].get(key);
+      if (cat === 'member' && isPrivate(want) && (!got || isPrivate(got))) continue;
+      if (!got) { diffs.push({ item: `${cat} ${key} missing` }); continue; }
+      for (const f of FIELDS[cat]) {
+        if (cat === 'member' && f === 'readonly' && !Object.hasOwn(want.fields, 'readonly')) continue;
+        if (cat === 'attribute' && f === 'default' && !Object.hasOwn(want.fields, 'default')) continue;
+        const x = JSON.stringify(want.fields[f] ?? null);
+        const y = JSON.stringify(got.fields[f] ?? null);
+        if (x !== y) diffs.push({ item: `${cat} ${key} ${f}`, detail: `${y} != ${x}` });
+      }
+    }
+    for (const [key, got] of b[cat]) {
+      if (a[cat].has(key) || (cat === 'member' && isPrivate(got))) continue;
+      if (got.core) extensions.push(`${cat} ${key} (inherited from ${CORE})`);
+      else if ((cat === 'member' && runtime.chain.includes(key)) || (cat === 'attribute' && runtime.observed.includes(key))) {
+        extensions.push(`${cat} ${key} (not in Material's manifest, which records no mixin members; on Material's class at run time)`);
+      } else if (DOCUMENTED.has(cat)) extensions.push(`${cat} ${key} (documented by Substance; not in Material's manifest)`);
+      else diffs.push({ item: `${cat} ${key} extra` });
+    }
+  }
+  // An attribute default the analyzer copied from its field must equal that field's default (see the rules above).
+  for (const [name, attr] of b.attribute) {
+    if (!Object.hasOwn(attr.fields, 'default') || a.attribute.get(name)?.fields.default !== undefined) continue;
+    const field = attr.fields.fieldName ? b.member.get(attr.fields.fieldName) : null;
+    if (!field || JSON.stringify(field.fields.default) !== JSON.stringify(attr.fields.default)) {
+      diffs.push({ item: `attribute ${name} default`, detail: 'not a copy of its field default' });
+    }
+  }
+  return { diffs, extensions, privateExcluded };
+}
+
+/**
+ * `material`: prepareMaterial(...); `manifest`: Substance's custom-elements.json (or null); `registration` and
+ * `materialRegistration`: tag -> probe result ({exported, defined, same, observed, properties, chain} | {error}) for
+ * Substance and Material.
+ */
+export function manifestGate({ inv, pending, ledger, material, manifest, registration, materialRegistration }) {
+  const out = result();
+  const tags = inv.tags.tags;
+  if (tags.length !== 43) out.problems.push('manifest: the inventory does not hold the 43 tags');
+  const waiting = new Set(pending.manifest ?? []);
+  const byTag = candidateTags(manifest);
+  const diffs = new Map();
+  for (const t of tags) {
+    const list = [];
+    diffs.set(t.tag, list);
+    const flat = flattenMaterial(material, t.tag);
+    if (flat.name !== t.class) out.problems.push(`manifest ${t.tag}: material's class ${flat.name} is not the inventory's ${t.class}`);
+    const reg = registration[t.tag];
+    if (!reg?.exported || !reg.defined || !reg.same) {
+      list.push({ item: 'registration', detail: reg?.error ?? `importing ${t.module} must define ${t.tag} as its exported ${t.class}` });
+    }
+    const runtime = materialRegistration[t.tag];
+    if (!Array.isArray(runtime?.observed) || !Array.isArray(runtime.chain) || !runtime.properties) {
+      throw new Error(`api: material's run-time shape of ${t.tag} was not probed`);
+    }
+    const found = byTag.get(t.tag) ?? [];
+    if (reg?.observed && JSON.stringify(reg.observed) !== JSON.stringify(runtime.observed)) {
+      list.push({ item: 'observed attributes', detail: `${reg.observed.join(' ')} != ${runtime.observed.join(' ')}` });
+    }
+    if (reg?.properties) {
+      const core = new Set((found[0]?.members ?? []).filter(m => m.inheritedFrom?.package === CORE).map(m => m.name));
+      for (const [name, want] of Object.entries(runtime.properties)) {
+        const got = reg.properties[name];
+        if (!got) list.push({ item: `reactive property ${name} missing` });
+        else if (JSON.stringify(got) !== JSON.stringify(want)) {
+          list.push({ item: `reactive property ${name}`, detail: `${JSON.stringify(got)} != ${JSON.stringify(want)}` });
+        }
+      }
+      for (const name of Object.keys(reg.properties)) {
+        if (Object.hasOwn(runtime.properties, name)) continue;
+        if (!core.has(name)) list.push({ item: `reactive property ${name} extra` });
+        else if (!waiting.has(t.tag)) out.extensions.push(`${t.tag} reactive property ${name} (inherited from ${CORE})`);
+      }
+    }
+    if (found.length !== 1) { list.push({ item: found.length ? 'declared more than once' : 'declaration missing' }); continue; }
+    const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime);
+    list.push(...d);
+    if (!waiting.has(t.tag)) {
+      out.extensions.push(...extensions.map(e => `${t.tag} ${e}`));
+      out.notes.push(`${t.tag}: private members not compared: ${privateExcluded.material} in material, ${privateExcluded.substance} in substance`);
+    }
+  }
+  for (const tag of byTag.keys()) {
+    if (!tags.some(t => t.tag === tag)) out.problems.push(`manifest ${tag}: a tag @material/web 2.5.0 does not define`);
+  }
+  return settle('manifest', diffs, k => waiting.has(k), ledger, out);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Static tokens (spec section 6.2, static).
+
+/**
+ * The public tokens a list of CSS texts reads, by the inventory's rule (scripts/inventory/material-web.mjs): name ->
+ * fallback, or the sorted array of distinct fallbacks (null first) when it is read with more than one.
+ */
+export function tokensFromTexts(texts) {
+  const tokens = new Map();
+  for (const css of texts) {
+    for (const [name, fallback] of varReads(css)) {
+      if (!name.startsWith('--md-')) continue;
+      if (!tokens.has(name)) tokens.set(name, new Set());
+      tokens.get(name).add(fallback);
+    }
+  }
+  const order = (a, b) => (a === null ? -1 : b === null ? 1 : byCodePoint(a, b));
+  return Object.fromEntries([...tokens].sort(([a], [b]) => byCodePoint(a, b))
+    .map(([name, set]) => [name, set.size === 1 ? [...set][0] : [...set].sort(order)]));
+}
+
+/** The differences between two token maps: [{item, detail}]. */
+export function diffTokens(want, got) {
+  const diffs = [];
+  for (const [name, fallback] of Object.entries(want)) {
+    if (!Object.hasOwn(got, name)) diffs.push({ item: `token ${name} missing` });
+    else if (JSON.stringify(got[name]) !== JSON.stringify(fallback)) {
+      diffs.push({ item: `token ${name} fallback`, detail: `${JSON.stringify(got[name])} != ${JSON.stringify(fallback)}` });
+    }
+  }
+  for (const name of Object.keys(got)) if (!Object.hasOwn(want, name)) diffs.push({ item: `token ${name} extra` });
+  return diffs;
+}
+
+/** `styles`: tag or style module -> probe result ({styles: [cssText]} | {error} | missing). */
+export function tokensGate({ inv, pending, ledger, styles }) {
+  const out = result();
+  const groups = [
+    ...Object.values(inv.tokens.components).map(c => [c.tag, c.tokens]),
+    ...Object.entries(inv.tokens.styleModules).map(([rel, m]) => [rel, m.tokens]),
+  ];
+  if (groups.length !== 44) out.problems.push('tokens: the inventory does not hold 43 components and 1 style module');
+  if (new Set(groups.flatMap(([, t]) => Object.keys(t))).size !== 1658) out.problems.push('tokens: the inventory does not hold the 1,658 token names');
+  // A few components read no public token at all (md-chip-set, md-sub-menu, md-tabs): theirs is still compared, as the
+  // built element's readable styles reading none.
+  const waiting = new Set(pending.tokens ?? []);
+  const diffs = new Map();
+  for (const [key, want] of groups) {
+    const list = [];
+    diffs.set(key, list);
+    const got = styles[key];
+    if (!Array.isArray(got?.styles)) { list.push({ item: 'styles unreadable', detail: got?.error ?? 'not built' }); continue; }
+    list.push(...diffTokens(want, tokensFromTexts(got.styles)));
+  }
+  return settle('tokens', diffs, k => waiting.has(k), ledger, out);
+}

@@ -92,6 +92,37 @@ regenerates them. `tests/inventory/inventory.test.mjs` requires them to match by
 counts, and to agree with independent sources (the manifest, the modules' namespaces, the TypeScript checker, a plain
 scan of the styles). The files are derived Apache-2.0 data; their notice is in `THIRD_PARTY_NOTICES.md`.
 
+## API gates
+
+Three Node test files compare the built Substance package with the inventories and with `@material/web` 2.5.0's own
+`custom-elements.json` (spec sections 3.1, 6.2 static and 6.3):
+
+- `tests/api/import-surface.test.mjs`: each of the 65 inventory modules exists as `dist/<same path>` with the same runtime
+  export names and, where the inventory records them, the same `.d.ts` names. The root barrel and `<path>/class.js`
+  class-only entries are Substance extensions (listed, never required); any other public module Material does not
+  publish fails (put helpers under an `internal/` directory).
+- `tests/api/manifest-diff.test.mjs`: per tag, Substance's manifest declares the same class with the same public and
+  protected members (kind, type text, default, static, privacy, attribute, reflection, parameters, return type),
+  attributes and events as Material's manifest, flattened along its superclasses and mixins; private members are not
+  compared (the count is printed). At run time, importing the tag's module defines it as the exported class, observing
+  the same attributes, with the same Lit reactive properties (attribute, reflection, type). Items inherited from
+  `@charm-ux/core` are listed as extensions, as are slots, parts and CSS properties Material's manifest does not record.
+  Every normalisation rule is documented in `tests/api/gates.mjs` and has a test.
+- `tests/api/tokens-static.test.mjs`: each element's finalized styles read the same `--md-*` tokens with the same
+  fallbacks as `inventory/tokens.json`, by the inventory's own rule.
+
+Each gate also runs on `@material/web` itself, which must pass with nothing pending. `tests/api/pending.json` lists what
+is not built yet: modules with their export names, tags for the manifest, tags and style modules for tokens. It only
+shrinks: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names
+something outside the inventory. A component lane removes exactly its own entries (including its names under `all.js`
+and `common.js`) in the same change as the component. A difference that genuinely cannot match goes in
+`tests/api/ledger.json` (gate, key, the difference as the gate reports it, reason) only with the owner's approval; an
+entry that no longer matches a difference fails.
+
+The gates build the library themselves, with the package's TypeScript and analyzer configs, into ignored scratch
+(`.airig/api/<hash of the build inputs>/`), so they never touch `packages/substance/dist`; the three files share one build
+per source state. They run in `pnpm test` and therefore in `verify:source` (CI's verify job).
+
 ## Licence and provenance
 
 Material Web 2.5.0 is Apache-2.0, so material taken from it follows spec section 5, checked by
