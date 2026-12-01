@@ -5,7 +5,8 @@
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: extends Substance's element base (core's CharmElement) instead of LitElement; the form mixins come from
- * `internal/behaviors/` (Substance ships no `labs/`).
+ * `internal/behaviors/` (Substance ships no `labs/`); the `softDisabled` comment is rewrapped so that its URL follows a
+ * space (the manifest escapes the line break before it, which the build-output privacy scan reads as a path).
  */
 
 import '../../focus/md-focus-ring.js';
@@ -46,8 +47,8 @@ export abstract class Button extends buttonBaseClass {
    * Whether or not the button is "soft-disabled" (disabled but still
    * focusable).
    *
-   * Use this when a button needs increased visibility when disabled. See
-   * https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/#kbd_disabled_controls
+   * Use this when a button needs increased visibility when disabled.
+   * See https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/#kbd_disabled_controls
    * for more guidance on when this is needed.
    */
   @property({type: Boolean, attribute: 'soft-disabled', reflect: true})
