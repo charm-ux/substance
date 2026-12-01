@@ -16,7 +16,6 @@
       "MdChipSet",
       "MdCircularProgress",
       "MdDialog",
-      "MdDivider",
       "MdElevatedButton",
       "MdElevation",
       "MdFab",
@@ -140,9 +139,6 @@
     ],
     "dialog/harness.js": [
       "DialogHarness"
-    ],
-    "divider/divider.js": [
-      "MdDivider"
     ],
     "elevation/elevation.js": [
       "MdElevation"
@@ -317,7 +313,6 @@
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
-    "md-divider",
     "md-elevated-button",
     "md-elevation",
     "md-fab",
@@ -362,7 +357,6 @@
     "md-chip-set",
     "md-circular-progress",
     "md-dialog",
-    "md-divider",
     "md-elevated-button",
     "md-elevation",
     "md-fab",
