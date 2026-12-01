@@ -12,8 +12,8 @@ refuse any ref other than `main`, and the `github-pages` environment is restrict
 has read-only permissions, checks out the exact pushed or dispatched SHA and installs with the frozen lockfile from the
 public registry. `checks` runs the history scan and `verify:source`. `product` calls `.github/workflows/product.yml`, which
 CI uses too: its build job builds the library and the docs once (the project-site output with `LITRO_BASE_PATH=/substance`),
-scans that output and shares exactly the scanned bytes with the later jobs as a one-day workflow artifact; each engine then runs in four
-Playwright shards (WebKit in five; until the first product spec lands each shard checks the shared output and reports 0 specs), and the upstream gate runs in its own job, all on that same output and without rebuilding it (those jobs
+scans that output and shares exactly the scanned bytes with the later jobs as a one-day workflow artifact; each engine then runs in
+Playwright shards (Firefox in eight, the others in six; until the first product spec lands each shard checks the shared output and reports 0 specs), and the upstream gate runs in its own job, all on that same output and without rebuilding it (those jobs
 run in the official Playwright container image pinned by digest; `docs/contributing.md`, "Playwright container image"). `build`
 needs both, records the tested-bytes evidence (below) and runs the site preparation on that same output. Only then does it
 upload the Pages artifact. The `deploy` job is the only one with `pages: write` and `id-token: write`; it runs just the

@@ -1,12 +1,12 @@
 // The five button tags, token differential (spec 6.2, behavioural): for every public token each button reads, in every
 // state its styles distinguish (hover, keyboard focus and press done with real input), Substance's computed styles equal
 // @material/web 2.5.0's with the token unset and with it set, and the token visibly changes the rendering (or is listed
-// with the state that shows it). One test per token covers all of its states. The negative controls prove the harness
+// with the state that shows it). One test per token per chunk of states (stateChunks). The negative controls prove the harness
 // catches a wrong token in an interaction state and in the light DOM: fixtures that register a deliberately wrong
 // md-filled-button must fail it.
 import { components, noEffect, probe, tokens, VARIANTS } from './button.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
-import { assessTokenDiff, probeFor, tokenDiff } from './support/token-diff.mjs';
+import { assessTokenDiff, probeFor, stateChunks, tokenDiff } from './support/token-diff.mjs';
 
 const valueFor = (token, fallbacks) => probe(token) ?? probeFor(fallbacks.find(f => f !== null) ?? null);
 const pairFor = component => ({ reference: [component.entries.reference], candidate: [component.entries.candidate] });
@@ -22,24 +22,28 @@ for (const variant of VARIANTS) {
     for (const [token, fallbacks] of tokens[variant]) expect(valueFor(token, fallbacks), token).toBeTruthy();
   });
 
-  test(`${component.tag}: the computed styles equal @material/web's with no token set, in every state`, async ({ openPair }) => {
-    const pages = await openPair(pair);
-    const problems = [];
-    for (const state of states) problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state }), options));
-    expect(problems).toEqual([]);
-  });
+  for (const chunk of stateChunks(component)) {
+    test(`${component.tag}: the computed styles equal @material/web's with no token set, in ${chunk.label}`, async ({ openPair }) => {
+      const pages = await openPair(pair);
+      const problems = [];
+      for (const state of chunk.states) problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state }), options));
+      expect(problems).toEqual([]);
+    });
+  }
 
   for (const [token, fallbacks] of tokens[variant]) {
     const value = valueFor(token, fallbacks);
-    test(`${component.tag}: ${token} has the same effect as in @material/web, in every state`, async ({ openPair }) => {
-      expect(value, 'a probe value for the token').toBeTruthy();
-      const pages = await openPair(pair);
-      const problems = [];
-      for (const state of states) {
-        problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state, token, value }), options));
-      }
-      expect(problems).toEqual([]);
-    });
+    for (const chunk of stateChunks(component)) {
+      test(`${component.tag}: ${token} has the same effect as in @material/web, in ${chunk.label}`, async ({ openPair }) => {
+        expect(value, 'a probe value for the token').toBeTruthy();
+        const pages = await openPair(pair);
+        const problems = [];
+        for (const state of chunk.states) {
+          problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state, token, value }), options));
+        }
+        expect(problems).toEqual([]);
+      });
+    }
   }
 }
 

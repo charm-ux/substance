@@ -19,6 +19,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { test } from '@playwright/test';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -105,6 +106,8 @@ export function checkComponent(component) {
   for (const lib of ['reference', 'candidate']) if (typeof component.entries?.[lib] !== 'string') fail(`entries.${lib}`);
   const parts = Object.entries(component.parts ?? {});
   if (!parts.length) fail('parts');
+  // One diff reads every part; more than a test's whole budget could never be diffed (see createPartMeter).
+  if (parts.length > PART_READS_PER_TEST) fail(`parts: more than ${PART_READS_PER_TEST}`);
   const selector = v => typeof v === 'string' && v.length > 0;
   for (const [name, p] of parts) {
     if (Object.keys(p).some(k => !['shadow', 'light', 'pseudo'].includes(k))) fail(`part ${name}`);
@@ -123,6 +126,72 @@ export function checkComponent(component) {
     if (s.interact !== undefined && !INTERACTIONS.includes(s.interact)) fail(`state ${name} interact`);
   }
   return states;
+}
+
+// How many part styles one token-diff test reads per snapshot: a test covers as many of a component's states as fit, so
+// its time follows the work it does rather than the component's size. A test that covered every state took time in
+// proportion to states x parts (12 x 11 for a button, 15 x 35 for an outlined text field), and CI's shards, equal runs of
+// tests by count, were then equal in count but not in time.
+export const PART_READS_PER_TEST = 120;
+
+// The most states one test diffs: floor(budget / parts), at least one. Throws on a malformed component or budget.
+export function statesPerTest(component, budget = PART_READS_PER_TEST) {
+  checkComponent(component);
+  if (!Number.isInteger(budget) || budget < 1) throw new Error('token-diff: budget');
+  return Math.max(1, Math.floor(budget / Object.keys(component.parts).length));
+}
+
+// A meter of part reads per test: charge(component, key) adds the component's part count to the test named `key` and
+// throws once that test's total would pass the budget. A worker runs one test at a time, so the count restarts when the
+// key changes. Every meter has its own count: the one tokenDiff charges is private to this module and keyed only on the
+// running Playwright test, so nothing a spec can call resets or lowers it; the factory exists for the harness's own unit
+// tests. checkComponent refuses a component with more parts than PART_READS_PER_TEST, so one diff always fits.
+export function createPartMeter(budget = PART_READS_PER_TEST) {
+  if (!Number.isInteger(budget) || budget < 1) throw new Error('token-diff: budget');
+  let charged = { key: null, reads: 0 };
+  return Object.freeze({
+    charge(component, key) {
+      checkComponent(component);
+      if (typeof key !== 'string' || !key) throw new Error('token-diff: test key');
+      if (charged.key !== key) charged = { key, reads: 0 };
+      const reads = charged.reads + Object.keys(component.parts).length;
+      if (reads > budget) {
+        throw new Error(`token-diff: this test would read ${reads} part styles per snapshot, over PART_READS_PER_TEST (${budget}); split its states across tests with stateChunks`);
+      }
+      charged.reads = reads;
+      return reads;
+    },
+  });
+}
+
+// The meter tokenDiff charges: every diff's part count goes to the Playwright test that runs it (test.info(): test id,
+// repeat index and retry), whatever page pair or component it uses, so a spec that diffs every state in one test fails at
+// once instead of unbalancing the shards.
+const testMeter = createPartMeter();
+
+// The running Playwright test, as a key for the test meter. Throws outside a running test.
+function currentTestKey() {
+  let info;
+  try { info = test.info(); } catch { info = null; }
+  if (!info) throw new Error('token-diff: tokenDiff runs only inside a Playwright test');
+  return `${info.testId}#${info.repeatEachIndex}#${info.retry}`;
+}
+
+// The component's states in the fewest consecutive chunks of at most statesPerTest(component, budget) states, as even
+// as possible, one chunk per test. `label` names the chunk for the test title: 'every state' when one chunk covers them
+// all, else 'states a, b, c'. Throws on a malformed component or budget.
+export function stateChunks(component, budget = PART_READS_PER_TEST) {
+  const states = checkComponent(component);
+  const per = statesPerTest(component, budget);
+  const count = Math.ceil(states.length / per);
+  const chunks = [];
+  for (let i = 0, from = 0; i < count; i++) {
+    const size = Math.floor(states.length / count) + (i < states.length % count ? 1 : 0);
+    const chunk = states.slice(from, from + size);
+    from += size;
+    chunks.push({ states: chunk, label: count === 1 ? 'every state' : `states ${chunk.join(', ')}` });
+  }
+  return chunks;
 }
 
 // The interactions a state may hold, performed with Playwright's real input on the component's host after it renders
@@ -247,6 +316,8 @@ export async function tokenDiff(pages, component, { state, token = null, value =
   const s = component.states[state];
   if (!s) throw new Error(`unknown state ${state}`);
   if (token !== null && (typeof value !== 'string' || !value)) throw new Error(`no probe value for ${token}`);
+  // Charged once the call is valid, before any page is touched.
+  testMeter.charge(component, currentTestKey());
   const args = { tag: component.tag, parts: component.parts, markup: s.markup, dir: s.dir, interaction: s.interact, token, value };
   const reference = await snapshot(pages.reference, args);
   const candidate = await snapshot(pages.candidate, args);
