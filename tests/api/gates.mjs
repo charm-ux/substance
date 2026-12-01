@@ -227,8 +227,9 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 // - Member types are compared on the `.d.ts`, not on the manifest's type text (Material's generator writes some types
 //   other than its own `.d.ts` declares them, `string` for a getter declared `string | null`, and type text differs in
 //   quotes, union order and inferred forms). TypeScript consumers compile against the `.d.ts`, so for every member
-//   Material's `.d.ts` declares with a type on the tag class (inherited ones, mixin members, and the custom element and Lit
-//   callbacks the deny-lists drop from the manifests included; private members have no type there),
+//   Material's tag class has with a type (its own, inherited ones, mixin members, the custom element and Lit callbacks the
+//   deny-lists drop from the manifests, and the members it inherits from outside Material's package, lit's LitElement's
+//   and HTMLElement's, such as firstUpdated and dir; private members have no type there),
 //   `declarationChecks` (tests/api/support.mjs) reads Substance's built `.d.ts` and Material's in one TypeScript program
 //   (strict, strictNullChecks, strictFunctionTypes). A member missing from Substance's `.d.ts`, or a `.d.ts` comparison
 //   missing for a tag, is a difference. The declaration properties compared (the member rule):
@@ -268,7 +269,7 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   - class: each package's class of one tag, or a class each package declares at the same module path. The class of a
 //     tag that is not pending in this gate is taken as itself (it is gated in its own right); any other (a controller,
 //     an internal base such as the FocusRing in `PropertyValues<FocusRing>`, a pending tag's class) must match on every
-//     member Material's `.d.ts` declares on it, by the member rule;
+//     member Material's has with a type (inherited from outside Material's package included), by the member rule;
 //   - interface: one from outside both packages (HTMLElement) only itself; one each package declares at the same module
 //     path, by structure;
 //   - object type (type literal, function type, object literal) and mapped type (Record, Partial): by structure.
@@ -278,11 +279,10 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   types are not equivalent.
 //   For these members the manifest's type, parameter and return text is not compared; members Material's `.d.ts` does
 //   not declare keep the manifest text comparison. Not compared: parameter and type parameter names, documentation;
-//   members inherited from outside Material's package (LitElement's, HTMLElement's) and global augmentations other than
-//   the tag map; the types of exports no tag class member reaches (the import surface gate compares their names); the
-//   variance annotations of a generic interface's own type parameters. These fail: a generic tag class, a member
-//   inherited through a generic base and declared with `this`, a class or unique symbol declared at another module path
-//   than Material's.
+//   global augmentations other than the tag map; the types of exports no tag class member reaches (the import surface
+//   gate compares their names); the variance annotations of a generic interface's own type parameters. These fail: a
+//   generic tag class, a member inherited through a generic base and declared with `this`, a class or unique symbol
+//   declared at another module path than Material's.
 // - `readonly` is compared only where Material's manifest records it (its generator writes no `readonly` at 2.5.0).
 // - An attribute's `default` is the analyzer's copy of its field's default (compared on the member); it is checked to equal
 //   that field's default instead of being compared with Material, which records none on attributes.
