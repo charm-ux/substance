@@ -16,6 +16,16 @@
         "spec": "tests/product/focus-ring.events.spec.mjs",
         "test": "md-focus-ring dispatches visibility-changed whenever visible changes"
       }
+    },
+    "md-radio": {
+      "change": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      },
+      "input": {
+        "spec": "tests/product/radio.api.spec.mjs",
+        "test": "md-radio dispatches change and then input when the user selects it"
+      }
     }
   }
 }

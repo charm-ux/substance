@@ -35,7 +35,6 @@
       "MdOutlinedSelect",
       "MdOutlinedTextField",
       "MdPrimaryTab",
-      "MdRadio",
       "MdSecondaryTab",
       "MdSelectOption",
       "MdSlider",
@@ -88,7 +87,6 @@
       "MdOutlinedSelect",
       "MdOutlinedTextField",
       "MdPrimaryTab",
-      "MdRadio",
       "MdSelectOption",
       "MdSubMenu",
       "MdTabs",
@@ -186,12 +184,6 @@
     "progress/linear-progress.js": [
       "MdLinearProgress"
     ],
-    "radio/harness.js": [
-      "RadioHarness"
-    ],
-    "radio/radio.js": [
-      "MdRadio"
-    ],
     "select/filled-select.js": [
       "MdFilledSelect"
     ],
@@ -275,7 +267,6 @@
     "md-outlined-select",
     "md-outlined-text-field",
     "md-primary-tab",
-    "md-radio",
     "md-secondary-tab",
     "md-select-option",
     "md-slider",
@@ -310,7 +301,6 @@
     "md-outlined-select",
     "md-outlined-text-field",
     "md-primary-tab",
-    "md-radio",
     "md-secondary-tab",
     "md-select-option",
     "md-slider",
@@ -344,7 +334,6 @@
     "md-outlined-select",
     "md-outlined-text-field",
     "md-primary-tab",
-    "md-radio",
     "md-secondary-tab",
     "md-select-option",
     "md-slider",

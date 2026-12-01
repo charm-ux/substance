@@ -11,6 +11,7 @@ import './checkbox/checkbox.js';
 import './divider/divider.js';
 import './elevation/elevation.js';
 import './focus/md-focus-ring.js';
+import './radio/radio.js';
 import './ripple/ripple.js';
 
 export * from './button/elevated-button.js';
@@ -22,4 +23,5 @@ export * from './checkbox/checkbox.js';
 export * from './divider/divider.js';
 export * from './elevation/elevation.js';
 export * from './focus/md-focus-ring.js';
+export * from './radio/radio.js';
 export * from './ripple/ripple.js';

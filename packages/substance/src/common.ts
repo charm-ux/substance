@@ -6,8 +6,10 @@ import './button/filled-button.js';
 import './button/outlined-button.js';
 import './button/text-button.js';
 import './checkbox/checkbox.js';
+import './radio/radio.js';
 
 export * from './button/filled-button.js';
 export * from './button/outlined-button.js';
 export * from './button/text-button.js';
 export * from './checkbox/checkbox.js';
+export * from './radio/radio.js';

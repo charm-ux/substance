@@ -2,6 +2,7 @@
   "pages": {
     "button": { "maxDiffPixels": 0 },
     "checkbox": { "maxDiffPixels": 0 },
-    "divider": { "maxDiffPixels": 0 }
+    "divider": { "maxDiffPixels": 0 },
+    "radio": { "maxDiffPixels": 0 }
   }
 }
