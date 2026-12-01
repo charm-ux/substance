@@ -286,6 +286,49 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## Lit 3.3.3 (`lit` 3.3.3, BSD-3-Clause)
+
+- Source: the published `lit` 3.3.3 package (https://github.com/lit/lit, `packages/lit`), a runtime dependency of
+  `@charm-ux/substance` (exact pin in `packages/substance/package.json`; the version `@charm-ux/core` 0.5.2 resolves, so
+  one copy is installed).
+- Installed, not copied: no file in this repository copies or adapts it. The package build (`tsc`) leaves it an external
+  import, so the npm package's `dist` does not contain its code. When the documentation site bundles it, it falls under
+  the release gate above, and the site's generated runtime notices are the inventory for that artifact.
+- The published package declares `BSD-3-Clause` and ships a LICENSE file ("Copyright (c) 2017 Google LLC. All rights
+  reserved.", reproduced below) and no NOTICE file.
+- License text, verbatim from that package's LICENSE:
+
+```text
+BSD 3-Clause License
+
+Copyright (c) 2017 Google LLC. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Material Web 2.5.0 tests (`@material/web` 2.5.0)
 
 - Source: https://github.com/material-components/material-web, tag `v2.5.0`, commit

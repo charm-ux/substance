@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { evaluateReport, parseArgs } from '../../scripts/verify-product.mjs';
+import { evaluateReport, hasComponents, parseArgs } from '../../scripts/verify-product.mjs';
 import { MAX_FAILURES, MAX_LINE, redactLine, summarizeReport } from '../../scripts/product-summary.mjs';
 import { spawnAsync, TEST_CONCURRENCY } from '../support/spawn.mjs';
 
@@ -569,9 +569,45 @@ esac
     const spec = timedOut([pending(inRoot('tests', 'product', 'tabs.spec.mjs'), 210)]);
     assert.deepEqual(lines(spec), ['chromium tabs.spec.mjs:203 renders | test timeout, line 210']);
   });
-  // --- no product specs yet (the path CI runs until tests/product/ exists) ---------------------------------------------------
+  // --- no product specs yet (the path CI runs until tests/product/ exists, while no component has landed) ---------------------
   // The packages are built and the built site is checked as on the product-spec path; only Playwright is not launched.
-  const noSpecs = (prepare, shim = orderShim) => fixture({ noSpecs: true, shim, prepare: async d => { await prepare?.(d); await gitInit(d); } });
+  // The fixture's all.ts registers no component (as packages/substance/src/all.ts did before the first one landed).
+  const EMPTY_ALL = '/**\n * Every component. None has landed yet; `import` and `export` here are words in a comment.\n */\nexport {};\n';
+  const writeAll = (d, text) => { mkdirSync(path.join(d, 'packages/substance/src'), { recursive: true }); writeFileSync(path.join(d, 'packages/substance/src/all.ts'), text); };
+  const noSpecs = (prepare, shim = orderShim) => fixture({ noSpecs: true, shim, prepare: async d => { writeAll(d, EMPTY_ALL); await prepare?.(d); await gitInit(d); } });
+
+  test('hasComponents: an all.ts with only an empty export (and comments) has none; any import or export is one', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'substance-all-'));
+    try {
+      assert.throws(() => hasComponents(dir), 'a missing all.ts fails closed');
+      for (const text of [EMPTY_ALL, 'export {}', 'export { };\n// export * from "./x.js";\n', '/* import "./x.js"; */ export {};', '']) {
+        writeAll(dir, text);
+        assert.equal(hasComponents(dir), false, text);
+      }
+      for (const text of ["import './divider/divider.js';\n\nexport * from './divider/divider.js';\n", "export {};\nexport * from './a.js';",
+        "export { MdDivider } from './divider/divider.js';", "import './a.js'"]) {
+        writeAll(dir, text);
+        assert.equal(hasComponents(dir), true, text);
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('no product specs: once a component has landed (or all.ts cannot be read), a missing tests/product/ blocks', async () => {
+    for (const [name, prepare, expected] of [
+      ['a component in all.ts', d => writeAll(d, "import './divider/divider.js';\nexport * from './divider/divider.js';\n"), /blocked \(components exist but there are no product specs\)/],
+      ['all.ts missing', d => rmSync(path.join(d, 'packages/substance/src/all.ts')), /blocked \(the component list could not be read\)/],
+    ]) {
+      const dir = await noSpecs(prepare);
+      try {
+        const digest = await builtDigest(dir);
+        for (const argv of [browser(digest), []]) {
+          const out = await runCli(dir, true, {}, true, argv);
+          assert.match(out, expected, name);
+          assert.doesNotMatch(out, /0 specs|passed \(/, name);
+        }
+      } finally { cleanup(dir); }
+    }
+  });
   const BUILT = ['library', 'prefixed LITRO_BASE_PATH=[/substance]', 'build LITRO_BASE_PATH=[]', 'typecheck LITRO_BASE_PATH=[]'];
   const browser = digest => ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/5', '--expect-digest', digest];
   const upstream = digest => ['--stage', 'upstream', '--expect-digest', digest];
