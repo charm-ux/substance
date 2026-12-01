@@ -9,8 +9,8 @@
 //                       tests/upstream/baseline-material-web.json byte for byte, and Chromium must pass every spec that
 //                       upstream does not skip itself. --write-baseline rewrites that file from the run instead.
 //   (default)           the Substance gate (scripts/verify-product.mjs passes --no-build): the vendored test files that
-//                       tests/upstream/pending.json does not list run against Substance's built output in Chromium (or
-//                       --engines). Each must hold exactly the baseline's specs; every spec that passes or is skipped in
+//                       tests/upstream/pending.json does not list run against Substance's built output in Chromium,
+//                       Firefox and WebKit, as the baseline does (or --engines). Each must hold exactly the baseline's specs; every spec that passes or is skipped in
 //                       the baseline must do the same, and one that fails there may fail or pass but must still run. The
 //                       pending list only shrinks: a pending file that now passes in full blocks until it is removed, and
 //                       so does a listed file that is not vendored. While every file is pending nothing runs (the lock is still verified).
@@ -78,7 +78,8 @@ export function parseArgs(argv) {
     } else throw new Error('usage');
   }
   if (args.write && args.target !== 'material') throw new Error('usage');
-  args.engines ??= args.target === 'material' ? [...ENGINES] : ['chromium'];
+  // Both targets default to every engine: the Substance gate compares each engine with the same engine of the baseline.
+  args.engines ??= [...ENGINES];
   return args;
 }
 export const USAGE = 'usage: [--no-build] [--engines <chromium,firefox,webkit>] | --target material [--engines <list>] [--write-baseline]';

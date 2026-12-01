@@ -104,8 +104,12 @@ test('the lock is verified first: one changed byte in a vendored file blocks bef
 });
 
 test('arguments: the Substance gate by default, the material baseline in every engine, nothing else', () => {
-  assert.deepEqual(parseArgs([]), { target: 'substance', engines: ['chromium'], write: false });
-  assert.deepEqual(parseArgs(['--no-build']), { target: 'substance', engines: ['chromium'], write: false });
+  // The Substance gate runs in all three engines by default (spec 6.1); the product upstream stage passes no --engines.
+  assert.deepEqual(ENGINES, ['chromium', 'firefox', 'webkit']);
+  assert.deepEqual(parseArgs([]), { target: 'substance', engines: [...ENGINES], write: false });
+  assert.deepEqual(parseArgs(['--no-build']), { target: 'substance', engines: [...ENGINES], write: false });
+  assert.deepEqual(parseArgs(['--engines', 'firefox']), { target: 'substance', engines: ['firefox'], write: false });
+  assert.match(readFileSync(path.join(root, 'scripts/verify-product.mjs'), 'utf8'), /step\('upstream-conformance', \['run', 'test:upstream', '--no-build'\]\)/);
   assert.deepEqual(parseArgs(['--target', 'material']), { target: 'material', engines: [...ENGINES], write: false });
   assert.deepEqual(parseArgs(['--target', 'material', '--engines', 'webkit,chromium']), { target: 'material', engines: ['chromium', 'webkit'], write: false });
   assert.deepEqual(parseArgs(['--target', 'material', '--write-baseline']), { target: 'material', engines: [...ENGINES], write: true });
