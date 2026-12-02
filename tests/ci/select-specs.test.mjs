@@ -10,9 +10,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { ALWAYS, CEM_CONFIG, CEM_IMPORTS, CEM_OPTIONS, MAP_FILE, NEUTRAL, REGISTRATION, cemWritesOnlyManifest, closureOf, componentOf, covers, loadedSources,
+import { ALWAYS, CEM_CONFIG, CEM_IMPORTS, CEM_OPTIONS, MAP_FILE, NEUTRAL, REGISTRATION, SHARD_PLAN, cemWritesOnlyManifest, closureOf, componentOf, covers, loadedSources,
   mapAdditions, mapProblems, parseMap, select } from '../../scripts/ci/select-specs.mjs';
-import { FULL, countTests, legs, parseSelection, plan, shardsFor } from '../../scripts/ci/product-matrix.mjs';
+import { legs, parseSelection, plan } from '../../scripts/ci/product-matrix.mjs';
+import { assign, digestOf, keyOf, minutes, unitsOf } from '../../scripts/ci/shard-plan.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = p => readFileSync(path.join(root, p), 'utf8');
@@ -193,6 +194,19 @@ test('neutral and registration files select only the always set', () => {
   for (const p of [...neutral, ...REGISTRATION]) assert.deepEqual(effect([p]), specsOf(), p);
   assert.deepEqual(effect([...neutral, ...REGISTRATION, 'packages/substance/src/switch/internal/switch.ts']), specsOf('switch'));
   for (const f of ALWAYS) assert.deepEqual(effect([`tests/product/${f}`]), specsOf(), f);
+});
+
+// The durations and the assignment decide every shard's tests: a change to either runs every spec, also beside a change
+// a component claims, added, modified or deleted.
+test('a change to the shard plan selects every spec', () => {
+  assert.deepEqual(SHARD_PLAN, ['tests/product/durations.json', 'scripts/ci/shard-plan.mjs']);
+  for (const p of SHARD_PLAN) {
+    for (const status of ['M', 'A', 'D']) assert.equal(effect([{ path: p, status }]), 'all', `${p} ${status}`);
+    assert.equal(effect([p, 'packages/substance/src/switch/internal/switch.ts']), 'all', p);
+    assert.equal(effect([p, 'tests/product/events.json']), 'all', p);
+    assert.deepEqual(run([p]).reasons, [{ path: p, effect: 'all', reason: 'the shard plan: it decides every shard\'s tests' }]);
+  }
+  assert.deepEqual(effect(['packages/substance/src/switch/internal/switch.ts']), specsOf('switch'), 'the control: selected without it');
 });
 
 // R1: an added source file under a shared directory counts only when the import graph reaches it from exactly one
@@ -607,42 +621,67 @@ test('the command line diffs the merge base and writes the selection, or every s
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('product matrix: every spec is twenty legs, Firefox eight and Chromium and WebKit six, named as the jobs are', () => {
-  const all = legs(FULL).include;
+// A Playwright list of `perFile` tests in each of these spec files, in every engine, and a durations table giving each
+// engine's tests of a file the same duration (ms[file][engine]).
+const ENGINES3 = ['chromium', 'firefox', 'webkit'];
+const listOf = (files, perFile) => ({ suites: files.map(file => ({ title: file, specs: Array.from({ length: perFile }, (_, i) => ({ file, title: `t${i}`,
+  tests: ENGINES3.map(projectName => ({ projectName })) })) })) });
+const tableOf = (ms, perFile) => Object.fromEntries(Object.entries(ms).flatMap(([file, per]) => Array.from({ length: perFile },
+  (_, i) => [keyOf(`${file} › t${i}`), ENGINES3.map(e => per[e])])));
+
+test('product matrix: every spec is twenty legs, split between the engines by their measured time, named as the jobs are', () => {
+  // Firefox's tests take twice Chromium's and WebKit's one and a half times: 6 / 8 / 6 of twenty jobs (a shard each, then
+  // each next one to the engine with the longest shards).
+  const list = listOf(['a.spec.mjs', 'b.spec.mjs'], 200);
+  const table = tableOf({ 'a.spec.mjs': { chromium: 1000, firefox: 2000, webkit: 1500 }, 'b.spec.mjs': { chromium: 1000, firefox: 2000, webkit: 1500 } }, 200);
+  const p = plan(null, list, table);
+  const all = p.matrix.include;
   assert.equal(all.length, 20);
   assert.deepEqual(all.map(l => `browser (${l.engine}, shard ${l.shard} of ${l.of})`), [
-    ...[1, 2, 3, 4, 5, 6].map(s => `browser (chromium, shard ${s} of 6)`),
-    ...[1, 2, 3, 4, 5, 6, 7, 8].map(s => `browser (firefox, shard ${s} of 8)`),
+    ...[1, 2, 3, 4, 5].map(s => `browser (chromium, shard ${s} of 5)`),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(s => `browser (firefox, shard ${s} of 9)`),
     ...[1, 2, 3, 4, 5, 6].map(s => `browser (webkit, shard ${s} of 6)`),
   ]);
-  for (const l of all) assert.deepEqual(Object.keys(l), ['engine', 'shard', 'of']);
-  assert.deepEqual(plan(null, {}), { matrix: legs(FULL), specs: '' });
-  const r = spawnSync(process.execPath, [path.join(root, 'scripts/ci/product-matrix.mjs')], { cwd: root, encoding: 'utf8' });
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout, `matrix=${JSON.stringify(legs(FULL))}\nspecs=\n`);
-  assert.equal(r.stderr, 'product-matrix: every spec; shards chromium 6, firefox 8, webkit 6\n');
+  for (const l of all) assert.deepEqual(Object.keys(l), ['engine', 'shard', 'of', 'plan']);
+  // Each leg carries its engine's whole assignment digest, which the browser job recomputes.
+  for (const e of ENGINES3) {
+    const ids = Array.from({ length: 200 }, (_, i) => [`a.spec.mjs › t${i}`, `b.spec.mjs › t${i}`]).flat();
+    const n = all.filter(l => l.engine === e).length;
+    assert.ok(all.filter(l => l.engine === e).every(l => l.plan === digestOf(assign(unitsOf(ids, table, e), n).shards)), e);
+  }
+  assert.equal(p.specs, '');
+  // 400 tests of 1, 2 and 1.5 s over 5, 9 and 6 shards: the slowest shards hold 80, 45 and 67 of them.
+  assert.deepEqual(p.slowest, { chromium: minutes(80 * 1000), firefox: minutes(45 * 2000), webkit: minutes(67 * 1500) });
+  assert.deepEqual(legs({ chromium: 1, firefox: 2, webkit: 1 }, { chromium: 'c', firefox: 'f', webkit: 'w' }).include.map(l => `${l.engine} ${l.shard}/${l.of} ${l.plan}`),
+    ['chromium 1/1 c', 'firefox 1/2 f', 'firefox 2/2 f', 'webkit 1/1 w']);
 });
 
-test('product matrix: a selection runs no shard longer than a full run\'s, at least one per engine and none below the minimum', () => {
-  assert.equal(shardsFor(17, 5000, 6), 1);
-  assert.equal(shardsFor(900, 5000, 6), 2);
-  assert.equal(shardsFor(834, 5000, 6), 1);
-  assert.equal(shardsFor(835, 5000, 6), 2);
-  assert.equal(shardsFor(4999, 5000, 8), 8);
-  assert.equal(shardsFor(5000, 5000, 6), 6);
-  assert.equal(shardsFor(16, 20, 8), 2, 'never below eight tests a shard');
-  for (const [selected, total] of [[0, 10], [11, 10], [1.5, 10], [-1, 10]]) assert.equal(shardsFor(selected, total, 6), 6);
-  const counts = Object.fromEntries(['chromium', 'firefox', 'webkit'].map(e => [e, { 'a.spec.mjs': 400, 'b.spec.mjs': 4600 }]));
-  const p = plan(['a.spec.mjs'], counts);
+test('product matrix: a selection runs no shard longer than a full run\'s average, at least one per engine and none below the minimum', () => {
+  const list = listOf(['a.spec.mjs', 'b.spec.mjs'], 400);
+  const even = { chromium: 1000, firefox: 1000, webkit: 1000 };
+  // Even engines: 7 / 7 / 6 shards of the 800 tests; a.spec.mjs, half of them, runs in half of each engine's count.
+  const table = tableOf({ 'a.spec.mjs': even, 'b.spec.mjs': even }, 400);
+  assert.deepEqual(plan(null, list, table).matrix.include.map(l => l.engine).join(','), [...Array(7).fill('chromium'), ...Array(7).fill('firefox'), ...Array(6).fill('webkit')].join(','));
+  const p = plan(['a.spec.mjs'], list, table);
   assert.equal(p.specs, 'a.spec.mjs');
-  assert.deepEqual(p.matrix.include.map(l => `${l.engine} ${l.shard}/${l.of}`), ['chromium 1/1', 'firefox 1/1', 'webkit 1/1']);
+  // The unmeasured share is of the run's tests: with only a.spec.mjs measured, half of every spec, none of the selection.
+  const onlyA = tableOf({ 'a.spec.mjs': even }, 400);
+  assert.deepEqual(plan(null, list, onlyA).unmeasured, { chromium: 0.5, firefox: 0.5, webkit: 0.5 });
+  assert.deepEqual(plan(['a.spec.mjs'], list, onlyA).unmeasured, { chromium: 0, firefox: 0, webkit: 0 });
+  assert.deepEqual(p.unmeasured, { chromium: 0, firefox: 0, webkit: 0 });
+  assert.deepEqual(ENGINES3.map(e => p.matrix.include.filter(l => l.engine === e).length), [4, 4, 3]);
+  // By time, not count: a.spec.mjs's tests are a tenth of b's, so a tenth of the time runs in one shard per engine.
+  const light = tableOf({ 'a.spec.mjs': { chromium: 100, firefox: 100, webkit: 100 }, 'b.spec.mjs': even }, 400);
+  assert.deepEqual(plan(['a.spec.mjs'], list, light).matrix.include.map(l => `${l.engine} ${l.shard}/${l.of}`), ['chromium 1/1', 'firefox 1/1', 'webkit 1/1']);
+  // Never below eight tests a shard: twenty tests of the whole time run in two shards.
+  const few = listOf(['a.spec.mjs', 'b.spec.mjs'], 20);
+  const heavy = tableOf({ 'a.spec.mjs': { chromium: 900000, firefox: 900000, webkit: 900000 }, 'b.spec.mjs': { chromium: 1, firefox: 1, webkit: 1 } }, 20);
+  assert.deepEqual(ENGINES3.map(e => plan(['a.spec.mjs'], few, heavy).matrix.include.filter(l => l.engine === e).length), [2, 2, 2]);
   // Too few tests for one shard: every spec, in the full matrix.
-  assert.deepEqual(plan(['a.spec.mjs'], { ...counts, webkit: { 'a.spec.mjs': 7, 'b.spec.mjs': 4600 } }), { matrix: legs(FULL), specs: '' });
-  const report = { suites: [{ file: 'a.spec.mjs', specs: [{ file: 'a.spec.mjs', tests: [{ projectName: 'webkit' }, { projectName: 'chromium' }] }],
-    suites: [{ specs: [{ file: 'b.spec.mjs', tests: [{ projectName: 'webkit' }] }] }] }] };
-  assert.deepEqual(countTests(report), { chromium: { 'a.spec.mjs': 1 }, firefox: {}, webkit: { 'a.spec.mjs': 1, 'b.spec.mjs': 1 } });
-  assert.throws(() => countTests({ suites: [{ specs: [{ file: 'a.spec.mjs', tests: [{ projectName: 'opera' }] }] }] }));
-  assert.throws(() => countTests({ suites: [{ specs: [{ tests: [{ projectName: 'webkit' }] }] }] }));
+  const seven = { suites: [...listOf(['b.spec.mjs'], 400).suites, { title: 'a.spec.mjs', specs: Array.from({ length: 7 }, (_, i) => ({ file: 'a.spec.mjs', title: `t${i}`, tests: ENGINES3.map(projectName => ({ projectName })) })) }] };
+  const full = plan(null, seven, table);
+  assert.deepEqual(plan(['a.spec.mjs'], seven, table), full);
+  assert.equal(full.matrix.include.length, 20);
   // A selection is used only when it is a valid partial selection of existing specs with the always set.
   const existing = ['a.spec.mjs', 'b.spec.mjs', ...ALWAYS];
   const good = { all: false, specs: ['a.spec.mjs', ...ALWAYS] };
