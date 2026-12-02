@@ -189,3 +189,11 @@ test('Substance: divider/class.js exports MdDivider and defines no element', asy
   });
   expect(result).toEqual({ exports: ['MdDivider'], defined: null, named: 'MdDivider' });
 });
+
+// A throwaway probe of the failure report upload, never merged: this test fails on purpose.
+test('probe: deliberately failing check of a long token name', async ({ page }) => {
+  console.log('probe stdout', process.cwd());
+  await page.setContent('<div style="--md-divider-probe-deliberately-long-token-name: 3px"></div>');
+  const value = await page.evaluate(() => getComputedStyle(document.querySelector('div')).getPropertyValue('--md-divider-probe-deliberately-long-token-name'));
+  expect(value, '--md-divider-probe-deliberately-long-token-name').toBe('4px');
+});
