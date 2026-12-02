@@ -12,8 +12,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ADAPTED_HEADER, HEADER_LINES, LICENCE_FILE, LICENCE_SHA256, UPSTREAM_DIR, checkLicenceText, checkProvenance }
-  from './gate.mjs';
+import { ADAPTED_HEADER, CATALOG_COMMIT, HEADER_LINES, LICENCE_FILE, LICENCE_SHA256, UPSTREAM_DIR, checkLicenceText,
+  checkProvenance } from './gate.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url));
@@ -22,6 +22,7 @@ const OWN = 'packages/substance/src/utilities/own.ts';
 const VENDORED = 'tests/upstream/material-web-2.5.0/button/button_test.ts';
 const LOCK = 'tests/upstream/material-web-2.5.0.lock.json';
 const UPSTREAM = 'button/internal/button.js';
+const CATALOG = 'packages/docs/src/shell.ts';
 const UPSTREAM_HEADER = '/**\n * @license\n * Copyright 2023 Google LLC\n * SPDX-License-Identifier: Apache-2.0\n */\n';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -93,8 +94,8 @@ test('this repository passes the provenance gate and says what it checked', (t) 
 test('the valid fixture (own, adapted and vendored entries) passes', () => {
   const { problems, summary } = withScratch(() => {}, checkProvenance);
   assert.deepEqual(problems, []);
-  assert.equal(summary, 'licence: 2 file(s) under packages/substance/src; ledger own 1, adapted 1, vendored 1; '
-    + '1 lock file(s); upstream installed');
+  assert.equal(summary, 'licence: 2 file(s) under packages/substance/src; ledger own 1, adapted 1, vendored 1, '
+    + 'adapted-catalog 1; 1 lock file(s); upstream installed');
 });
 
 // The four committed negative fixtures, each with exactly one defect and the one reason it must fail for.
@@ -103,6 +104,7 @@ for (const [name, expected] of [
   ['missing-entry', [{ path: OWN, reason: 'missing-entry' }]],
   ['altered-vendored', [{ path: VENDORED, reason: 'vendored-hash-mismatch' }]],
   ['stale-entry', [{ path: ADAPTED, reason: 'stale-entry' }]],
+  ['catalog-outside-docs', [{ path: ADAPTED, reason: 'catalog-outside-docs' }]],
 ]) {
   test(`negative fixture ${name} fails for ${expected[0].reason}`, () => {
     assert.deepEqual(withScratch(() => {}, reasons, name), expected);
@@ -186,6 +188,60 @@ test('adapted files keep their upstream file\'s copyright and SPDX lines verbati
     rmSync(path.join(dir, ADAPTED));
     rmSync(path.join(dir, 'tests'), { recursive: true });
   }, reasons), [{ path: UPSTREAM_DIR, reason: 'upstream-package-missing' }]);
+});
+
+test('adapted-catalog files (the docs site only): the recorded copyright line, the SPDX line and the notice, offline', () => {
+  const catalogEntry = entries => entries[CATALOG];
+  const cases = [
+    ['copyright year replaced', dir => edit(dir, CATALOG, text => text.replace('Copyright 2023 Google LLC', 'Copyright 2024 Google LLC')),
+      [{ path: CATALOG, reason: 'upstream-copyright-missing' }]],
+    ['copyright line removed', dir => edit(dir, CATALOG, text => text.replace(' * Copyright 2023 Google LLC\n', '')),
+      [{ path: CATALOG, reason: 'upstream-copyright-missing' }]],
+    ['entry records another copyright line than the file carries', dir => ledger(dir, entries => ({ ...entries,
+      [CATALOG]: { ...catalogEntry(entries), copyright: 'Copyright 2022 Google LLC' } })), [{ path: CATALOG, reason: 'upstream-copyright-missing' }]],
+    ['SPDX line removed', dir => edit(dir, CATALOG, text => text.replace(' * SPDX-License-Identifier: Apache-2.0\n', '')),
+      [{ path: CATALOG, reason: 'upstream-spdx-missing' }]],
+    ['another licence identifier', dir => edit(dir, CATALOG, text => text.replace('Apache-2.0\n', 'MIT\n')),
+      [{ path: CATALOG, reason: 'upstream-spdx-missing' }]],
+    ['notice removed', dir => edit(dir, CATALOG, text => text.replace(` * ${ADAPTED_HEADER}\n`, '')),
+      [{ path: CATALOG, reason: 'missing-header' }]],
+    ['notices moved below the top lines', dir => edit(dir, CATALOG, text => `${'\n'.repeat(HEADER_LINES)}${text}`),
+      [{ path: CATALOG, reason: 'missing-header' }, { path: CATALOG, reason: 'upstream-copyright-missing' },
+        { path: CATALOG, reason: 'upstream-spdx-missing' }]],
+    ['another commit', dir => ledger(dir, entries => ({ ...entries, [CATALOG]: { ...catalogEntry(entries), commit: 'f'.repeat(40) } })),
+      [{ path: CATALOG, reason: 'entry-bad-catalog' }]],
+    ['upstream outside the catalog', dir => ledger(dir, entries => ({ ...entries,
+      [CATALOG]: { ...catalogEntry(entries), upstream: 'button/internal/button.ts' } })), [{ path: CATALOG, reason: 'entry-bad-catalog' }]],
+    ['upstream path escaping the repository', dir => ledger(dir, entries => ({ ...entries,
+      [CATALOG]: { ...catalogEntry(entries), upstream: 'catalog/../x.ts' } })), [{ path: CATALOG, reason: 'entry-bad-catalog' }]],
+    ['copyright that is not Google\'s line', dir => ledger(dir, entries => ({ ...entries,
+      [CATALOG]: { ...catalogEntry(entries), copyright: 'Copyright 2023 Someone' } })), [{ path: CATALOG, reason: 'entry-bad-catalog' }]],
+    ['malformed hash', dir => ledger(dir, entries => ({ ...entries, [CATALOG]: { ...catalogEntry(entries), sha256: 'abc' } })),
+      [{ path: CATALOG, reason: 'entry-bad-catalog' }]],
+    ['missing hash', dir => ledger(dir, entries => {
+      const { sha256: _omit, ...rest } = catalogEntry(entries);
+      return { ...entries, [CATALOG]: rest };
+    }), [{ path: CATALOG, reason: 'entry-bad-catalog' }]],
+    ['an extra member', dir => ledger(dir, entries => ({ ...entries, [CATALOG]: { ...catalogEntry(entries), note: 'x' } })),
+      [{ path: CATALOG, reason: 'entry-bad-catalog' }]],
+    ['a substance source file using the kind', dir => {
+      mkdirSync(path.join(dir, 'packages/substance/src/x'), { recursive: true });
+      writeFileSync(path.join(dir, 'packages/substance/src/x/x.ts'), readFileSync(path.join(dir, CATALOG)));
+      ledger(dir, entries => ({ ...entries, 'packages/substance/src/x/x.ts': catalogEntry(entries) }));
+    }, [{ path: 'packages/substance/src/x/x.ts', reason: 'catalog-outside-docs' }]],
+    ['a test file using the kind', dir => {
+      writeFileSync(path.join(dir, 'tests/x.ts'), readFileSync(path.join(dir, CATALOG)));
+      ledger(dir, entries => ({ ...entries, 'tests/x.ts': catalogEntry(entries) }));
+    }, [{ path: 'tests/x.ts', reason: 'catalog-outside-docs' }]],
+    ['entry for a missing docs file', dir => rmSync(path.join(dir, CATALOG)), [{ path: CATALOG, reason: 'stale-entry' }]],
+  ];
+  for (const [label, change, expected] of cases) assert.deepEqual(withScratch(change, reasons), expected, label);
+  assert.equal(CATALOG_COMMIT, 'b4de401eb665ec63474f39319a4ba8f2145974cc');
+  // Files under packages/docs need no entry; one with an own entry is checked like any own file.
+  assert.deepEqual(withScratch(dir => ledger(dir, entries => {
+    const { [CATALOG]: _omit, ...rest } = entries;
+    return rest;
+  }), reasons), []);
 });
 
 test('an own file that carries the modification notice must be marked adapted', () => {
