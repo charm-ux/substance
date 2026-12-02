@@ -39,15 +39,15 @@ const RUNNING = ['button/elevated-button_test.ts', 'button/filled-button_test.ts
   'chips/internal/input-chip_test.ts', 'chips/internal/multi-action-chip_test.ts', 'chips/internal/suggestion-chip_test.ts',
   'chips/suggestion-chip_test.ts', 'dialog/dialog_test.ts', 'divider/divider_test.ts', 'elevation/elevation_test.ts',
   'field/filled-field_test.ts', 'field/internal/field_test.ts', 'field/outlined-field_test.ts', 'focus/internal/focus-ring_test.ts',
-  'focus/md-focus-ring_test.ts', 'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts',
+  'focus/md-focus-ring_test.ts', 'icon/icon_test.ts', 'internal/aria/aria_test.ts', 'internal/aria/delegate_test.ts',
   'internal/controller/is-rtl_test.ts', 'internal/controller/string-converter_test.ts',
   'internal/events/dispatch-hooks_test.ts', 'internal/events/form-label-activation_test.ts',
   'internal/events/redispatch-event_test.ts', 'internal/motion/animation_test.ts', 'list/list-item_test.ts',
-  'list/list_test.ts', 'menu/menu_test.ts', 'radio/radio_test.ts', 'ripple/internal/ripple_test.ts',
-  'ripple/ripple_test.ts', 'select/select_test.ts', 'switch/internal/switch_test.ts', 'switch/switch_test.ts',
-  'testing/skip-animations_test.ts', 'testing/table/internal/test-table_test.ts', 'testing/tokens_test.ts',
-  'textfield/filled-text-field_test.ts', 'textfield/harness_test.ts', 'textfield/internal/text-field_test.ts',
-  'textfield/outlined-text-field_test.ts'];
+  'list/list_test.ts', 'menu/menu_test.ts', 'progress/circular-progress_test.ts', 'progress/linear-progress_test.ts',
+  'radio/radio_test.ts', 'ripple/internal/ripple_test.ts', 'ripple/ripple_test.ts', 'select/select_test.ts',
+  'switch/internal/switch_test.ts', 'switch/switch_test.ts', 'testing/skip-animations_test.ts',
+  'testing/table/internal/test-table_test.ts', 'testing/tokens_test.ts', 'textfield/filled-text-field_test.ts',
+  'textfield/harness_test.ts', 'textfield/internal/text-field_test.ts', 'textfield/outlined-text-field_test.ts'];
 
 test('the Substance gate: the lock is verified, and with every vendored file pending nothing runs', () => {
   // The run itself needs the built library and a browser (scripts/verify-product.mjs runs it in CI); here a copy of the

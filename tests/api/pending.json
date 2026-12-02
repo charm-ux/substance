@@ -5,13 +5,10 @@
       "FabSize",
       "FabVariant",
       "MdBrandedFab",
-      "MdCircularProgress",
       "MdFab",
       "MdFilledIconButton",
       "MdFilledTonalIconButton",
-      "MdIcon",
       "MdIconButton",
-      "MdLinearProgress",
       "MdOutlinedIconButton",
       "MdPrimaryTab",
       "MdSecondaryTab",
@@ -19,10 +16,7 @@
       "MdTabs"
     ],
     "common.js": [
-      "MdCircularProgress",
-      "MdIcon",
       "MdIconButton",
-      "MdLinearProgress",
       "MdPrimaryTab",
       "MdTabs"
     ],
@@ -38,9 +32,6 @@
     "fab/harness.js": [
       "FabHarness"
     ],
-    "icon/icon.js": [
-      "MdIcon"
-    ],
     "iconbutton/filled-icon-button.js": [
       "MdFilledIconButton"
     ],
@@ -55,16 +46,6 @@
     ],
     "iconbutton/outlined-icon-button.js": [
       "MdOutlinedIconButton"
-    ],
-    "progress/circular-progress.js": [
-      "MdCircularProgress"
-    ],
-    "progress/harness.js": [
-      "CircularProgressHarness",
-      "LinearProgressHarness"
-    ],
-    "progress/linear-progress.js": [
-      "MdLinearProgress"
     ],
     "slider/harness.js": [
       "SliderHarness"
@@ -95,13 +76,10 @@
   },
   "manifest": [
     "md-branded-fab",
-    "md-circular-progress",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
-    "md-icon",
     "md-icon-button",
-    "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
@@ -110,13 +88,10 @@
   ],
   "tokens": [
     "md-branded-fab",
-    "md-circular-progress",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
-    "md-icon",
     "md-icon-button",
-    "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
@@ -126,13 +101,10 @@
   ],
   "docs": [
     "md-branded-fab",
-    "md-circular-progress",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
-    "md-icon",
     "md-icon-button",
-    "md-linear-progress",
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",

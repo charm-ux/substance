@@ -14,11 +14,10 @@ export const entries = {
   substance: [`${SUBSTANCE}list/list.js`, `${SUBSTANCE}list/list-item.js`],
 };
 
-// The examples also use <md-divider>, which both libraries have, and <md-icon>, which Substance does not have yet: the
-// visual diff loads @material/web's md-icon in both pages, so the icons render the same and only the list differs.
+// The examples also use <md-divider> and <md-icon>, which both libraries have: each page loads its own library's.
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}divider/divider.js`, `${MATERIAL}icon/icon.js`],
-  substance: [...entries.substance, `${SUBSTANCE}divider/divider.js`, `${MATERIAL}icon/icon.js`],
+  substance: [...entries.substance, `${SUBSTANCE}divider/divider.js`, `${SUBSTANCE}icon/icon.js`],
 };
 
 // An icon for the start and end slots (any element works; the docs use <md-icon>, <svg> and <img>).

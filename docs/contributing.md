@@ -532,12 +532,14 @@ Content is bounded and secret-scanned with numbered text names so stock path
 exclusions cannot hide lockfiles or other source files. This is not a general
 release-archive processor. Build/pack output is local-only, not publication-approved.
 No package or test output is uploaded. CI uploads one workflow artifact, `product-build`:
-the library and docs build output that the later CI jobs test, kept for one day. It is
+the library and docs build output that the later CI jobs test, kept for one day (seven
+in a merge group, whose output Pages deploys). It is
 scanned with the privacy rules and the pinned Gitleaks engine first, and only the
-scanned bytes are uploaded (`scripts/ci/scan-build-output.mjs`). On a push to `main`
+scanned bytes are uploaded (`scripts/ci/scan-build-output.mjs`). In a merge group
 only, CI also uploads `pages-build-digest`, the build digest of that output, after the
-tested-bytes evidence and the site preparation passed. The Pages workflow deploys that
-run's `product-build` output, checked against that digest, and uploads the prepared site
+tested-bytes evidence and the site preparation passed, also kept for seven days. Once
+that commit is on `main`, the Pages workflow deploys that merge group run's
+`product-build` output, checked against that digest, and uploads the prepared site
 (`docs/deployment.md`).
 
 ## Hooks are explicit and shared
@@ -734,7 +736,12 @@ CI pins actions, Node and pnpm; public-npm frozen install remains required. The
 `required` aggregate runs with `always()` and accepts exactly `verify`, `product`,
 `site` and `security` with successful results. Missing, skipped, failed or cancelled jobs
 block. CI runs on pushes to `main`, on PRs and on merge-queue `merge_group` events.
-The one exception is a PR title or body edit, which changes neither head nor base.
+A push to `main` runs the source checks only (`verify` and `security`): the queue's
+`merge_group` run already tested exactly that commit (its head is the commit that lands),
+and Pages deploys that run's output. There `product` and `site` are skipped, and
+`required` passes only if `verify` and `security` succeeded and `product` and `site`
+were skipped. A merge group always runs every job.
+The other exception is a PR title or body edit, which changes neither head nor base.
 There every analysis job is skipped and `required` repeats the result of an earlier
 run. A PR run's name records its PR number, base branch and mode:
 `CI pr <n> into <base> (full)`, or `(repeat)` for an edit. `required` lists this

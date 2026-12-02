@@ -12,6 +12,8 @@ const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.m
 const product = readFileSync(new URL('../../.github/workflows/product.yml', import.meta.url), 'utf8');
 // The analysis jobs' shared condition: skipped only on a pull request title or body edit.
 const RUN_CONDITION = "${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base }}";
+// The product and site jobs' condition: as above, and never on a push to main, which the merge queue already tested.
+const FULL_CONDITION = "${{ github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base) }}";
 // A job's body, up to the next job of the same file (comment lines between jobs are dropped first).
 const jobOf = (text, name) => new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:\\n|$)`).exec(text.replace(/^ {2}#.*\n/gm, ''))?.[1] ?? '';
 // The run script of a named step in a job body.
@@ -23,7 +25,7 @@ const inlineAggregate = /node --input-type=module -e '([\s\S]*?)'/.exec(workflow
 // Runs the workflow's inline aggregate and the local oracle with the same environment; they must agree.
 const aggregate = (value, extra = {}) => {
   const env = { ...process.env, SUBSTANCE_CI_NEEDS: JSON.stringify(value), ...extra };
-  for (const key of ['SUBSTANCE_CI_CARRY', 'SUBSTANCE_CI_PRIOR', 'SUBSTANCE_CI_HEAD', 'SUBSTANCE_CI_PR', 'SUBSTANCE_CI_BASE', 'SUBSTANCE_CI_RUN']) if (!(key in extra)) delete env[key];
+  for (const key of ['SUBSTANCE_CI_CARRY', 'SUBSTANCE_CI_SOURCE_ONLY', 'SUBSTANCE_CI_PRIOR', 'SUBSTANCE_CI_HEAD', 'SUBSTANCE_CI_PR', 'SUBSTANCE_CI_BASE', 'SUBSTANCE_CI_RUN']) if (!(key in extra)) delete env[key];
   const options = { env, encoding: 'utf8' };
   const script = spawnSync(process.execPath, [gate.pathname], options).status;
   const actual = spawnSync(process.execPath, ['--input-type=module', '-e', inlineAggregate], options).status;
@@ -51,6 +53,33 @@ test('aggregate requires every named job and only successful results', () => {
   // Skipped jobs never pass outside the title/body-edit mode, even with a successful earlier run on record.
   const skipped = { verify: { result: 'skipped' }, product: { result: 'skipped' }, site: { result: 'skipped' }, security: { result: 'skipped' } };
   assert.equal(run(skipped), 1);
+  // Nor do skipped product and site outside the push-to-main mode.
+  assert.equal(run({ ...good, product: { result: 'skipped' }, site: { result: 'skipped' } }), 1);
+});
+
+// A push to main runs the source checks only: verify and security must succeed, product and site must have been skipped.
+// Anything else blocks, including a full set of successes (the mode never accepts jobs that should not have run).
+test('push-to-main aggregate requires the source checks to succeed and the product jobs to be skipped', () => {
+  const run = value => aggregate(value, { SUBSTANCE_CI_SOURCE_ONLY: 'true' });
+  const light = { verify: { result: 'success' }, product: { result: 'skipped' }, site: { result: 'skipped' }, security: { result: 'success' } };
+  assert.equal(run(light), 0);
+  for (const job of ['verify', 'security']) {
+    for (const result of ['failure', 'cancelled', 'skipped', 'pending', '', null, undefined]) assert.equal(run({ ...light, [job]: { result } }), 1, `${job} ${result}`);
+  }
+  for (const job of ['product', 'site']) {
+    for (const result of ['success', 'failure', 'cancelled', 'pending', '', null, undefined]) assert.equal(run({ ...light, [job]: { result } }), 1, `${job} ${result}`);
+  }
+  for (const job of ['verify', 'product', 'site', 'security']) {
+    const { [job]: _omitted, ...missing } = light;
+    assert.equal(run(missing), 1, `missing ${job}`);
+  }
+  assert.equal(run({ ...light, extra: { result: 'skipped' } }), 1);
+  assert.equal(run([light.verify, light.product, light.site, light.security]), 1);
+  assert.equal(run({ verify: { result: 'success' }, product: { result: 'success' }, site: { result: 'success' }, security: { result: 'success' } }), 1);
+  assert.equal(run({ verify: { result: 'skipped' }, product: { result: 'skipped' }, site: { result: 'skipped' }, security: { result: 'skipped' } }), 1);
+  // Only the exact value switches the mode.
+  assert.equal(aggregate(light, { SUBSTANCE_CI_SOURCE_ONLY: '1' }), 1);
+  assert.equal(aggregate(light, { SUBSTANCE_CI_SOURCE_ONLY: '' }), 1);
 });
 
 // A title or body edit: the analysis jobs are skipped and the aggregate repeats the newest full run of ci.yml for the
@@ -149,7 +178,7 @@ test('workflow is pinned, read-only, full-history and has an always-running aggr
   assert.match(jobOf(text, 'required'), /^ {4}permissions:\n {6}actions: read\n/m);
   assert.doesNotMatch(text, /\bpaths(-ignore)?:/);
   assert.doesNotMatch(text, /pull_request_target|secrets\./);
-  // One upload only: the build digest for Pages, from the site job on a push to main (see the site job's test).
+  // One upload only: the build digest for Pages, from the site job in a merge group (see the site job's test).
   assert.equal([...text.matchAll(/upload-artifact|upload-pages|deploy-pages/g)].length, 1);
   assert.match(text, /Report protected changes requiring independent human review/);
   assert.doesNotMatch(text, /Block protected policy changes|continue-on-error/);
@@ -185,7 +214,11 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   // The scan checks the build digest and stages exactly the scanned bytes; only that staging tree is uploaded.
   assert.match(build, /env:\n\s+DIGEST: \$\{\{ steps\.build\.outputs\.digest \}\}\n\s+run: node scripts\/ci\/scan-build-output\.mjs --expect-digest "\$DIGEST"\n/);
   assert.equal([...text.matchAll(/upload-artifact|upload-pages/g)].length, 1, 'only the build job uploads, once');
-  assert.match(build, /name: product-build\n\s+path: \.airig\/ci\/product-build\n\s+if-no-files-found: error\n\s+include-hidden-files: true\n\s+retention-days: 1\n/);
+  assert.match(build, /name: product-build\n\s+path: \.airig\/ci\/product-build\n\s+if-no-files-found: error\n\s+include-hidden-files: true\n\s+retention-days: \$\{\{ github\.event_name == 'merge_group' && 7 \|\| 1 \}\}\n/);
+  // Seven days for a merge group's output (Pages deploys it, and a manual redeploy can use it that long), one otherwise.
+  const retention = /retention-days: \$\{\{ (.*) \}\}/.exec(build)?.[1] ?? '';
+  assert.equal(evaluate(retention, { github: mergeGroupEvent }), 7);
+  for (const github of [pushEvent, prEvent('synchronize'), prEvent('edited', { changes: { base: {} } })]) assert.equal(evaluate(retention, { github }), 1);
   // Every later job downloads that output and checks the build digest; nothing rebuilds it.
   for (const [name, body] of [['browser', browser], ['upstream', upstream]]) {
     assert.match(body, /needs: build\n/);
@@ -401,8 +434,8 @@ test('image check prints only fixed status lines and requires the image\'s brows
 test('CI records evidence only after every product job, then checks site preparation without uploading', () => {
   const site = jobOf(workflow, 'site');
   assert.match(site, /^ {4}needs: product\n/m);
-  // Its only condition is the shared title/body-edit skip (tested below); otherwise it runs whenever product succeeded.
-  assert.deepEqual([...site.matchAll(/^ {4}if: (.*)$/gm)].map(m => m[1]), [RUN_CONDITION]);
+  // Its only condition is product's (tested below); otherwise it runs whenever product succeeded.
+  assert.deepEqual([...site.matchAll(/^ {4}if: (.*)$/gm)].map(m => m[1]), [FULL_CONDITION]);
   const at = s => site.indexOf(s);
   assert.ok(at('actions/download-artifact@') > 0);
   assert.match(site, /DIGEST: \$\{\{ needs\.product\.outputs\.digest \}\}/);
@@ -411,19 +444,22 @@ test('CI records evidence only after every product job, then checks site prepara
   assert.doesNotMatch(site, /--stage build|run build|build:prefixed/, 'no rebuild between the browser checks and preparation');
 });
 
-// Pages deploys the output of a successful CI push to main (pages.yml): after the evidence and the site preparation passed,
-// on a push to main only, the site job records the build digest and shares it, and nothing else.
-test('CI shares the build digest with Pages, only on a push to main and only after site preparation', () => {
+// Pages deploys the output of the merge group run that tested the commit now on main (pages.yml): after the evidence and
+// the site preparation passed, in a merge group only, the site job records the build digest and shares it, and nothing else.
+test('CI shares the build digest with Pages, only in a merge group and only after site preparation', () => {
   const site = jobOf(workflow, 'site');
   const at = s => site.indexOf(s);
-  const MAIN_PUSH = "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}";
+  const MERGE_GROUP = "if: ${{ github.event_name == 'merge_group' }}";
   assert.ok(at('scripts/site/prepare.mjs') > 0 && at('scripts/site/prepare.mjs') < at('- name: Record the build digest for Pages'));
   const record = site.slice(at('- name: Record the build digest for Pages'), at('- name: Share the build digest with Pages'));
   const share = site.slice(at('- name: Share the build digest with Pages'));
-  assert.ok(record.includes(MAIN_PUSH) && share.includes(MAIN_PUSH));
+  assert.ok(record.includes(MERGE_GROUP) && share.includes(MERGE_GROUP));
+  assert.equal([...site.matchAll(/^ {8}if: /gm)].length, 2, 'the two digest steps only');
+  assert.equal(evaluate(MERGE_GROUP.slice(8, -3), { github: mergeGroupEvent }), true);
+  for (const github of [pushEvent, prEvent('synchronize')]) assert.equal(evaluate(MERGE_GROUP.slice(8, -3), { github }), false);
   assert.match(record, /DIGEST: \$\{\{ needs\.product\.outputs\.digest \}\}/);
   assert.ok(record.includes("printf '%s\\n' \"$DIGEST\" > .airig/ci/pages-build-digest/build-digest.txt"));
-  assert.match(share, /^- name: Share the build digest with Pages\n {8}if: [^\n]+\n {8}uses: actions\/upload-artifact@[a-f0-9]{40}\n {8}with:\n {10}name: pages-build-digest\n {10}path: \.airig\/ci\/pages-build-digest\n {10}if-no-files-found: error\n {10}include-hidden-files: true\n {10}retention-days: 1\n?$/);
+  assert.match(share, /^- name: Share the build digest with Pages\n {8}if: [^\n]+\n {8}uses: actions\/upload-artifact@[a-f0-9]{40}\n {8}with:\n {10}name: pages-build-digest\n {10}path: \.airig\/ci\/pages-build-digest\n {10}if-no-files-found: error\n {10}include-hidden-files: true\n {10}retention-days: 7\n?$/);
   // The record step writes exactly the digest and a newline, and blocks on anything else.
   const script = stepRun(site, 'Record the build digest for Pages');
   for (const [digest, ok] of [['a'.repeat(64), true], ['A'.repeat(64), false], ['a'.repeat(63), false], ['', false], [`${'a'.repeat(64)}\nx`, false],
@@ -554,7 +590,7 @@ test('product timeouts are ordered: global timeout < wrapper bound < step bound 
 // mixed types compare as numbers, so null and '' are equal), and `&&`/`||`, which return an operand value, plus
 // parentheses. Precedence: `!` > comparison > `&&` > `||`. Anything else is rejected.
 function evaluate(expression, context) {
-  const tokens = expression.match(/'[^']*'|[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*|==|!=|&&|\|\||!|\(|\)|,|\S/g);
+  const tokens = expression.match(/'[^']*'|[0-9]+|[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*|==|!=|&&|\|\||!|\(|\)|,|\S/g);
   let at = 0;
   const truthy = v => !(v === false || v === null || v === undefined || v === '' || v === 0 || Number.isNaN(v));
   const number = v => (v === null || v === undefined ? 0 : typeof v === 'boolean' ? Number(v) : typeof v === 'string' ? (v.trim() === '' ? 0 : Number(v)) : NaN);
@@ -570,6 +606,7 @@ function evaluate(expression, context) {
     if (token === '!') return !truthy(primary());
     if (/^'[^']*'$/.test(token)) return token.slice(1, -1);
     if (token === 'true' || token === 'false') return token === 'true';
+    if (/^[0-9]+$/.test(token)) return Number(token);
     // format('…{0}…', a, b): GitHub's string formatting; values render as strings, numbers in decimal.
     if (token === 'format' && tokens[at] === '(') {
       at++;
@@ -612,12 +649,16 @@ assert.equal(mergeGroupEvent.event.merge_group.head_ref, 'refs/heads/gh-readonly
 const pushEvent = { event_name: 'push', sha: head, event: { before: 'a'.repeat(40) } };
 
 test('a title or body edit skips every analysis job and only then switches the aggregate to the earlier result', () => {
-  const conditions = ['verify', 'security', 'product', 'site'].map(job => [...jobOf(workflow, job).matchAll(/^ {4}if: \$\{\{ (.*) \}\}$/gm)].map(m => m[1]));
-  for (const found of conditions) assert.deepEqual(found, [RUN_CONDITION.slice(4, -3)], 'one identical job condition');
+  const condition = job => [...jobOf(workflow, job).matchAll(/^ {4}if: \$\{\{ (.*) \}\}$/gm)].map(m => m[1]);
+  for (const job of ['verify', 'security']) assert.deepEqual(condition(job), [RUN_CONDITION.slice(4, -3)], `${job}: one job condition`);
+  for (const job of ['product', 'site']) assert.deepEqual(condition(job), [FULL_CONDITION.slice(4, -3)], `${job}: one job condition`);
   assert.match(jobOf(workflow, 'required'), /^ {4}if: \$\{\{ always\(\) \}\}\n/m);
   const carry = /SUBSTANCE_CI_CARRY: \$\{\{ (.*) \}\}/.exec(jobOf(workflow, 'required'))?.[1] ?? '';
   const runs = github => truthy(evaluate(RUN_CONDITION.slice(4, -3), { github }));
+  const full = github => truthy(evaluate(FULL_CONDITION.slice(4, -3), { github }));
   const carries = github => evaluate(carry, { github });
+  const sourceOnly = /SUBSTANCE_CI_SOURCE_ONLY: \$\{\{ (.*) \}\}/.exec(jobOf(workflow, 'required'))?.[1] ?? '';
+  assert.equal(sourceOnly, "github.event_name == 'push' && 'true' || ''");
   const cases = [
     [pushEvent, true], [mergeGroupEvent, true],
     ...['opened', 'synchronize', 'reopened', 'labeled'].map(action => [prEvent(action), true]),
@@ -633,9 +674,16 @@ test('a title or body edit skips every analysis job and only then switches the a
   for (const [github, expected] of cases) {
     const label = `${github.event_name} ${github.event.action ?? ''} ${JSON.stringify(github.event.changes ?? null)}`;
     assert.equal(runs(github), expected, label);
+    // The product jobs run exactly when the analysis jobs do, except on a push to main (source checks only), and the
+    // aggregate switches to its source-only mode exactly then. A merge group always runs everything.
+    const push = github.event_name === 'push';
+    assert.equal(full(github), expected && !push, label);
+    assert.equal(evaluate(sourceOnly, { github }), push ? 'true' : '', label);
     // The aggregate repeats an earlier result exactly when the analysis jobs are skipped.
     assert.equal(carries(github), expected ? '' : 'true', label);
   }
+  assert.equal(full(mergeGroupEvent), true);
+  assert.equal(full(pushEvent), false);
   // In carry mode the aggregate reads the PR head; nothing else in the run changes.
   const required = jobOf(workflow, 'required');
   assert.match(required, /SUBSTANCE_CI_HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
@@ -669,14 +717,14 @@ test('the aggregate reads the earlier result only in carry mode and fails closed
   const good = { verify: { result: 'success' }, product: { result: 'success' }, site: { result: 'success' }, security: { result: 'success' } };
   const listing = { total_count: 1, workflow_runs: [{ id: 17, run_number: 5, path: '.github/workflows/ci.yml', event: 'pull_request',
     head_sha: head, display_title: 'CI pr 7 into main (full)', status: 'completed', conclusion: 'success' }] };
-  const run = (carry, needs, ghCode) => {
+  const run = (carry, needs, ghCode, sourceOnly = '') => {
     const dir = mkdtempSync(path.join(tmpdir(), 'substance-required-'));
     try {
       mkdirSync(path.join(dir, 'bin'));
       writeFileSync(path.join(dir, 'listing.json'), JSON.stringify(listing));
       writeFileSync(path.join(dir, 'bin/gh'), `#!/bin/sh\necho "$*" >> "${dir}/gh.log"\ncat "${dir}/listing.json"\nexit ${ghCode}\n`, { mode: 0o755 });
       const r = spawnSync('sh', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: dir,
-        SUBSTANCE_CI_NEEDS: JSON.stringify(needs), SUBSTANCE_CI_CARRY: carry, SUBSTANCE_CI_HEAD: head, SUBSTANCE_CI_PR: '7', SUBSTANCE_CI_BASE: 'main',
+        SUBSTANCE_CI_NEEDS: JSON.stringify(needs), SUBSTANCE_CI_CARRY: carry, SUBSTANCE_CI_SOURCE_ONLY: sourceOnly, SUBSTANCE_CI_HEAD: head, SUBSTANCE_CI_PR: '7', SUBSTANCE_CI_BASE: 'main',
         SUBSTANCE_CI_RUN: '4242', REPO: 'fixture-org/fixture', PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
       const calls = (() => { try { return readFileSync(path.join(dir, 'gh.log'), 'utf8').trim().split('\n'); } catch { return []; } })();
       return { status: r.status, out: `${r.stdout}${r.stderr}`.trim(), calls };
@@ -684,6 +732,10 @@ test('the aggregate reads the earlier result only in carry mode and fails closed
   };
   assert.deepEqual(run('', good, 0), { status: 0, out: 'required: passed', calls: [] });
   assert.deepEqual(run('', skipped, 0), { status: 1, out: 'required: blocked', calls: [] });
+  const light = { ...good, product: { result: 'skipped' }, site: { result: 'skipped' } };
+  assert.deepEqual(run('', light, 0, 'true'), { status: 0, out: 'required: passed', calls: [] });
+  assert.deepEqual(run('', good, 0, 'true'), { status: 1, out: 'required: blocked', calls: [] });
+  assert.deepEqual(run('', light, 0), { status: 1, out: 'required: blocked', calls: [] });
   const call = [`api repos/fixture-org/fixture/actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=100`];
   // The repeated result names the run it came from.
   assert.deepEqual(run('true', skipped, 0), { status: 0, out: 'required: repeats run 17\nrequired: passed', calls: call });

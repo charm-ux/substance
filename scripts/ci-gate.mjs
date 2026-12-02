@@ -11,6 +11,13 @@ export function accepted(needs) {
   return named(needs) && JOBS.every(job => needs[job]?.result === 'success');
 }
 
+// A push to main runs the source checks only (the merge queue tested that exact commit): verify and security must have
+// succeeded, and product and site must have been skipped.
+export function sourceOnly(needs) {
+  return named(needs) && ['security', 'verify'].every(job => needs[job]?.result === 'success')
+    && ['product', 'site'].every(job => needs[job]?.result === 'skipped');
+}
+
 // The run name ci.yml gives a full (analysis) pull request run; a title/body edit's run ends in `(repeat)` instead.
 export const fullRunTitle = (pr, base) => `CI pr ${pr} into ${base} (full)`;
 
@@ -41,7 +48,7 @@ if (import.meta.main) {
     const { SUBSTANCE_CI_HEAD: head, SUBSTANCE_CI_PR: pr, SUBSTANCE_CI_BASE: base, SUBSTANCE_CI_RUN: run } = process.env;
     green = process.env.SUBSTANCE_CI_CARRY === 'true'
       ? carried(needs, JSON.parse(readFileSync(process.env.SUBSTANCE_CI_PRIOR, 'utf8')), { head, pr, base, run })
-      : accepted(needs);
+      : process.env.SUBSTANCE_CI_SOURCE_ONLY === 'true' ? sourceOnly(needs) : accepted(needs);
   } catch { /* fail closed */ }
   process.stdout.write(green ? 'ci-gate: all required jobs succeeded\n' : 'ci-gate: required evidence missing or unsuccessful\n');
   process.exitCode = green ? 0 : 1;

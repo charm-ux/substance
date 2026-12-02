@@ -5,32 +5,36 @@ enabled with the `github-pages` environment restricted to `main` (repository set
 
 ## Workflow
 
-`.github/workflows/pages.yml` deploys the build output that CI built and tested for a push to `main`; it builds and
-browser-tests nothing again. It starts when CI completes (`workflow_run`) and goes on only for a successful CI run of a
-push to `main` from this repository, so a newly added component page appears at https://charm-ux.github.io/substance/
-once its merge has passed CI on `main`. A manual `workflow_dispatch` on `main` redeploys the successful CI push run for
-`main`'s current head, through the same checks. There is no pull-request, push, schedule, tag or other trigger and no
-input. A `workflow_run` workflow runs on the default branch, so the `github-pages` environment's restriction to `main`
-still holds.
+`.github/workflows/pages.yml` deploys the build output that CI built and tested for the commit on `main`; it builds and
+browser-tests nothing again. CI tests a commit fully in the merge queue: the `merge_group` run's head is exactly the
+commit that then lands on `main`, and the push to `main` runs the source checks only. Pages starts when CI completes
+(`workflow_run`) and goes on only for a successful CI run of a push to `main` from this repository, so a newly added
+component page appears at https://charm-ux.github.io/substance/ once its merge has landed and passed CI on `main`. A
+manual `workflow_dispatch` on `main` redeploys `main`'s current head, through the same checks. There is no pull-request,
+push, schedule, tag or other trigger and no input. A `workflow_run` workflow runs on the default branch, so the
+`github-pages` environment's restriction to `main` still holds.
 
-- `source` (`actions: read` only) resolves the CI run (the completed run itself, or for a dispatch the newest successful
-  CI push run for `main`'s head) and reads it again through the API: it must be CI's push to `main` from this repository,
-  completed with success, for that commit. Every later job checks out exactly that commit.
+- `source` (`actions: read` only) takes the commit of the completed CI push run, which it reads again through the API
+  (CI's push to `main` from this repository, completed with success, for that commit), or for a dispatch `main`'s head.
+  It then resolves the newest successful `merge_group` CI run of this repository's queue into `main` (a
+  `gh-readonly-queue/main/` branch) for that commit, and reads that run again: completed with success, for that commit.
+  Without one (a commit that did not come through the queue) nothing is deployed. Every later job checks out exactly
+  that commit.
 - `checks` runs the full history scan and `verify:source` on that commit.
-- `build` (`contents: read` and `actions: read`) downloads from that CI run the `product-build` output every product job
-  of the run tested, and `pages-build-digest`, the build digest CI's `site` job recorded after the tested-bytes evidence
-  and the site preparation passed on that output. The digest binds every file to the commit, so the downloaded output
-  must have the recorded digest on this checkout: the build output scan (`scripts/ci/scan-build-output.mjs`: privacy
-  rules, the pinned Gitleaks engine, the pinned icon font) and `verify:product --stage evidence` both check it, and the
-  site preparation then runs on those bytes. Only if that commit is still `main`'s head (`git ls-remote`) does it upload
-  the Pages artifact. If `main` has moved on, nothing is uploaded or deployed, and the newer commit's run deploys after
-  its own CI succeeds, so a stale site never replaces a newer one.
+- `build` (`contents: read` and `actions: read`) downloads from that merge group run the `product-build` output every
+  product job of the run tested, and `pages-build-digest`, the build digest CI's `site` job recorded after the
+  tested-bytes evidence and the site preparation passed on that output. The digest binds every file to the commit, so
+  the downloaded output must have the recorded digest on this checkout: the build output scan
+  (`scripts/ci/scan-build-output.mjs`: privacy rules, the pinned Gitleaks engine, the pinned icon font) and
+  `verify:product --stage evidence` both check it, and the site preparation then runs on those bytes. Only if that commit
+  is still `main`'s head (`git ls-remote`) does it upload the Pages artifact. If `main` has moved on, nothing is uploaded
+  or deployed, and the newer commit's run deploys after its own CI succeeds, so a stale site never replaces a newer one.
 - `deploy` is the only job with `pages: write` and `id-token: write`; it runs just the pinned `actions/deploy-pages` and
   executes no repository scripts. Deployments are serialized and never cancelled.
 
-CI keeps both artifacts for one day, so a manual redeploy works only within that retention, while the CI push run for
-`main`'s head still has its artifacts. Otherwise re-run CI on `main` (a re-run of that CI push run); when it succeeds, it
-starts Pages again. On every PR, `ci.yml` runs the same product jobs and site preparation without uploading anything.
+CI keeps a merge group run's `product-build` and `pages-build-digest` for seven days (other runs' `product-build` for one
+day), so a manual redeploy works within seven days of the merge that put `main`'s head there; after that, the next merge
+redeploys. On every PR, `ci.yml` runs the same product jobs and site preparation without uploading anything.
 
 ## Site preparation (`node scripts/site/prepare.mjs`)
 

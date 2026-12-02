@@ -2,9 +2,8 @@
 // as with @material/web 2.5.0 in the same engine, within the page's tolerance in visual-diff.config.json (0 for list).
 // The negative control proves a headline drawn one pixel further along the line is caught.
 //
-// Two normalisations, the same in both pages: the examples use <md-icon>, which Substance does not have yet, so both
-// pages load @material/web's (list.diff.mjs: exampleEntries); and the image examples point at an external host, which is
-// refused in both pages, so neither depends on the network.
+// One normalisation, the same in both pages: the image examples point at an external host, which is refused in both
+// pages, so neither depends on the network. (Each page loads its own library's <md-icon>: list.diff.mjs, exampleEntries.)
 import { exampleEntries, examples, PAGE } from './list.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
 import { assessVisual, loadConfig, toleranceFor, visualDiff } from './support/visual-diff.mjs';

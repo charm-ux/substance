@@ -5,8 +5,8 @@
 // drawn one pixel further along the line is caught, and that a menu left closed fails the open rendering's visibility
 // check.
 //
-// Normalisations, the same in both pages: the examples use <md-icon> and <md-filled-text-field>, which Substance does not
-// have yet, so both pages load @material/web's (menu.diff.mjs: exampleEntries). In the closed rendering the markup is
+// Normalisations, the same in both pages: the examples use <md-filled-text-field>, which Substance does not have yet, so
+// both pages load @material/web's (menu.diff.mjs: exampleEntries). In the closed rendering the markup is
 // set as HTML, so the examples' scripts (which open the menus on a click) do not run. The open rendering is the
 // example as its page runs it, opened: the markup in a block 400px tall (so the captured stage holds the open menus,
 // which are out of flow), the example's scripts run (they set up the anchors, among them the element-reference anchor
