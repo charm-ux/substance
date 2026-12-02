@@ -826,9 +826,10 @@ but never lets it land.
 - Because a pull request edits the map it is selected by, the head's map may only add entries to the merge base's. Every
   spec runs if an entry the base has is changed, reordered or removed, if the base's keys change order, or if the base has
   no readable map. A component new to the map may claim only what the change adds: added files (its specs, its docs page,
-  added sources its specs reach) and its own new map and tolerance entries. Every module its specs load, and every file
-  under a directory entry, must be added by the change; a new entry naming a source the base has runs every spec, also
-  when that source is unchanged. A file or entry the base already has, claimed by a new component, runs every spec. So a pull request that changes what an existing component loads (and so its
+  added sources its specs reach) and its own new map and tolerance entries. It may also load sources the base has while
+  the change leaves them alone: if the change modifies any source its specs reach (a loaded module or one of its imports)
+  or any file under one of its directory entries, every spec runs. A file or entry the base already has, claimed by a
+  new component, runs every spec. So a pull request that changes what an existing component loads (and so its
   entry) runs every spec.
 - Ownership follows what a component's specs actually load, never directory membership. A component claims its spec and
   diff files, every product module its specs import (another component's too), the fixtures they name, its docs page
@@ -843,6 +844,12 @@ but never lets it land.
   directory: a new file can change only the modules that import it, so it is claimed through the import graph like any
   source file, and one reached by no component (an orphan, also inside a component's directory) or by more than one still
   runs every spec.
+- The one orphan that does not: an added `harness.ts`, the upstream tests' helper, which no product spec loads. It is
+  claimed by its component only if it is inside the component's own directory (a top-level directory entry of exactly
+  one component), that component is claimed by another path of the change or is new to the map, no source module
+  imports it other than another harness (also through harnesses), and no docs or product file names it; its only
+  consumers are then the upstream tests, which always run in full. A harness anywhere else, a modified or deleted
+  harness, and a new module only a harness imports run every spec.
 - Selected by nothing (the always-run specs still run): `.changeset/*.md` (not `config.json`), `tests/api/`,
   `tests/upstream/`, `tests/product/events.json` and `provenance.json`, which no product spec reads; the registration files
   `src/all.ts`, `src/common.ts` and the docs navigation (`packages/docs/pages/index.ts`), because product pages load each

@@ -276,10 +276,13 @@ test('the map may only grow: an edited, reordered or removed base entry, or a ne
   const withoutProgressPage = JSON.stringify({ pages: (({ progress: _q, ...rest }) => rest)(config.pages) });
   assert.deepEqual(effect(newComponent, { base: { ...base, [vd]: withoutProgressPage }, head: { [vd]: withProgressPage } }), specsOf('progress'));
   assert.deepEqual(effect([MAP_FILE, ...sources], { base }), specsOf('progress'), 'the new entry and its new sources');
-  // The new entry names sources the base has, changed or not: every spec.
-  for (const changed of [[MAP_FILE], [MAP_FILE, ...sources.slice(1)], [MAP_FILE, ...sources.slice(1), sources[0].path]]) {
+  // The new entry may load sources the base has while this change leaves them alone.
+  assert.deepEqual(effect([MAP_FILE], { base }), specsOf('progress'), 'the new entry over unchanged base sources');
+  assert.deepEqual(effect([MAP_FILE, ...sources.slice(1)], { base }), specsOf('progress'));
+  // A base source the new entry reaches that this change modifies: every spec.
+  for (const changed of [[MAP_FILE, sources[0].path], [MAP_FILE, ...sources.slice(1), sources[0].path]]) {
     assert.equal(effect(changed, { base }), 'all');
-    assert.match(run(changed, { base }).reasons.at(-1).reason, new RegExp(`^${MAP_FILE.replaceAll('.', '\\.')}: the new entry progress names packages/substance/src/progress/\\S+, which the base has$`));
+    assert.match(run(changed, { base }).reasons.at(-1).reason, new RegExp(`^${MAP_FILE.replaceAll('.', '\\.')}: the new entry progress reaches packages/substance/src/progress/\\S+, which the base has and this change modifies$`));
   }
   // The new entry claims product or docs files the base has: every spec.
   for (const p of ['tests/product/progress.api.spec.mjs', 'packages/docs/pages/components/progress.ts']) {
@@ -349,32 +352,95 @@ test('an added orphan inside a mapped directory selects every spec; one its comp
   assert.deepEqual(used.effect, specsOf('progress'));
 });
 
-// A new entry may claim only new sources: one whose specs load a source the base has selects every spec, also when that
-// source is unchanged.
-test('a new entry whose specs load a base source selects every spec; one loading only new sources selects itself', () => {
+// A new entry may load sources the base has while the change leaves them alone; a base source it reaches that the change
+// modifies selects every spec, also one no other component loads.
+test('a new entry may load unchanged base sources; one reaching a base source the change modifies selects every spec', () => {
   const spec = 'tests/product/probe.api.spec.mjs';
   const probe = url => `import { test } from './support/fixtures.mjs';\ntest('probe', async ({ page }) => { await page.addScriptTag({ type: 'module', url: '${url}' }); });\n`;
-  const shared = scratch({ [spec]: probe('/lib/substance/labs/behaviors/element-internals.js') }, [MAP_FILE, add(spec)],
-    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['labs/behaviors/element-internals'] }) } });
+  const probeSpecs = specsOf('probe');
+  const shared = { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['labs/behaviors/element-internals'] }) } };
+  const loadsShared = { [spec]: probe('/lib/substance/labs/behaviors/element-internals.js') };
+  const unchanged = scratch(loadsShared, [MAP_FILE, add(spec)], shared);
+  assert.deepEqual(unchanged.problems, []);
+  assert.deepEqual(unchanged.effect, [...probeSpecs, 'probe.api.spec.mjs'].sort());
+  // The same entry, with the base file it loads modified in the same change: every spec, for the new entry's sake.
+  const ei = 'packages/substance/src/labs/behaviors/element-internals.ts';
+  const modified = scratch(loadsShared, [MAP_FILE, add(spec), ei], shared);
+  assert.equal(modified.effect, 'all');
+  assert.equal(modified.reasons.at(-1).reason, `${MAP_FILE}: the new entry probe reaches ${ei}, which the base has and this change modifies`);
+  // A base file only the new entry reaches (an import of the module it loads), modified: every spec.
+  const lone = 'packages/substance/src/probe/lone.ts';
+  const own = 'packages/substance/src/probe/probe.ts';
+  const loneBase = { [spec]: probe('/lib/substance/probe/probe.js'), [own]: "import './lone.js';\nexport const probe = 1;\n", [lone]: 'export const lone = 1;\n' };
+  // A module entry, so only the import graph reaches lone.ts.
+  const fresh = { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['probe/probe'] }) } };
+  assert.deepEqual(scratch(loneBase, [MAP_FILE, add(spec), add(own), add(lone)], fresh).effect, [...probeSpecs, 'probe.api.spec.mjs'].sort());
+  assert.deepEqual(scratch(loneBase, [MAP_FILE, add(spec), add(own)], fresh).effect, [...probeSpecs, 'probe.api.spec.mjs'].sort(), 'lone unchanged');
+  const loneChanged = scratch(loneBase, [MAP_FILE, add(spec), add(own), lone], fresh);
+  assert.equal(loneChanged.effect, 'all');
+  assert.equal(loneChanged.reasons.at(-1).reason, `${MAP_FILE}: the new entry probe reaches ${lone}, which the base has and this change modifies`);
+  // A directory entry covers every file in it: one of them modified, even one the specs do not load, is every spec.
+  const inBaseDir = 'packages/substance/src/progress/probe.ts';
+  const dirMap = { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['progress'] }) } };
+  const dirFiles = { [spec]: probe('/lib/substance/progress/probe.js'), [inBaseDir]: 'export const probe = 1;\n' };
+  const dirEntry = scratch(dirFiles, [MAP_FILE, add(spec), add(inBaseDir)], dirMap);
+  assert.deepEqual(dirEntry.problems, []);
+  assert.deepEqual(dirEntry.effect, [...probeSpecs, 'probe.api.spec.mjs'].sort());
+  const dirChanged = scratch(dirFiles, [MAP_FILE, add(spec), add(inBaseDir), 'packages/substance/src/progress/internal/linear-progress.ts'], dirMap);
+  assert.equal(dirChanged.effect, 'all');
+  assert.match(dirChanged.reasons.at(-1).reason, /the new entry probe reaches packages\/substance\/src\/progress\/\S+, which the base has and this change modifies$/);
+});
+
+// An added harness.ts that no spec loads is the upstream tests' helper: its component's own, if nothing else uses it.
+test('an added harness only the upstream tests use is claimed by its component; any other harness selects every spec', () => {
+  const h = 'packages/substance/src/progress/internal/probe/harness.ts';
+  const body = "import { Harness } from '../../../testing/harness.js';\nexport class ProbeHarness extends Harness {}\n";
+  const progress = 'packages/substance/src/progress/internal/progress.ts';
+  // With a change that claims progress: progress.
+  const ok = scratch({ [h]: body }, [add(h), progress]);
+  assert.deepEqual(ok.effect, specsOf('progress'));
+  assert.deepEqual(ok.reasons.find(r => r.path === h), { path: h, effect: 'progress', reason: 'an added harness only the upstream tests use' });
+  // Imported by another added harness (as list's imports its list item's): still progress.
+  const outer = 'packages/substance/src/progress/internal/outer/harness.ts';
+  const outerBody = "import '../probe/harness.js';\nexport const outer = 1;\n";
+  assert.deepEqual(scratch({ [h]: body, [outer]: outerBody }, [add(h), add(outer), progress]).effect, specsOf('progress'));
+  // A harness a spec loads (progress's own) is a source like any other: reached by progress, so progress.
+  assert.deepEqual(effect(['packages/substance/src/progress/harness.ts']), specsOf('progress'));
+  // Negatives: every spec.
+  const all = (label, write, changed, reason) => {
+    const r = scratch(write, changed);
+    assert.equal(r.effect, 'all', label);
+    assert.ok(r.reasons.some(x => x.path === (changed[0].path ?? changed[0]) && x.effect === 'all' && reason.test(x.reason)), `${label}: ${JSON.stringify(r.reasons)}`);
+  };
+  all('alone, its component not otherwise claimed', { [h]: body }, [add(h)], /in progress's directory, which this change does not otherwise claim$/);
+  const other = 'packages/substance/src/switch/internal/harness.ts';
+  all("in another component's directory", { [other]: body }, [add(other), progress], /in switch's directory, which this change does not otherwise claim$/);
+  const nobody = 'packages/substance/src/labs/probe/harness.ts';
+  all('in no component\'s own directory', { [nobody]: body }, [add(nobody), progress], /in the own directory of no single component$/);
+  const lonely = 'packages/substance/src/progress/internal/lonely.ts';
+  all('imported by a source module', { [h]: body, [lonely]: "import './probe/harness.js';\n" }, [add(h), progress],
+    /imported by packages\/substance\/src\/progress\/internal\/lonely\.ts$/);
+  all('imported through a harness by a source module', { [h]: body, [outer]: outerBody, [lonely]: "import './outer/harness.js';\n" },
+    [add(h), add(outer), progress], /imported by packages\/substance\/src\/progress\/internal\/lonely\.ts$/);
+  all('named by a docs file', { [h]: body, 'packages/docs/src/examples/progress.ts': t => `${t}\n// progress/internal/probe/harness\n` }, [add(h), progress],
+    /named by a docs or product file$/);
+  all('named by a product file', { [h]: body, 'tests/product/progress.diff.mjs': t => `${t}\n// progress/internal/probe/harness\n` }, [add(h), progress],
+    /named by a docs or product file$/);
+  // A directory that two components' entries own, and a nested directory entry (list's labs/item), own no harness.
+  const radioDocs = 'packages/docs/pages/components/radio.ts';
+  const twoOwners = withEntries({ switch: ['radio'] });
+  const inRadio = 'packages/substance/src/radio/internal/probe/harness.ts';
+  const shared = scratch({ [inRadio]: body, 'tests/product/fixtures/switch-wrong-hover.js': t => `import '/lib/substance/radio/class.js';\n${t}` },
+    [add(inRadio), radioDocs], { head: { [MAP_FILE]: twoOwners }, base: { [MAP_FILE]: twoOwners } });
   assert.deepEqual(shared.problems, []);
   assert.equal(shared.effect, 'all');
-  assert.equal(shared.reasons.at(-1).reason, `${MAP_FILE}: the new entry probe names packages/substance/src/labs/behaviors/element-internals.ts, which the base has`);
-  const own = 'packages/substance/src/probe/probe.ts';
-  const fresh = scratch({ [spec]: probe('/lib/substance/probe/probe.js'), [own]: 'export const probe = 1;\n' }, [MAP_FILE, add(spec), add(own)],
-    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['probe'] }) } });
-  assert.deepEqual(fresh.problems, []);
-  assert.deepEqual(fresh.effect, ['probe.api.spec.mjs', ...specsOf()].sort());
-  // A new directory entry claims every file in it: one holding base files is not new, even if only new files load.
-  const inBaseDir = 'packages/substance/src/progress/probe.ts';
-  const dirEntry = scratch({ [spec]: probe('/lib/substance/progress/probe.js'), [inBaseDir]: 'export const probe = 1;\n' }, [MAP_FILE, add(spec), add(inBaseDir)],
-    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['progress'] }) } });
-  assert.deepEqual(dirEntry.problems, []);
-  assert.equal(dirEntry.effect, 'all');
-  assert.match(dirEntry.reasons.at(-1).reason, /the new entry probe names packages\/substance\/src\/progress\/\S+, which the base has$/);
-  // The same new spec loading a base component's module: every spec.
-  const base = scratch({ [spec]: probe('/lib/substance/switch/switch.js') }, [MAP_FILE, add(spec)],
-    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['switch/switch'] }) } });
-  assert.equal(base.effect, 'all');
+  assert.ok(shared.reasons.some(x => x.path === inRadio && x.reason === 'an added harness in the own directory of no single component'), JSON.stringify(shared.reasons));
+  const inItem = 'packages/substance/src/labs/item/internal/probe/harness.ts';
+  all('in a nested directory entry', { [inItem]: body }, [add(inItem), 'packages/docs/pages/components/list.ts'], /in the own directory of no single component$/);
+  // A spec loads it: it is in the closure, so it is claimed by reachability like any source (and must be in the map).
+  const existing = 'packages/substance/src/switch/harness.ts';
+  all('a modified existing harness', {}, [existing, 'packages/substance/src/switch/internal/switch.ts'], /claimed by no component$/);
+  all('a deleted harness', {}, [{ path: existing, status: 'D' }, 'packages/substance/src/switch/internal/switch.ts'], /^deleted$/);
 });
 
 // A product module imported by another component's specs, and a fixture loading another component's module, are seen:

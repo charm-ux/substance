@@ -341,14 +341,16 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
   try { added = mapAdditions(map, readBase(MAP_FILE)); } catch { added = null; }
   if (!added) return everything(`${MAP_FILE} changes, reorders or removes an entry of the base's, or the base has none`);
   const isNew = new Set(added);
-  // A new entry's sources must be new too: every module its specs load, and every file under a directory entry, is
-  // added by this change. A new entry naming a source the base has selects every spec, changed or not.
+  // A new entry may load sources the base has only while this change leaves them alone: every source its specs reach
+  // (the modules they load and those modules' imports) and every file under a directory entry is either added by this
+  // change or unchanged. A new entry reaching a base source this change modifies selects every spec (a deleted one is
+  // a load that cannot be resolved, or a file under no entry, and selects every spec as a deletion).
   const status = new Map(changed.map(c => [c.path, c.status]));
   for (const k of added) {
-    const old = [...loadedSources(root, map, k)].map(m => `${SRC}${m}.ts`)
+    const changedBase = [...closureOf(root, map, k)].filter(f => f.startsWith(SRC))
       .concat(map[k].filter(e => statSafe(root, SRC + e)?.isDirectory()).flatMap(e => walkDir(root, SRC + e)))
-      .filter(f => status.get(f) !== 'A');
-    if (old.length) return everything(`${MAP_FILE}: the new entry ${k} names ${old[0]}, which the base has`);
+      .filter(f => status.has(f) && status.get(f) !== 'A');
+    if (changedBase.length) return everything(`${MAP_FILE}: the new entry ${k} reaches ${changedBase[0]}, which the base has and this change modifies`);
   }
   const components = Object.keys(map);
   const closures = new Map(components.map(c => [c, closureOf(root, map, c)]));
@@ -365,6 +367,7 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
     else { claimed.add(unique[0]); reasons.push({ path: p, effect: unique[0], reason: why }); }
   };
   const reaching = p => components.filter(c => closures.get(c).has(p));
+  const harnesses = [];
   for (const { path: p, status } of changed) {
     const inProduct = p.startsWith(PRODUCT) && !p.slice(PRODUCT.length).includes('/') ? p.slice(PRODUCT.length) : null;
     const addedSource = status === 'A' && p.startsWith(SRC) && p.endsWith('.ts');
@@ -388,12 +391,52 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
     } else if (p === `${PRODUCT}visual-diff.config.json`) {
       const { pages, fresh } = visualConfigPages(map, readHead(p), readBase, status);
       one(p, pages, 'visual tolerances of these pages', fresh);
+    // An added harness no spec reaches is decided below, once the other paths have named the change's components.
+    } else if (addedSource && p.endsWith('/harness.ts') && reaching(p).length === 0) harnesses.push(p);
     // An added source file (also under a shared directory) can change only the modules that import it.
-    } else if (p.startsWith(SRC) && p.endsWith('.ts')) one(p, reaching(p), `${addedSource ? 'added; ' : ''}reached from these components' specs`, addedSource);
+    else if (p.startsWith(SRC) && p.endsWith('.ts')) one(p, reaching(p), `${addedSource ? 'added; ' : ''}reached from these components' specs`, addedSource);
     else every(p, 'not known to the selector');
+  }
+  // An added harness.ts (an upstream test's helper) that no product spec loads is claimed by its component only if it is
+  // in the own directory of exactly one component that this change claims otherwise (or adds), no source module but
+  // another harness imports it, directly or through harnesses, and no docs or product file names it: its only consumers
+  // are the upstream tests, which run in full. Anything else selects every spec; so do a changed or deleted harness.
+  const named = new Set(claimed);
+  for (const h of harnesses) {
+    const owners = components.filter(c => map[c].some(e => !e.includes('/') && statSafe(root, SRC + e)?.isDirectory() && h.startsWith(`${SRC}${e}/`)));
+    const stem = h.slice(SRC.length, -'.ts'.length);
+    let why = null;
+    if (owners.length !== 1) why = 'in the own directory of no single component';
+    else if (!named.has(owners[0]) && !isNew.has(owners[0])) why = `in ${owners[0]}'s directory, which this change does not otherwise claim`;
+    else {
+      const importer = importersOf(root, h).find(f => !f.endsWith('/harness.ts'));
+      if (importer) why = `imported by ${importer}`;
+      else if (HARNESS_READERS.flatMap(d => (statSafe(root, d) ? walkDir(root, d) : [])).some(f => readFileSync(path.join(root, f), 'utf8').includes(stem))) {
+        why = 'named by a docs or product file';
+      }
+    }
+    if (why) every(h, `an added harness ${why}`);
+    // Its owner is claimed already (by another path, or by its new map entry).
+    else reasons.push({ path: h, effect: owners[0], reason: 'an added harness only the upstream tests use' });
   }
   const specs = all ? specFiles(root) : specFiles(root).filter(f => ALWAYS.includes(f) || claimed.has(componentOf(f, map)));
   return { all, specs, reasons };
+}
+
+// Where a harness may not be named for its exemption: the docs and the product tests.
+const HARNESS_READERS = ['packages/docs/src', 'packages/docs/pages', 'tests/product'];
+
+// The source modules that import `file`, directly or through modules that import it, among packages/substance/src.
+function importersOf(root, file) {
+  const sources = walkDir(root, SRC.slice(0, -1)).filter(f => f.endsWith('.ts'));
+  const graph = new Map(sources.map(f => [f, importsOf(root, f)]));
+  const found = new Set();
+  const queue = [file];
+  while (queue.length) {
+    const target = queue.shift();
+    for (const [f, imports] of graph) if (imports.includes(target) && !found.has(f)) { found.add(f); queue.push(f); }
+  }
+  return [...found];
 }
 
 // The keys the head's map adds to the base's (`baseText`), or null unless every base entry is in the head unchanged: the
