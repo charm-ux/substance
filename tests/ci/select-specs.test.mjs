@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -107,6 +108,11 @@ test('no product spec, source or docs module names a neutral file or the manifes
 // else; with a plugin that writes another file the same run sees it, and the static check rejects that configuration.
 test('the manifest configuration writes only custom-elements.json; another output makes it select every spec', () => {
   const config = read(CEM_CONFIG);
+  // The analyzer's own entry, resolved from the package and run with this Node: the package manager's .bin shim names
+  // its target by a path relative to its own location, which does not hold from every checkout.
+  const analyzer = path.join(root, 'packages/substance/package.json');
+  const manifest = createRequire(analyzer).resolve('@custom-elements-manifest/analyzer/package.json');
+  const cem = path.join(path.dirname(manifest), JSON.parse(readFileSync(manifest, 'utf8')).bin.cem);
   const outputs = text => {
     const dir = mkdtempSync(path.join(tmpdir(), 'substance-cem-'));
     try {
@@ -118,7 +124,7 @@ test('the manifest configuration writes only custom-elements.json; another outpu
       symlinkSync(path.join(root, 'packages/substance/node_modules'), path.join(pkg, 'node_modules'));
       const list = d => readdirSync(d, { recursive: true }).filter(f => !f.startsWith('pkg/node_modules')).sort();
       const before = list(dir);
-      const r = spawnSync(path.join(pkg, 'node_modules/.bin/cem'), ['analyze'], { cwd: pkg, encoding: 'utf8', timeout: 120000,
+      const r = spawnSync(process.execPath, [cem, 'analyze'], { cwd: pkg, encoding: 'utf8', timeout: 120000,
         env: { ...process.env, HOME: path.join(dir, 'home'), XDG_CACHE_HOME: path.join(dir, 'home') } });
       assert.equal(r.status, 0, 'the analyzer runs');
       return list(dir).filter(f => !before.includes(f));
