@@ -199,6 +199,16 @@
         "test": "an option dispatches request-selection and request-deselection when selected changes, and the select follows"
       }
     },
+    "md-slider": {
+      "change": {
+        "spec": "tests/product/slider.api.spec.mjs",
+        "test": "md-slider dispatches input and change when the user changes its value"
+      },
+      "input": {
+        "spec": "tests/product/slider.api.spec.mjs",
+        "test": "md-slider dispatches input and change when the user changes its value"
+      }
+    },
     "md-sub-menu": {
       "activate-typeahead": {
         "spec": "tests/product/menu.api.spec.mjs",

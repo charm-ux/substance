@@ -12,7 +12,6 @@
       "MdOutlinedIconButton",
       "MdPrimaryTab",
       "MdSecondaryTab",
-      "MdSlider",
       "MdTabs"
     ],
     "common.js": [
@@ -47,12 +46,6 @@
     "iconbutton/outlined-icon-button.js": [
       "MdOutlinedIconButton"
     ],
-    "slider/harness.js": [
-      "SliderHarness"
-    ],
-    "slider/slider.js": [
-      "MdSlider"
-    ],
     "tabs/harness.js": [
       "TabHarness",
       "TabsHarness"
@@ -83,7 +76,6 @@
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs"
   ],
   "tokens": [
@@ -95,7 +87,6 @@
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs",
     "typography/md-typescale-styles.js"
   ],
@@ -108,7 +99,6 @@
     "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs"
   ]
 }

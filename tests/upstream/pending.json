@@ -7,7 +7,6 @@
     "iconbutton/icon-button_test.ts",
     "iconbutton/outlined-icon-button_test.ts",
     "migrations/v2/query-selector-aria_test.ts",
-    "slider/slider_test.ts",
     "tabs/tabs_test.ts"
   ]
 }
