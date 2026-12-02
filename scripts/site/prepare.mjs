@@ -1,7 +1,7 @@
 // Site-only preparation: stage a fresh private deploy directory from the built static site, add the runtime notices,
 // scan the exact staged bytes and outbound names with the repository's trusted engines, and record hashes.
-// Not a general archive/image scanner: only an explicit text-only allowlist can be staged, plus the one pinned binary
-// file defined in pinned-asset.mjs (exact bytes, at one path). Nothing is uploaded here.
+// Not a general archive/image scanner: only an explicit text-only allowlist can be staged, plus the pinned binary
+// files defined in pinned-asset.mjs (each its exact bytes, at its own path). Nothing is uploaded here.
 // Any failure removes the partial directory and exits non-zero; messages carry codes only (no paths or contents).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { scanDir } from '../security/gitleaks.mjs';
 import { loadPolicy, scanText } from '../security/privacy.mjs';
 import { generateRuntimeNotices } from './notices.mjs';
-import { PINNED_FONT, assertPinnedBytes, isPinnedPath } from './pinned-asset.mjs';
+import { assertPinnedBytes, pinnedAt as pinnedAtSite } from './pinned-asset.mjs';
 import { TESTED_EVIDENCE, readTestedEvidence } from './tested.mjs';
 
 export class PrepareError extends Error {
@@ -23,13 +23,14 @@ export class PrepareError extends Error {
   }
 }
 const fail = code => { throw new PrepareError(code); };
-// The pinned asset's bytes, checked: exact length, WOFF2 signature, SHA-256 (pinned-asset.mjs). Any mismatch fails here.
-const checkPinned = bytes => {
-  try { assertPinnedBytes(bytes); } catch (e) { fail(e?.code ?? 'pinned-asset'); }
+// A pinned asset's bytes, checked against its own pin `spec`: exact length, WOFF2 signature, SHA-256 (pinned-asset.mjs).
+// Any mismatch fails here.
+const checkPinned = (bytes, spec) => {
+  try { assertPinnedBytes(bytes, spec); } catch (e) { fail(e?.code ?? 'pinned-asset'); }
   return bytes;
 };
-// The per-file read cap: the pinned asset's exact length at its path (pinned-asset.mjs), maxFileBytes everywhere else.
-const capFor = rel => (isPinnedPath(rel) ? PINNED_FONT.size : LIMITS.maxFileBytes);
+// The per-file read cap: a pinned asset's exact length at its path (pinned-asset.mjs), maxFileBytes everywhere else.
+const capFor = rel => pinnedAtSite(rel)?.size ?? LIMITS.maxFileBytes;
 
 export const LIMITS = Object.freeze({ maxEntries: 2400, maxFiles: 2300, maxFileBytes: 2 * 1024 * 1024, maxTotalBytes: 16 * 1024 * 1024, maxDepth: 6 });
 const FIXED_REQUIRED = Object.freeze(['index.html', '_litro/app.js', '_litro/substance.js', '_litro/substance.css', 'THIRD_PARTY_NOTICES.md']);
@@ -101,9 +102,11 @@ export function collectSource(dir, closure, required) {
       // Explicit, named omissions: build metadata and the duplicate of the root notices file.
       if (relPath === 'nitro.json') { omitted.push(relPath); continue; }
       if (relPath === `_litro/${SOURCE_NOTICES}`) { omitted.push(relPath); continue; }
-      // The one binary file: only its exact pinned bytes, only at its path. Its hash stands in for the text checks below.
-      if (isPinnedPath(relPath)) {
-        const bytes = checkPinned(readBounded(full, PINNED_FONT.size));
+      // The pinned binary files: each only its exact pinned bytes, only at its own path. The hash stands in for the text
+      // checks below.
+      const spec = pinnedAtSite(relPath);
+      if (spec) {
+        const bytes = checkPinned(readBounded(full, spec.size), spec);
         total += bytes.length;
         if (total > LIMITS.maxTotalBytes) fail('too-large');
         if (staged.length >= LIMITS.maxFiles) fail('too-many-files');
@@ -179,18 +182,19 @@ function treeFiles(dir) {
 
 /**
  * Privacy rules over exact staged bytes and outbound names; logical labels, zero exclusions. The text scan cannot read a
- * binary file, so at the pinned asset's location the pinned hash stands in for it: the bytes there must be exactly the
- * pinned asset, or the scan fails. Every other file must be UTF-8 text. `pinnedAt` names that location for the tree being
- * scanned: the site path by default (isPinnedPath); the CI build-output scan passes its two build labels
- * (isPinnedBuildPath). Each context accepts only its own locations.
+ * binary file, so at a pinned asset's location its pinned hash stands in for it: the bytes there must be exactly that
+ * pinned asset, or the scan fails. Every other file must be UTF-8 text. `pinnedAt` maps a location of the tree being
+ * scanned to the asset pinned there (or null): the site paths by default (pinned-asset.mjs pinnedAt); the CI build-output
+ * scan passes its build labels (pinnedAtBuild). Each context accepts only its own locations.
  */
-export async function privacyScan(files, repoRoot, scan = scanText, { pinnedAt = isPinnedPath } = {}) {
+export async function privacyScan(files, repoRoot, scan = scanText, { pinnedAt = pinnedAtSite } = {}) {
   const policy = await loadPolicy(repoRoot);
   let findings = 0;
   for (const f of files) {
     const label = `site/${f.rel}`;
-    if (pinnedAt(f.rel)) {
-      checkPinned(f.bytes);
+    const spec = pinnedAt(f.rel);
+    if (spec) {
+      checkPinned(f.bytes, spec);
       continue;
     }
     let result;
@@ -278,11 +282,11 @@ export async function prepareSite({ repoRoot, sourceDir, closurePath, runDir, ba
     // Gitleaks' stock path allowlist skips *.svg, and any skipped path blocks (excluded must be 0). So the secret scan
     // runs over a private mirror of exactly the staged bytes in which each .svg name gets a .txt suffix: every staged
     // byte is inspected, nothing is allowlisted. The mirror must be unchanged afterwards, like the site itself.
-    // The one exception is the pinned asset: Gitleaks cannot read a binary file (it reports it as skipped, which blocks),
-    // so it is left out of the mirror, and its pinned hash, checked again here, stands in for the secret scan.
+    // The one exception is the pinned assets: Gitleaks cannot read a binary file (it reports it as skipped, which blocks),
+    // so each is left out of the mirror, and its pinned hash, checked again here, stands in for the secret scan.
     const scanName = rel => (rel.endsWith('.svg') ? `${rel}.txt` : rel);
     const mirror = path.join(partial, 'secret-scan');
-    const scanned = all.filter(f => !(f.kind === 'pinned' && isPinnedPath(f.rel) && checkPinned(f.bytes)));
+    const scanned = all.filter(f => !(f.kind === 'pinned' && pinnedAtSite(f.rel) && checkPinned(f.bytes, pinnedAtSite(f.rel))));
     for (const f of scanned) {
       const target = path.join(mirror, scanName(f.rel));
       mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });

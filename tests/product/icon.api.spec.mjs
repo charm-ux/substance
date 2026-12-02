@@ -2,7 +2,7 @@
 // same engine and run, and expects the same, stated result from both. The registration checks at the end cover the
 // Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './icon.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -267,9 +267,9 @@ test('Substance: importing icon/icon.js when md-icon is already defined keeps th
 
 test('Substance: icon/class.js exports MdIcon and defines no element', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/icon/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module), defined: customElements.get('md-icon') ?? null, named: module.MdIcon.name };
-  });
+  }, substanceUrl('icon/class'));
   expect(result).toEqual({ exports: ['MdIcon'], defined: null, named: 'MdIcon' });
 });
