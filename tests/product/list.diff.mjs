@@ -5,19 +5,19 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/list.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'list';
 
 export const entries = {
   material: [`${MATERIAL}list/list.js`, `${MATERIAL}list/list-item.js`],
-  substance: [`${SUBSTANCE}list/list.js`, `${SUBSTANCE}list/list-item.js`],
+  substance: [substanceUrl('list/list'), substanceUrl('list/list-item')],
 };
 
 // The examples also use <md-divider> and <md-icon>, which both libraries have: each page loads its own library's.
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}divider/divider.js`, `${MATERIAL}icon/icon.js`],
-  substance: [...entries.substance, `${SUBSTANCE}divider/divider.js`, `${SUBSTANCE}icon/icon.js`],
+  substance: [...entries.substance, substanceUrl('divider/divider'), substanceUrl('icon/icon')],
 };
 
 // An icon for the start and end slots (any element works; the docs use <md-icon>, <svg> and <img>).

@@ -3,7 +3,7 @@
 // real input. The registration checks at the end cover the Substance rules (idempotent registration, the class-only
 // entry), which differ from @material/web on purpose.
 import { entries } from './list.diff.mjs';
-import { expect, MATERIAL, SUBSTANCE, test } from './support/fixtures.mjs';
+import { expect, MATERIAL, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const MODULES = [['md-list', 'MdList', 0], ['md-list-item', 'MdListItem', 1]];
@@ -463,9 +463,8 @@ test('importing list/list-item.js defines md-item, which the item renders with @
       shadowRootOptions: { mode: MdItem.shadowRootOptions.mode, delegatesFocus: !!MdItem.shadowRootOptions.delegatesFocus } };
   }, { urls });
   const pages = await openPair({ reference: ['/fixtures/empty.js'], candidate: ['/fixtures/empty.js'] });
-  const urls = lib => [`${lib}list/list.js`, `${lib}list/list-item.js`, `${lib}labs/item/item.js`];
-  const reference = await read(pages.reference, urls(MATERIAL));
-  const candidate = await read(pages.candidate, urls(SUBSTANCE));
+  const reference = await read(pages.reference, [`${MATERIAL}list/list.js`, `${MATERIAL}list/list-item.js`, `${MATERIAL}labs/item/item.js`]);
+  const candidate = await read(pages.candidate, substanceUrl(['list/list', 'list/list-item', 'labs/item/item']));
   expect(reference).toMatchObject({ before: false, afterList: false, defined: true, exported: ['MdItem'], same: true, instance: true,
     parent: true, multiline: true });
   expect(reference.shadow.length).toBeGreaterThan(0);
@@ -531,10 +530,10 @@ test('Substance: importing a list module when its tag is already defined keeps t
 
 test('Substance: list/class.js exports MdList and MdListItem and defines neither tag', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/list/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(), defined: ['md-list', 'md-list-item'].filter(t => customElements.get(t)),
       named: Object.entries(module).map(([k, v]) => k === v.name) };
-  });
+  }, substanceUrl('list/class'));
   expect(result).toEqual({ exports: ['MdList', 'MdListItem'], defined: [], named: [true, true] });
 });
