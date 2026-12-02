@@ -192,7 +192,7 @@ test('rules, proven on an analyzer run: an element with md-divider\'s API matche
   assert.ok(rawMaterial.modules.find(m => m.path === 'divider/divider.js').declarations[0].members.some(m => m.name === 'styles'));
   // With it: no difference at all, and the two private members are excluded and counted.
   const r = diffDeclarations(flat('md-divider'), fixtureDivider);
-  assert.deepEqual(r, { diffs: [], extensions: [], privateExcluded: { material: 0, substance: 2 } });
+  assert.deepEqual(r, { diffs: [], extensions: [], privateExcluded: { material: 0, substance: 2 }, unmapped: [] });
   // The deny-lists are the analyzer's own: without them Material's static styles would be a missing member.
   const unfiltered = flattenMaterial(prepareMaterial(rawMaterial, []), 'md-divider');
   assert.deepEqual(diffDeclarations(unfiltered, fixtureDivider).diffs, [{ item: 'member static styles missing' }]);
@@ -559,6 +559,74 @@ test('rule: a member or attribute Material\'s manifest lacks is listed when Mate
   // A name Material's class does not have is still an extra.
   const bogus = gate(asMaterial((tag, d) => { if (tag === 'md-filled-button') d.members.push({ kind: 'field', name: 'bogus' }); }), none, noLedger);
   assert.deepEqual(bogus.problems, ['manifest md-filled-button: member bogus extra']);
+});
+
+test('rule: a Material manifest attribute its class neither observes nor maps at run time is not compared, and is listed', () => {
+  // The premise, on Material's class: returnValue is attribute: false, so md-dialog observes no returnvalue, though
+  // Material's manifest records the attribute and the member's attribute field.
+  const run = materialRun.registration['md-dialog'];
+  assert.equal(run.properties.returnValue.attribute, null);
+  assert.ok(!run.observed.includes('returnvalue'));
+  const dialog = flat('md-dialog');
+  assert.equal(dialog.members.find(m => m.name === 'returnValue').attribute, 'returnvalue');
+  assert.ok(dialog.attributes.some(a => a.name === 'returnvalue'));
+  // Substance's analyzer records no attribute for it: not compared, and listed in the tag's note.
+  const unmap = (tag, d) => {
+    if (tag !== 'md-dialog') return;
+    delete d.members.find(m => m.name === 'returnValue').attribute;
+    d.attributes = d.attributes.filter(a => a.name !== 'returnvalue');
+  };
+  const r = gate(asMaterial(unmap), none, noLedger);
+  assert.deepEqual(r.problems, []);
+  const notes = r.notes.filter(n => n.includes('not compared, its class neither observes nor maps them'));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^md-dialog: .*: returnvalue$/);
+  for (const line of notes) console.log(`# manifest: ${line}`);
+  // Material against itself: nothing to excuse, nothing listed.
+  assert.ok(!gate(asMaterial(), none, noLedger).notes.some(n => n.includes('neither observes nor maps')));
+});
+
+test('permanent negatives: the unmapped-attribute rule excuses nothing Material observes or maps, and run time stays exact', () => {
+  const unmap = (tag, d) => {
+    if (tag !== 'md-dialog') return;
+    delete d.members.find(m => m.name === 'returnValue').attribute;
+    d.attributes = d.attributes.filter(a => a.name !== 'returnvalue');
+  };
+  const missing = ['manifest md-dialog: attribute returnvalue missing',
+    'manifest md-dialog: member returnValue attribute (null != "returnvalue")'];
+  // Substance observing returnvalue (mapping it) while Material does not fails at run time, whatever its manifest says.
+  const observing = structuredClone(materialRun.registration);
+  observing['md-dialog'].observed = [...observing['md-dialog'].observed, 'returnvalue'].sort();
+  observing['md-dialog'].properties.returnValue.attribute = 'returnvalue';
+  const want = materialRun.registration['md-dialog'];
+  const got = observing['md-dialog'];
+  const runTime = [
+    `manifest md-dialog: observed attributes (${got.observed.join(' ')} != ${want.observed.join(' ')})`,
+    `manifest md-dialog: reactive property returnValue (${JSON.stringify(got.properties.returnValue)} != ${JSON.stringify(want.properties.returnValue)})`,
+  ];
+  assert.deepEqual(gate(asMaterial(unmap, observing), none, noLedger).problems.sort(), runTime.sort());
+  assert.deepEqual(gate(asMaterial(undefined, observing), none, noLedger).problems.sort(), runTime.sort());
+  // An attribute Material's class does observe still requires Substance's: quick, dropped the same way, fails.
+  const noQuick = (tag, d) => {
+    if (tag !== 'md-dialog') return;
+    delete d.members.find(m => m.name === 'quick').attribute;
+    d.attributes = d.attributes.filter(a => a.name !== 'quick');
+  };
+  assert.deepEqual(gate(asMaterial(noQuick), none, noLedger).problems.sort(), [
+    'manifest md-dialog: attribute quick missing', 'manifest md-dialog: member quick attribute (null != "quick")']);
+  // Were Material's class to observe returnvalue, or to map it, Substance's manifest would need it again.
+  const observed = structuredClone(materialRun.registration);
+  observed['md-dialog'].observed = [...observed['md-dialog'].observed, 'returnvalue'].sort();
+  assert.deepEqual(gate({ ...asMaterial(unmap, observed), materialRegistration: observed }, none, noLedger).problems.sort(), missing);
+  const mapped = structuredClone(materialRun.registration);
+  mapped['md-dialog'].properties.returnValue.attribute = 'returnvalue';
+  assert.deepEqual(gate({ ...asMaterial(unmap, mapped), materialRegistration: mapped }, none, noLedger).problems.sort(), missing);
+  // Fail closed: without Material's run-time shape nothing is excused.
+  const candidate = materialAsCandidate(unmap).modules.find(m => m.declarations[0].tagName === 'md-dialog').declarations[0];
+  assert.deepEqual(diffDeclarations(flat('md-dialog'), candidate).diffs.map(x => x.item).sort(),
+    ['attribute returnvalue missing', 'member returnValue attribute']);
+  const unread = { chain: [], observed: want.observed, properties: null };
+  assert.equal(diffDeclarations(flat('md-dialog'), candidate, unread).diffs.length, 2);
 });
 
 test('run-time presence: the names Material\'s class has that Substance must have, and what is excluded', async () => {

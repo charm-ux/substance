@@ -1,7 +1,6 @@
 {
   "description": "Vendored upstream test files whose modules Substance does not implement yet. They do not gate the Substance run; the list only shrinks (scripts/upstream-conformance.mjs).",
   "files": [
-    "dialog/dialog_test.ts",
     "fab/fab_test.ts",
     "iconbutton/filled-icon-button_test.ts",
     "iconbutton/filled-tonal-icon-button_test.ts",

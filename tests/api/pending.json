@@ -5,7 +5,6 @@
       "FabSize",
       "FabVariant",
       "MdBrandedFab",
-      "MdDialog",
       "MdFab",
       "MdFilledIconButton",
       "MdFilledTonalIconButton",
@@ -17,16 +16,9 @@
       "MdTabs"
     ],
     "common.js": [
-      "MdDialog",
       "MdIconButton",
       "MdPrimaryTab",
       "MdTabs"
-    ],
-    "dialog/dialog.js": [
-      "MdDialog"
-    ],
-    "dialog/harness.js": [
-      "DialogHarness"
     ],
     "fab/branded-fab.js": [
       "FabSize",
@@ -84,7 +76,6 @@
   },
   "manifest": [
     "md-branded-fab",
-    "md-dialog",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
@@ -97,7 +88,6 @@
   ],
   "tokens": [
     "md-branded-fab",
-    "md-dialog",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
@@ -111,7 +101,6 @@
   ],
   "docs": [
     "md-branded-fab",
-    "md-dialog",
     "md-fab",
     "md-filled-icon-button",
     "md-filled-tonal-icon-button",
