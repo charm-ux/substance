@@ -38,7 +38,8 @@ async function interactive(openPair, setup, act, read) {
       document.body.replaceChildren(stage);
       window.seen = [];
       window.keyups = 0;
-      document.onkeyup = () => { window.keyups++; };
+      // Modifier releases are not counted, so a chord (Shift+Tab) counts once.
+      document.onkeyup = e => { if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) window.keyups++; };
       await new Function('stage', `return (${source})(stage);`)(stage);
     }, setup.toString());
     await act(page, label);
@@ -239,6 +240,128 @@ test('the keyboard steps the value: arrows by step, Home and End to the bounds; 
   }, () => ({ changes: window.seen, disabledFocus: window.disabledFocus }));
   // At a bound, a further step changes nothing and dispatches no change.
   expect(reference).toEqual({ changes: [35, 40, 35, 60, 10], disabledFocus: false });
+  expect(candidate).toEqual(reference);
+});
+
+// Where focus is: the focused element in the document, and for a slider the class of its focused handle input.
+function focusedAt(page) {
+  return page.evaluate(() => {
+    const active = document.activeElement;
+    if (active?.localName !== 'md-slider') return active?.id || active?.localName || null;
+    return `${active.id}:${active.shadowRoot.activeElement?.classList.value.trim() ?? null}`;
+  });
+}
+
+// The page step of a native range input differs by engine, so the values are Material's in the same engine, with only
+// their direction and the bounds asserted.
+test('PageUp and PageDown step the value as in @material/web, and a press at a bound changes nothing', async ({ openPair }) => {
+  const [reference, candidate] = await interactive(openPair, async stage => {
+    stage.innerHTML = '<md-slider value="50"></md-slider><md-slider range value-start="40" value-end="60"></md-slider>';
+    const [el, range] = stage.children;
+    await Promise.all([el.updateComplete, range.updateComplete]);
+    for (const type of ['input', 'change']) {
+      el.addEventListener(type, () => window.seen.push(`${type}:${el.value}`));
+      range.addEventListener(type, () => window.seen.push(`range ${type}:${range.valueStart}-${range.valueEnd}`));
+    }
+    el.focus();
+  }, async page => {
+    for (const key of ['PageUp', 'PageDown', 'PageDown', 'Home', 'PageDown', 'End', 'PageUp']) await pressReceived(page, key);
+    // The range's start handle: PageUp stops at the end handle, and a further press changes nothing.
+    await page.evaluate(() => document.querySelectorAll('md-slider')[1].shadowRoot.querySelector('input.start').focus());
+    for (const key of ['PageUp', 'PageUp', 'PageUp', 'PageDown']) await pressReceived(page, key);
+  }, () => window.seen);
+  const single = reference.filter(e => e.startsWith('change:')).map(e => Number(e.slice(7)));
+  // Up, down, down, Home (0), PageDown at 0 (nothing), End (100), PageUp at 100 (nothing).
+  expect(single.length).toBe(5);
+  expect(single[0]).toBeGreaterThan(50);
+  expect(single[1]).toBe(50);
+  expect(single[2]).toBeLessThan(50);
+  expect(single.slice(3)).toEqual([0, 100]);
+  const range = reference.filter(e => e.startsWith('range change:'));
+  expect(range.at(-2)).toBe('range change:60-60');
+  expect(range.at(-1)).not.toBe('range change:60-60');
+  expect(reference.filter(e => e.startsWith('input:')).length).toBe(single.length);
+  expect(candidate).toEqual(reference);
+});
+
+// In RTL the native inputs take the host's direction: the keys' effect on each handle is Material's in the same engine.
+test('in RTL the arrows, Home and End move the single and range handles as in @material/web', async ({ openPair }) => {
+  const [reference, candidate] = await interactive(openPair, async stage => {
+    stage.dir = 'rtl';
+    stage.innerHTML = '<md-slider id="single" value="50"></md-slider>'
+      + '<md-slider id="range" range value-start="40" value-end="60"></md-slider><input id="after">';
+    const [el, range] = stage.querySelectorAll('md-slider');
+    await Promise.all([el.updateComplete, range.updateComplete]);
+    el.addEventListener('change', () => window.seen.push(`single:${el.value}`));
+    range.addEventListener('change', () => window.seen.push(`range:${range.valueStart}-${range.valueEnd}`));
+    el.focus();
+  }, async page => {
+    const steps = [];
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowLeft', 'Home', 'End']) {
+      await pressReceived(page, key);
+      steps.push(`${key} ${await focusedAt(page)}`);
+    }
+    // The range's start handle, then (Tab) its end handle.
+    await page.evaluate(() => document.querySelector('#range').shadowRoot.querySelector('input.start').focus());
+    for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Tab', 'ArrowRight', 'ArrowLeft', 'Home', 'End']) {
+      await pressReceived(page, key);
+      steps.push(`${key} ${await focusedAt(page)}`);
+    }
+    await page.evaluate(steps => { window.steps = steps; }, steps);
+  }, () => ({ changes: window.seen, steps: window.steps }));
+  // Home and End go to the bounds whatever the direction; the single slider's arrows move one step each way.
+  expect(reference.changes.slice(0, 5).map(c => c.startsWith('single:'))).toEqual([true, true, true, true, true]);
+  expect(reference.changes.slice(3, 5)).toEqual(['single:0', 'single:100']);
+  expect(reference.steps).toEqual([
+    'ArrowRight single:end', 'ArrowLeft single:end', 'ArrowLeft single:end', 'Home single:end', 'End single:end',
+    'ArrowRight range:start', 'ArrowLeft range:start', 'Home range:start', 'End range:start', 'Tab range:end',
+    'ArrowRight range:end', 'ArrowLeft range:end', 'Home range:end', 'End range:end',
+  ]);
+  expect(candidate).toEqual(reference);
+});
+
+test('Tab and Shift+Tab visit a range slider\'s start handle, then its end handle; also after a coincident-handle drag', async ({ openPair }) => {
+  const [reference, candidate] = await interactive(openPair, async stage => {
+    stage.innerHTML = '<input id="before"><md-slider id="range" range value-start="20" value-end="70"></md-slider>'
+      + '<md-slider id="coincident" range value-start="50" value-end="50"></md-slider><input id="after">';
+    await Promise.all([...stage.querySelectorAll('md-slider')].map(el => el.updateComplete));
+    stage.querySelector('#coincident').shadowRoot.addEventListener('pointerdown', e => { window.downOn = e.target.classList.value.trim(); });
+    stage.querySelector('#before').focus();
+  }, async page => {
+    const steps = [];
+    for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await pressReceived(page, key);
+      steps.push(`${key} ${await focusedAt(page)}`);
+    }
+    // Drag the coincident handles to the right from just left of their centre, on the start handle's input: the drag
+    // flips to the end handle, which moves and is focused once the slider has handled the release (a frame later); then
+    // the same traversal around it.
+    const box = await page.locator('#coincident').boundingBox();
+    await page.mouse.move(box.x + box.width / 2 - 3, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => focusedAt(page)).toBe('coincident:end');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    steps.push(`drag ${await focusedAt(page)}`);
+    for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab']) {
+      await pressReceived(page, key);
+      steps.push(`${key} ${await focusedAt(page)}`);
+    }
+    await page.evaluate(steps => { window.steps = steps; }, steps);
+  }, () => ({ steps: window.steps, downOn: window.downOn,
+    values: [...document.querySelectorAll('md-slider')].map(el => [el.valueStart, el.valueEnd]) }));
+  expect(reference.steps).toEqual([
+    'Tab range:start', 'Tab range:end', 'Tab coincident:start', 'Tab coincident:end', 'Tab after',
+    'Shift+Tab coincident:end', 'Shift+Tab coincident:start', 'Shift+Tab range:end', 'Shift+Tab range:start', 'Shift+Tab before',
+    'drag coincident:end', 'Shift+Tab coincident:start', 'Shift+Tab range:end', 'Tab coincident:start', 'Tab coincident:end',
+    'Tab after',
+  ]);
+  // The press landed on the start handle's input, and the drag moved the end handle.
+  expect(reference.downOn).toBe('start');
+  expect(reference.values[0]).toEqual([20, 70]);
+  expect(reference.values[1][0]).toBe(50);
+  expect(reference.values[1][1]).toBeGreaterThan(65);
   expect(candidate).toEqual(reference);
 });
 
