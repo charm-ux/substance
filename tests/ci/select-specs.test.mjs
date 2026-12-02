@@ -40,9 +40,9 @@ test('the component map is closed and exact: every spec has one owner, every ent
       assert.ok(existsSync(path.join(root, `${p}.ts`)) || statSync(path.join(root, p)).isDirectory(), `${c}: ${e} exists`);
     }
   }
-  // The detection sees each kind of load, as a module: a template on another base (`${lib}labs/item/item.js`), the
-  // literal library path (the fixtures' imports, also `.cssresult` modules), a `${SUBSTANCE}` module, a template over a
-  // const array (`${SUBSTANCE}button/${v}-button.js`) and the library base passed to an evaluated template.
+  // The detection sees each kind of load, as a module: a helper call with a literal (`substanceUrl('progress/harness')`) or
+  // a literal array (`substanceUrl(['list/list', 'list/list-item', 'labs/item/item'])`), and a fixture's literal import
+  // (also `.cssresult` modules).
   assert.ok(loadedSources(root, map, 'list').has('labs/item/item'));
   assert.ok(loadedSources(root, map, 'list').has('labs/item/internal/item-styles.cssresult'));
   assert.ok(loadedSources(root, map, 'chip').has('textfield/outlined-text-field'));
@@ -356,10 +356,10 @@ test('an added orphan inside a mapped directory selects every spec; one its comp
 // modifies selects every spec, also one no other component loads.
 test('a new entry may load unchanged base sources; one reaching a base source the change modifies selects every spec', () => {
   const spec = 'tests/product/probe.api.spec.mjs';
-  const probe = url => `import { test } from './support/fixtures.mjs';\ntest('probe', async ({ page }) => { await page.addScriptTag({ type: 'module', url: '${url}' }); });\n`;
+  const probe = m => `import { substanceUrl, test } from './support/fixtures.mjs';\ntest('probe', async ({ page }) => { await page.addScriptTag({ type: 'module', url: substanceUrl('${m}') }); });\n`;
   const probeSpecs = specsOf('probe');
   const shared = { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['labs/behaviors/element-internals'] }) } };
-  const loadsShared = { [spec]: probe('/lib/substance/labs/behaviors/element-internals.js') };
+  const loadsShared = { [spec]: probe('labs/behaviors/element-internals') };
   const unchanged = scratch(loadsShared, [MAP_FILE, add(spec)], shared);
   assert.deepEqual(unchanged.problems, []);
   assert.deepEqual(unchanged.effect, [...probeSpecs, 'probe.api.spec.mjs'].sort());
@@ -371,7 +371,7 @@ test('a new entry may load unchanged base sources; one reaching a base source th
   // A base file only the new entry reaches (an import of the module it loads), modified: every spec.
   const lone = 'packages/substance/src/probe/lone.ts';
   const own = 'packages/substance/src/probe/probe.ts';
-  const loneBase = { [spec]: probe('/lib/substance/probe/probe.js'), [own]: "import './lone.js';\nexport const probe = 1;\n", [lone]: 'export const lone = 1;\n' };
+  const loneBase = { [spec]: probe('probe/probe'), [own]: "import './lone.js';\nexport const probe = 1;\n", [lone]: 'export const lone = 1;\n' };
   // A module entry, so only the import graph reaches lone.ts.
   const fresh = { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['probe/probe'] }) } };
   assert.deepEqual(scratch(loneBase, [MAP_FILE, add(spec), add(own), add(lone)], fresh).effect, [...probeSpecs, 'probe.api.spec.mjs'].sort());
@@ -382,7 +382,7 @@ test('a new entry may load unchanged base sources; one reaching a base source th
   // A directory entry covers every file in it: one of them modified, even one the specs do not load, is every spec.
   const inBaseDir = 'packages/substance/src/progress/probe.ts';
   const dirMap = { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['progress'] }) } };
-  const dirFiles = { [spec]: probe('/lib/substance/progress/probe.js'), [inBaseDir]: 'export const probe = 1;\n' };
+  const dirFiles = { [spec]: probe('progress/probe'), [inBaseDir]: 'export const probe = 1;\n' };
   const dirEntry = scratch(dirFiles, [MAP_FILE, add(spec), add(inBaseDir)], dirMap);
   assert.deepEqual(dirEntry.problems, []);
   assert.deepEqual(dirEntry.effect, [...probeSpecs, 'probe.api.spec.mjs'].sort());
@@ -415,8 +415,12 @@ test('an added harness only the upstream tests use is claimed by its component; 
   all('alone, its component not otherwise claimed', { [h]: body }, [add(h)], /in progress's directory, which this change does not otherwise claim$/);
   const other = 'packages/substance/src/switch/internal/harness.ts';
   all("in another component's directory", { [other]: body }, [add(other), progress], /in switch's directory, which this change does not otherwise claim$/);
-  const nobody = 'packages/substance/src/labs/probe/harness.ts';
+  const nobody = 'packages/substance/src/probe/harness.ts';
   all('in no component\'s own directory', { [nobody]: body }, [add(nobody), progress], /in the own directory of no single component$/);
+  // Under a shared root, whatever the map says.
+  for (const shared of ['packages/substance/src/labs/probe/harness.ts', 'packages/substance/src/testing/probe/harness.ts', 'packages/substance/src/internal/probe/harness.ts']) {
+    all(`under ${shared}`, { [shared]: body }, [add(shared), progress], /under a shared root \(internal, labs, testing\)$/);
+  }
   const lonely = 'packages/substance/src/progress/internal/lonely.ts';
   all('imported by a source module', { [h]: body, [lonely]: "import './probe/harness.js';\n" }, [add(h), progress],
     /imported by packages\/substance\/src\/progress\/internal\/lonely\.ts$/);
@@ -435,8 +439,24 @@ test('an added harness only the upstream tests use is claimed by its component; 
   assert.deepEqual(shared.problems, []);
   assert.equal(shared.effect, 'all');
   assert.ok(shared.reasons.some(x => x.path === inRadio && x.reason === 'an added harness in the own directory of no single component'), JSON.stringify(shared.reasons));
+  // Only top-level directory entries own a harness: another component's nested entry (switch's radio/internal) does not
+  // make radio's harness shared.
+  const nested = withEntries({ switch: ['radio/internal'] });
+  const inRadioInternal = 'packages/substance/src/radio/internal/probe/harness.ts';
+  const own = scratch({ [inRadioInternal]: body, 'tests/product/fixtures/switch-wrong-hover.js': t => `import '/lib/substance/radio/internal/radio.js';\n${t}` },
+    [add(inRadioInternal), radioDocs], { head: { [MAP_FILE]: nested }, base: { [MAP_FILE]: nested } });
+  assert.deepEqual(own.problems, []);
+  assert.deepEqual(own.effect, specsOf('radio'));
   const inItem = 'packages/substance/src/labs/item/internal/probe/harness.ts';
-  all('in a nested directory entry', { [inItem]: body }, [add(inItem), 'packages/docs/pages/components/list.ts'], /in the own directory of no single component$/);
+  all('in a nested directory entry', { [inItem]: body }, [add(inItem), 'packages/docs/pages/components/list.ts'], /under a shared root \(internal, labs, testing\)$/);
+  // A new component whose entry is the whole shared root (as its own top-level directory) and a harness added there.
+  const probeSpec = 'tests/product/probe.api.spec.mjs';
+  const inLabs = 'packages/substance/src/labs/probe/harness.ts';
+  const labsEntry = scratch({ [probeSpec]: "import { substanceUrl, test } from './support/fixtures.mjs';\ntest('probe', async ({ page }) => { await page.addScriptTag({ type: 'module', url: substanceUrl('labs/behaviors/element-internals') }); });\n",
+    [inLabs]: body }, [MAP_FILE, add(probeSpec), add(inLabs)], { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['labs'] }) } });
+  assert.deepEqual(labsEntry.problems, []);
+  assert.equal(labsEntry.effect, 'all');
+  assert.ok(labsEntry.reasons.some(x => x.path === inLabs && x.reason === 'an added harness under a shared root (internal, labs, testing)'), JSON.stringify(labsEntry.reasons));
   // A spec loads it: it is in the closure, so it is claimed by reachability like any source (and must be in the map).
   const existing = 'packages/substance/src/switch/harness.ts';
   all('a modified existing harness', {}, [existing, 'packages/substance/src/switch/internal/switch.ts'], /claimed by no component$/);
@@ -492,30 +512,69 @@ test('product modules and fixtures shared across components are claimed by every
   assert.equal(scratch({ [helper]: 'export const x = 1;\n' }, [add(helper)]).effect, 'all');
 });
 
-test('a load the selector cannot resolve, or a fixture no spec names, makes the map unusable: every spec', () => {
+// Specs name Substance modules only through support/fixtures.mjs's substanceUrl with literals, fixtures only by a literal
+// import; any other mention of the library path, the helper or SUBSTANCE makes the map unusable.
+test('a load other than a literal helper call or a fixture\'s literal import, or a fixture no spec names, makes the map unusable: every spec', () => {
   const spec = 'tests/product/switch.api.spec.mjs';
+  const helper = "import { substanceUrl as su } from './support/fixtures.mjs';";
   for (const [label, line] of [
-    ['a computed directory', "const dir = 'radio';\nexport const u = `${SUBSTANCE}${dir}/radio.js`;"],
-    ['a template part of no literal array', "export const u = name => `${SUBSTANCE}radio/${name}.js`;"],
-    ['concatenation', "export const u = SUBSTANCE + 'radio/radio.js';"],
-    ['a concatenated base literal', "export const u = '/lib/substance/' + 'radio/radio.js';"],
-    ['a module with no source', "export const u = '/lib/substance/switch/missing.js';"],
+    ['a literal library URL', "export const u = '/lib/substance/radio/radio.js';"],
+    ['a concatenated base', "export const u = '/lib/substance/' + 'radio/radio.js';"],
+    ['the base as a value', "const base = '/lib/substance/';\nexport const b = base;"],
+    ['a template on the base', "export const u = m => `/lib/substance/${m}.js`;"],
     ['a library path inside a string', "export const u = 'x/lib/substance/radio/radio.js';"],
+    ['an escaped library path', "export const u = '/lib\\u002fsubstance/switch/switch.js';"],
+    ['another export renamed to the helper', "import { MATERIAL as substanceUrl } from './support/fixtures.mjs';\nexport const u = substanceUrl('switch/switch');"],
+    ['the library path in a comment', '// loads /lib/substance/radio/radio.js elsewhere'],
+    ['SUBSTANCE', "const SUBSTANCE = 'x';\nexport const u = SUBSTANCE;"],
+    ['a renamed import of the helper', helper],
+    ['a namespace import of the fixtures module', "import * as fx from './support/fixtures.mjs';\nexport const f = fx;"],
+    ['the helper as a value', 'export const f = substanceUrl;'],
+    ['the helper by a computed name', "export const f = { substanceUrl }['substanceUrl'];"],
+    ['a computed argument', "const m = 'switch/switch';\nexport const u = substanceUrl(m);"],
+    ['a concatenated argument', "export const u = substanceUrl('switch/' + 'switch');"],
+    ['a template argument', 'export const u = substanceUrl(`switch/switch`);'],
+    ['an array variable', "const A = ['switch/switch'];\nexport const u = substanceUrl(A);"],
+    ['a spread in the array', "const A = ['switch/switch'];\nexport const u = substanceUrl([...A]);"],
+    ['a mutated array', "const A = ['switch/switch'];\nA.push('radio/radio');\nexport const u = substanceUrl(A);"],
+    ['an empty array', 'export const u = substanceUrl([]);'],
+    ['two arguments', "export const u = substanceUrl('switch/switch', 'radio/radio');"],
+    ['a module with no source', "export const u = substanceUrl('switch/missing');"],
+    ['a module path with .js', "export const u = substanceUrl('switch/switch.js');"],
   ]) {
     const r = scratch({ [spec]: t => `${t}\n${line}\n` }, ['packages/substance/src/switch/internal/switch.ts']);
     assert.ok(r.problems.length > 0, label);
+    // Each is a breach of the loading rule itself, not only a load outside switch's entry.
+    assert.ok(r.problems.some(p => !/: loads radio\//.test(p) && !/not in its entries$/.test(p)), `${label}: ${r.problems.join('; ')}`);
+    if (/argument|array variable|spread|mutated|empty array|two arguments/.test(label)) {
+      assert.ok(r.problems.some(p => p.includes('calls substanceUrl with other than a string literal or a literal array of them')), label);
+    }
     assert.equal(r.effect, 'all', label);
     assert.match(r.reasons.at(-1).reason, /^the component map does not match the specs/, label);
   }
-  // A template over a const array resolves (each module must exist).
-  const ok = scratch({ [spec]: t => `${t}\nconst KINDS = ['switch'];\nexport const u = KINDS.map(k => \`\${SUBSTANCE}switch/\${k}.js\`);\n` },
-    ['packages/substance/src/switch/internal/switch.ts']);
+  // A fixture names a module only by a literal import (static, or import() with a literal).
+  const fixture = 'tests/product/fixtures/switch-wrong-hover.js';
+  for (const [label, line] of [
+    ['a library URL as a value', "export const u = '/lib/substance/radio/radio.js';"],
+    ['import() on a concatenation', "await import('/lib/substance/' + 'radio/radio.js');"],
+    ['import() on a template', 'await import(`/lib/substance/switch/switch.js`);'],
+    ['the library path in a comment', '// /lib/substance/radio/radio.js'],
+  ]) {
+    const r = scratch({ [fixture]: t => `${t}\n${line}\n` }, ['packages/substance/src/switch/internal/switch.ts']);
+    assert.ok(r.problems.length > 0, label);
+    assert.equal(r.effect, 'all', label);
+  }
+  // A literal call or a literal array call resolves (each module must exist); so does a fixture's literal import().
+  const ok = scratch({ [spec]: t => `${t}\nexport const u = [substanceUrl('switch/switch'), ...substanceUrl(['switch/class', 'switch/switch'])];\n`,
+    [fixture]: t => `${t}\nawait import('/lib/substance/switch/switch.js');\n` }, ['packages/substance/src/switch/internal/switch.ts']);
   assert.deepEqual(ok.problems, []);
   assert.deepEqual(ok.effect, specsOf('switch'));
   const orphanFixture = 'tests/product/fixtures/nobody-wrong.js';
   const r = scratch({ [orphanFixture]: "import '/lib/substance/radio/class.js';\n" }, ['packages/substance/src/switch/internal/switch.ts']);
   assert.ok(r.problems.includes('fixtures/nobody-wrong.js: named by no spec'));
   assert.equal(r.effect, 'all');
+  // No real product module names the library path but through the helper or a fixture's literal import.
+  assert.deepEqual(mapProblems(root, map), []);
 });
 
 // The command line in a scratch repository holding the files the selection reads: a change to one component selects it;

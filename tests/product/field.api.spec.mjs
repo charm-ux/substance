@@ -2,7 +2,7 @@
 // Substance in the same engine and run, and expects the same, stated result from both. The registration checks at the end
 // cover the Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries, VARIANTS } from './field.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const CLASSES = { filled: 'MdFilledField', outlined: 'MdOutlinedField' };
@@ -399,10 +399,10 @@ test('Substance: importing a field module when its tag is already defined keeps 
 
 test('Substance: field/class.js exports the two classes and defines no field', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async tags => {
-    const module = await import('/lib/substance/field/class.js');
+  const result = await pages.candidate.evaluate(async ({ url, tags }) => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(), defined: tags.filter(t => customElements.get(t)),
       named: Object.entries(module).map(([k, v]) => k === v.name) };
-  }, TAGS);
+  }, { url: substanceUrl('field/class'), tags: TAGS });
   expect(result).toEqual({ exports: Object.values(CLASSES).sort(), defined: [], named: VARIANTS.map(() => true) });
 });

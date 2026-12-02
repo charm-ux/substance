@@ -4,13 +4,13 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/divider.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim apart from the shortened "Lorem ipsum..." text, which the page itself elides.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'divider';
 
 export const entries = {
   material: [`${MATERIAL}divider/divider.js`],
-  substance: [`${SUBSTANCE}divider/divider.js`],
+  substance: [substanceUrl('divider/divider')],
 };
 
 export const component = {

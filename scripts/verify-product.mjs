@@ -213,9 +213,11 @@ function main() {
     // A selection names existing spec files only.
     if (args.specs && !args.specs.every(n => existsSync(path.join(root, PRODUCT_TESTS, n)))) return fail('blocked (a selected spec does not exist)');
     const reportFile = path.join(scratch, 'report.json');
+    const loadsDir = path.join(scratch, 'loads');
     const ok = step('browser-tests', ['exec', 'playwright', 'test', '-c', 'tests/product/playwright.config.mjs',
       ...engines.map(e => `--project=${e}`), ...(args.shard ? [`--shard=${args.shard}`] : []), '--reporter=json', '--output', path.join(scratch, 'artifacts')],
-    { PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile, SUBSTANCE_PRODUCT_OUT: scratch, SUBSTANCE_PRODUCT_SPECS: args.specs?.join(',') ?? '' }, 30 * 60 * 1000);
+    { PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile, SUBSTANCE_PRODUCT_OUT: scratch, SUBSTANCE_PRODUCT_SPECS: args.specs?.join(',') ?? '',
+      SUBSTANCE_PRODUCT_CANARY: '', SUBSTANCE_PRODUCT_LOADS: loadsDir }, 30 * 60 * 1000);
     // Public, bounded and redacted; the raw log stays in ignored scratch.
     const publish = () => {
       try {
@@ -233,6 +235,24 @@ function main() {
       process.stdout.write(`verify:product: per engine ${engines.map(e => `${e} ${c.perEngine[e]}`).join(', ')}\n`);
     }
     if (!result.ok) { publish(); return fail(`blocked (${result.reason})`); }
+    // The runtime backstop for the component map (scripts/ci/runtime-loads.mjs): every Substance module a spec requested
+    // must be reached by its components.json entry, in every run, or the run fails. Its canary, a switch page that also
+    // requests radio/radio.js, must be caught: once per engine, in the first shard of a CI run and in a local run.
+    const loads = (mode, dir, count) => {
+      const r = spawnSync(process.execPath, [path.join(root, 'scripts/ci/runtime-loads.mjs'), mode, dir, String(count)],
+        { cwd: root, encoding: 'utf8', timeout: 5 * 60 * 1000, maxBuffer: 16 * 1024 * 1024 });
+      for (const l of (r.stdout ?? '').split('\n').filter(x => /^runtime-loads: /.test(x)).slice(0, 45)) process.stdout.write(`verify:product: ${l.slice(0, 300)}\n`);
+      return !r.error && !r.signal && r.status === 0;
+    };
+    if (!loads('check', loadsDir, c.total)) return fail('blocked (a spec requested a Substance module its components.json entry does not reach)');
+    if (stage === 'all' || args.shard.startsWith('1/')) {
+      const canaryDir = path.join(scratch, 'canary-loads');
+      const canary = step('loads-canary', ['exec', 'playwright', 'test', '-c', 'tests/product/playwright.config.mjs',
+        ...engines.map(e => `--project=${e}`), '--reporter=json', '--output', path.join(scratch, 'canary-artifacts')],
+      { PLAYWRIGHT_JSON_OUTPUT_NAME: path.join(scratch, 'canary-report.json'), SUBSTANCE_PRODUCT_OUT: scratch, SUBSTANCE_PRODUCT_SPECS: '',
+        SUBSTANCE_PRODUCT_CANARY: '1', SUBSTANCE_PRODUCT_LOADS: canaryDir }, 5 * 60 * 1000);
+      if (!canary || !loads('canary', canaryDir, engines.length)) return fail('blocked (the runtime load check did not catch its canary)');
+    }
     if (stage === 'browser') {
       if (!unchanged()) return fail('blocked (tested site changed during verification)');
       process.stdout.write(`verify:product: passed (${args.engine}, shard ${args.shard})\n`);

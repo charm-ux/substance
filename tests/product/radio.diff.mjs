@@ -4,13 +4,13 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/radio.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'radio';
 
 export const entries = {
   material: [`${MATERIAL}radio/radio.js`],
-  substance: [`${SUBSTANCE}radio/radio.js`],
+  substance: [substanceUrl('radio/radio')],
 };
 
 // Each radio sits 48px from the stage's corner: its touch target is 48px square and centred on the 20px icon, so at the

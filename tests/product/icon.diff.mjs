@@ -1,13 +1,13 @@
 // md-icon as the differential specs see it: its entry modules in each library, the parts whose computed styles the token
 // diff compares, the states it is rendered in, its public tokens, and the examples of its docs page.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'icon';
 
 export const entries = {
   material: [`${MATERIAL}icon/icon.js`],
-  substance: [`${SUBSTANCE}icon/icon.js`],
+  substance: [substanceUrl('icon/icon')],
 };
 
 const SVG = '<svg viewBox="0 0 48 48"><path d="M6 40V8l38 16Z"/></svg>';

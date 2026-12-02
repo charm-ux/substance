@@ -4,19 +4,19 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/dialog.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'dialog';
 
 export const entries = {
   material: [`${MATERIAL}dialog/dialog.js`],
-  substance: [`${SUBSTANCE}dialog/dialog.js`],
+  substance: [substanceUrl('dialog/dialog')],
 };
 
 // The examples also use <md-text-button>, which both libraries have: each page loads its own library's.
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}button/text-button.js`],
-  substance: [...entries.substance, `${SUBSTANCE}button/text-button.js`],
+  substance: [...entries.substance, substanceUrl('button/text-button')],
 };
 
 // The slotted sections: an icon, a headline, content (a dialog form) and actions (native buttons, so only the dialog's

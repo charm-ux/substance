@@ -2,7 +2,7 @@
 // same engine and run, and expects the same, stated result from both. The registration checks at the end cover the
 // Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './switch.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -504,9 +504,9 @@ test('Substance: importing switch/switch.js when md-switch is already defined ke
 
 test('Substance: switch/class.js exports MdSwitch and defines no switch', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/switch/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module), defined: Boolean(customElements.get('md-switch')), named: module.MdSwitch.name };
-  });
+  }, substanceUrl('switch/class'));
   expect(result).toEqual({ exports: ['MdSwitch'], defined: false, named: 'MdSwitch' });
 });

@@ -11,6 +11,11 @@ const outputDir = process.env.SUBSTANCE_PRODUCT_OUT
 // serves the built prefixed site the same way, from its files on another reserved origin.
 function specs() {
   const list = process.env.SUBSTANCE_PRODUCT_SPECS;
+  // The runtime load check's canary alone (verify:product, scripts/ci/runtime-loads.mjs), never with the specs.
+  if (process.env.SUBSTANCE_PRODUCT_CANARY === '1') {
+    if (list) throw new Error('SUBSTANCE_PRODUCT_CANARY runs the canary alone');
+    return /[\\/]support[\\/]switch\.canary\.mjs$/;
+  }
   if (!list) return '*.spec.mjs';
   const names = list.split(',');
   if (!names.every(n => /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.spec\.mjs$/.test(n))) throw new Error('SUBSTANCE_PRODUCT_SPECS: spec file names only');

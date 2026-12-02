@@ -188,6 +188,9 @@ jobs:
         with:
           name: product-build
           path: packages
+      # verify:product also checks every Substance module each spec requested against its tests/product/components.json
+      # entry (scripts/ci/runtime-loads.mjs) and fails on a mismatch; the first shard of each engine also runs that
+      # check's canary, which it must catch.
       - name: Product verification (one engine, one shard)
         timeout-minutes: 35
         env:

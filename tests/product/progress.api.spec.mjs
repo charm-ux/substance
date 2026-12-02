@@ -3,7 +3,7 @@
 // registration checks at the end cover the Substance rules (idempotent registration, the class-only entry), which differ
 // from @material/web on purpose.
 import { both as entries, entries as byTag } from './progress.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -379,14 +379,14 @@ for (const { tag } of ELEMENTS) {
 
 test('quirk: progress/harness.js finds no interactive element (it looks in the light DOM, not the shadow root)', async ({ openPair }) => {
   const pages = await openPair(pair);
-  for (const [page, base] of [[pages.reference, '/lib/material/'], [pages.candidate, '/lib/substance/']]) {
-    const result = await page.evaluate(async base => {
-      const { CircularProgressHarness, LinearProgressHarness } = await import(`${base}progress/harness.js`);
+  for (const [page, url] of [[pages.reference, '/lib/material/progress/harness.js'], [pages.candidate, substanceUrl('progress/harness')]]) {
+    const result = await page.evaluate(async url => {
+      const { CircularProgressHarness, LinearProgressHarness } = await import(url);
       document.body.innerHTML = '<md-circular-progress></md-circular-progress><md-linear-progress></md-linear-progress>';
       const [circular, linear] = document.body.children;
       return [await new CircularProgressHarness(circular).getInteractiveElement(),
         await new LinearProgressHarness(linear).getInteractiveElement()];
-    }, base);
+    }, url);
     expect(result).toEqual([null, null]);
   }
 });
@@ -435,7 +435,7 @@ test.describe('forced colours', () => {
 
 // Substance rules: registration never throws (an earlier definition wins), and progress/class.js defines nothing.
 for (const { tag, name, key } of ELEMENTS) {
-  test(`Substance: importing ${byTag[key].substance[0].slice('/lib/substance/'.length)} when ${tag} is already defined keeps that definition and does not throw`, async ({ openPair }) => {
+  test(`Substance: importing ${byTag[key].substance[0].split('/').slice(3).join('/')} when ${tag} is already defined keeps that definition and does not throw`, async ({ openPair }) => {
     const pages = await openPair({ reference: byTag[key].material, candidate: byTag[key].material });
     const result = await pages.candidate.evaluate(async ({ url, tag, name }) => {
       const before = customElements.get(tag);
@@ -448,11 +448,11 @@ for (const { tag, name, key } of ELEMENTS) {
 
 test('Substance: progress/class.js exports MdCircularProgress and MdLinearProgress and defines no element', async ({ openPair }) => {
   const pages = await openPair({ reference: byTag.circular.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/progress/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(), defined: [customElements.get('md-circular-progress') ?? null, customElements.get('md-linear-progress') ?? null],
       named: [module.MdCircularProgress.name, module.MdLinearProgress.name] };
-  });
+  }, substanceUrl('progress/class'));
   expect(result).toEqual({ exports: ['MdCircularProgress', 'MdLinearProgress'], defined: [null, null],
     named: ['MdCircularProgress', 'MdLinearProgress'] });
 });

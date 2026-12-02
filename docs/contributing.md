@@ -103,10 +103,13 @@ workflow and its coverage gate are documented here as the remaining gates land.
     also another component's, and the fixtures they name), each a source directory or one module path without `.js`
     (for example `"list": ["list", "divider/divider", "icon/icon", "labs/item"]`). A pull request's CI run uses it to
     run only the affected specs (see "Affected-only product runs"), and `tests/ci/select-specs.test.mjs` requires the
-    entries to be exactly what the specs load. Load Substance modules by a literal URL (`'/lib/substance/<dir>/<module>.js'`
-    or `` `${SUBSTANCE}<dir>/<module>.js` ``), or by a template whose variable part maps over a literal array of strings
-    (`` VARIANTS.map(v => `${SUBSTANCE}button/${v}-button.js`) ``), and name each fixture by a string literal (its file
-    name): a load the selector cannot resolve, or a fixture no spec names, makes every pull request run every spec.
+    entries to be exactly what the specs load. A spec or diff module names a Substance module only through
+    `substanceUrl` from `support/fixtures.mjs`, imported by that name and called with a string literal or a literal
+    array of them written in the call (`substanceUrl('divider/divider')`, `substanceUrl(['list/list', 'list/list-item'])`,
+    module paths without `.js`); a fixture only by a literal import (`import '/lib/substance/radio/class.js'`). Name
+    each fixture by a string literal (its file name). Any other mention of the library path in `tests/product` (a
+    literal URL, a concatenation, the base as a value, a template, a comment), a renamed or namespace import of the
+    helper, a call with any other argument, or a fixture no spec names makes every pull request run every spec.
 - Document what the component's Material docs page documents (`inventory/docs-contract.json`, see "Docs contract"):
   in the class JSDoc, `@fires {<type>} <name> - <description>` for every event with the page's type text exactly,
   `@slot - <description>` for the default slot and `@slot <name> - ...` for each named slot, `@csspart <name> - ...`
@@ -845,7 +848,8 @@ but never lets it land.
   source file, and one reached by no component (an orphan, also inside a component's directory) or by more than one still
   runs every spec.
 - The one orphan that does not: an added `harness.ts`, the upstream tests' helper, which no product spec loads. It is
-  claimed by its component only if it is inside the component's own directory (a top-level directory entry of exactly
+  claimed by its component only if it is outside the shared roots (`internal/`, `labs/`, `testing/`, whatever the map
+  says), inside the component's own directory (a top-level directory entry of exactly
   one component), that component is claimed by another path of the change or is new to the map, no source module
   imports it other than another harness (also through harnesses), and no docs or product file names it; its only
   consumers are then the upstream tests, which always run in full. A harness anywhere else, a modified or deleted
@@ -863,6 +867,14 @@ but never lets it land.
   key, a file write) runs every spec. The docs site reads
   neither the manifest nor these files; whatever it renders is checked by `docs-site.spec.mjs`.
 - `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
+- A runtime backstop checks the map in every browser run, so in every run that tests every spec (every merge queue run):
+  `tests/product/support/fixtures.mjs` records the Substance modules each test requests from the harness origin, and
+  `verify:product` then runs `scripts/ci/runtime-loads.mjs`, which fails the run (it is not a fallback to every spec)
+  when a spec requested a module its `components.json` entry does not reach, naming the spec, the module and the entry.
+  The always-run specs are exempt. Each test runs in a fresh browser context (no shared page, context, hook or storage
+  state; the handler answers `no-store`), so no cached module hides a request. Its canary, `tests/product/support/switch.canary.mjs` (run alone, once per engine,
+  in the first shard of a CI run and in a local run), loads switch and then `radio/radio.js` by a URL the page builds;
+  the check must name that request, or the run fails. `tests/ci/runtime-loads.test.mjs` tests the checker and the fresh contexts.
 - `scripts/ci/product-matrix.mjs` sizes the matrix from Playwright's test list: per engine, no shard runs more tests than
   a shard of the full run, none fewer than `verify:product`'s minimum, and at least one runs, so the matrix is never
   empty. The job names keep their form (`browser (<engine>, shard <i> of <n>)`), and `required` checks the `product` job

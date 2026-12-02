@@ -102,7 +102,6 @@ const productFilesOf = (root, map, component) => readdirSync(path.join(root, PRO
 const FIXTURES = `${PRODUCT}fixtures/`;
 const fixtureNames = root => (existsSync(path.join(root, FIXTURES)) ? readdirSync(path.join(root, FIXTURES)).filter(f => f.endsWith('.js')) : []);
 const srcDirs = root => new Set(readdirSync(path.join(root, SRC)).filter(d => statSync(path.join(root, SRC + d)).isDirectory()));
-const MODULE = /^[a-z][a-z0-9-]*(?:\/[a-z0-9][a-z0-9.-]*)*\.js$/;
 
 // Relative imports of a source or product module, resolved to repository paths (`.js` specifiers name the `.ts` source).
 function importsOf(root, file) {
@@ -118,89 +117,77 @@ function importsOf(root, file) {
 }
 
 // What a product module (a spec, diff, helper or fixture module under tests/product/, not support/) loads in the page:
-// the Substance modules it names by URL (`'/lib/substance/<dir>/<module>.js'`, `${SUBSTANCE}<dir>/<module>.js`, or a
-// template on another base, `${lib}list/list.js`, which may be either library, but not `${MATERIAL}...`) and the
-// fixtures it names (`'<name>.js'` or `'/fixtures/<name>.js'`). The base alone (`'/lib/substance/'`) is a value passed on
-// to such a template. A template part after the base must be the parameter of a
-// `.map` over a literal array of strings, or a const array of them in the same file, so every module is known. A load
-// that cannot be resolved to existing modules, and any other use of SUBSTANCE than a template base, an import or a call
-// argument, is a problem, which makes the map unusable (every spec runs).
+// the Substance modules it names and the fixtures it names (`'<name>.js'` or `'/fixtures/<name>.js'`). A spec or diff
+// module names a Substance module only through support/fixtures.mjs's `substanceUrl`, imported by that name, called with
+// one string literal or a literal array of them written in the call (`substanceUrl('divider/divider')`,
+// `substanceUrl(['list/list', 'list/list-item'])`). A fixture, a plain browser module, names one only by a literal import
+// (`import '/lib/substance/radio/class.js'`, or `import('...')` with a literal). Any other mention of the library path
+// (in code, a string, a template or a comment), of `substanceUrl` or of `SUBSTANCE`, a namespace or renamed import of the
+// fixtures module, a call with any other argument, and a module path with no source, is a problem, which makes the map
+// unusable (every spec runs). What a spec requests at run time is checked against the same map by
+// scripts/ci/runtime-loads.mjs.
+export const HELPER = 'substanceUrl';
+const BASE = '/lib/substance/';
+const MODULE_PATH = /^[a-z][a-z0-9-]*(?:\/[a-z0-9][a-z0-9.-]*)+$/;
 function scanProduct(root, file) {
   const dirs = srcDirs(root);
   const fixtures = new Set(fixtureNames(root));
-  const sf = ts.createSourceFile(file, readFileSync(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const text = readFileSync(path.join(root, file), 'utf8');
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const isFixture = file.startsWith(FIXTURES);
   const loads = new Set();
   const named = new Set();
   const problems = [];
-  const arrays = new Map();
-  const strings = node => (node && ts.isArrayLiteralExpression(node) && node.elements.every(e => ts.isStringLiteralLike(e)) ? node.elements.map(e => e.text) : null);
-  const collect = node => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && (node.parent.flags & ts.NodeFlags.Const) && strings(node.initializer)) {
-      arrays.set(node.name.text, strings(node.initializer));
-    }
-    ts.forEachChild(node, collect);
-  };
-  collect(sf);
-  // The values of `${v}`: v is the parameter of `<array>.map(v => ...)` around the template.
-  const valuesOf = (expr, at) => {
-    if (!ts.isIdentifier(expr)) return null;
-    for (let n = at.parent; n; n = n.parent) {
-      if (!(ts.isArrowFunction(n) || ts.isFunctionExpression(n))) continue;
-      if (!n.parameters.some(p => ts.isIdentifier(p.name) && p.name.text === expr.text)) continue;
-      const call = n.parent;
-      if (n.parameters.length !== 1 || !ts.isCallExpression(call) || call.arguments[0] !== n || !ts.isPropertyAccessExpression(call.expression)
-        || call.expression.name.text !== 'map') return null;
-      const receiver = call.expression.expression;
-      return strings(receiver) ?? (ts.isIdentifier(receiver) ? arrays.get(receiver.text) ?? null : null);
-    }
-    return null;
-  };
+  const line = node => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+  const problem = (node, what) => problems.push(`${file}: ${what} (line ${line(node)})`);
   const load = (module, node) => {
-    const m = MODULE.exec(module) && module.slice(0, -3);
-    if (m && dirs.has(m.split('/')[0]) && existsSync(path.join(root, `${SRC}${m}.ts`))) loads.add(m);
-    else problems.push(`${file}: loads ${module.slice(0, 80)}, which is no Substance module (line ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1})`);
+    if (MODULE_PATH.test(module) && dirs.has(module.split('/')[0]) && existsSync(path.join(root, `${SRC}${module}.ts`))) loads.add(module);
+    else problem(node, `loads ${module.slice(0, 80)}, which is no Substance module`);
   };
-  const BASE = '/lib/substance/';
+  // Literal-valued nodes allowed to hold the library path, and identifier nodes allowed to be the helper.
+  const allowedBase = new Set();
+  const allowedHelper = new Set();
+  const fixturesModule = spec => path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)) === `${PRODUCT}support/fixtures.mjs`;
   const visit = node => {
     if (ts.isStringLiteralLike(node)) {
-      const t = node.text;
-      // The base alone is a value later templated (`${lib}radio/radio.js`, seen there), unless it is concatenated.
-      if (t === BASE) {
-        if (ts.isBinaryExpression(node.parent)) problems.push(`${file}: concatenates ${BASE}`);
-      } else if (t.includes(BASE)) {
-        if (t.startsWith(BASE)) load(t.slice(BASE.length), node);
-        else problems.push(`${file}: names ${t.slice(0, 80)}`);
-      }
-      const f = t.startsWith('/fixtures/') ? t.slice('/fixtures/'.length) : t;
+      const f = node.text.startsWith('/fixtures/') ? node.text.slice('/fixtures/'.length) : node.text;
       if (fixtures.has(f)) named.add(f);
-    } else if (ts.isTemplateExpression(node)) {
-      const pieces = [node.head.text, ...node.templateSpans.flatMap(span => [span.expression, span.literal.text])];
-      let rest = null;
-      if (pieces[0].includes(BASE)) rest = pieces[0].startsWith(BASE) ? [pieces[0].slice(BASE.length), ...pieces.slice(1)] : 'bad';
-      else if (pieces[0] === '' && !(ts.isIdentifier(pieces[1]) && pieces[1].text === 'MATERIAL')
-        && ((ts.isIdentifier(pieces[1]) && pieces[1].text === 'SUBSTANCE') || dirs.has(pieces[2].split('/')[0]) && pieces[2].includes('/'))) {
-        rest = pieces.slice(2);
-      }
-      if (rest === 'bad') problems.push(`${file}: names ${pieces[0].slice(0, 80)}`);
-      else if (rest) {
-        let modules = [''];
-        for (const piece of rest) {
-          const values = typeof piece === 'string' ? [piece] : valuesOf(piece, node);
-          if (!values) { modules = null; break; }
-          modules = modules.flatMap(m => values.map(v => m + v));
-        }
-        if (!modules) problems.push(`${file}: a Substance load it cannot resolve (line ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1})`);
-        else for (const m of modules) load(m, node);
-      }
-    } else if (ts.isIdentifier(node) && node.text === 'SUBSTANCE') {
-      const parent = node.parent;
-      const ok = ts.isImportSpecifier(parent) || (ts.isTemplateSpan(parent) && parent.parent.head.text === '' && parent.parent.templateSpans[0] === parent)
-        || (ts.isCallExpression(parent) && parent.arguments.includes(node));
-      if (!ok) problems.push(`${file}: uses SUBSTANCE other than as a template base, an import or a call argument`);
     }
+    if (isFixture) {
+      const spec = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) ? node.moduleSpecifier
+        : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length === 1 ? node.arguments[0] : null;
+      if (spec && ts.isStringLiteral(spec) && spec.text.startsWith(BASE) && spec.text.endsWith('.js')) {
+        allowedBase.add(spec);
+        load(spec.text.slice(BASE.length, -'.js'.length), spec);
+      }
+    } else if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && fixturesModule(node.moduleSpecifier.text)) {
+      const bindings = node.importClause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) problem(node, 'imports the fixtures module as a namespace');
+      for (const e of bindings && ts.isNamedImports(bindings) ? bindings.elements : []) {
+        if (e.name.text === HELPER && !e.propertyName) allowedHelper.add(e.name);
+      }
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === HELPER) {
+      const [arg, ...rest] = node.arguments;
+      const literals = !arg || rest.length ? null : ts.isStringLiteral(arg) ? [arg]
+        : ts.isArrayLiteralExpression(arg) && arg.elements.length && arg.elements.every(e => ts.isStringLiteral(e)) ? arg.elements : null;
+      if (literals) {
+        allowedHelper.add(node.expression);
+        for (const l of literals) load(l.text, l);
+      } else problem(node, `calls ${HELPER} with other than a string literal or a literal array of them`);
+    }
+    // Every other mention: a literal or template part holding the library path, or the helper's or SUBSTANCE's name.
+    const value = ts.isStringLiteralLike(node) ? node.text : ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) ? node.text : null;
+    if (value !== null && /lib\/substance/i.test(value) && !allowedBase.has(node)) problem(node, 'names the Substance library path');
+    if ((ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) && node.text === HELPER && !allowedHelper.has(node)) problem(node, `uses ${HELPER} other than by a literal call`);
+    if (ts.isIdentifier(node) && node.text === 'SUBSTANCE') problem(node, 'uses SUBSTANCE');
     ts.forEachChild(node, visit);
   };
   visit(sf);
+  // Comments, and anything the syntax walk does not reach as a literal or a name, by their text.
+  const count = re => (text.match(re) ?? []).length;
+  if (count(/lib\/substance/gi) !== allowedBase.size) problems.push(`${file}: names the Substance library path outside a literal load`);
+  if (count(new RegExp(HELPER, 'gi')) !== allowedHelper.size) problems.push(`${file}: names ${HELPER} outside an import or a literal call`);
+  if (count(/\bSUBSTANCE\b/g)) problems.push(`${file}: names SUBSTANCE`);
   return { loads, named, problems };
 }
 
@@ -398,7 +385,7 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
     else every(p, 'not known to the selector');
   }
   // An added harness.ts (an upstream test's helper) that no product spec loads is claimed by its component only if it is
-  // in the own directory of exactly one component that this change claims otherwise (or adds), no source module but
+  // outside the shared roots (whatever the map says), in the own directory of exactly one component that this change claims otherwise (or adds), no source module but
   // another harness imports it, directly or through harnesses, and no docs or product file names it: its only consumers
   // are the upstream tests, which run in full. Anything else selects every spec; so do a changed or deleted harness.
   const named = new Set(claimed);
@@ -406,7 +393,8 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
     const owners = components.filter(c => map[c].some(e => !e.includes('/') && statSafe(root, SRC + e)?.isDirectory() && h.startsWith(`${SRC}${e}/`)));
     const stem = h.slice(SRC.length, -'.ts'.length);
     let why = null;
-    if (owners.length !== 1) why = 'in the own directory of no single component';
+    if (SHARED[0].test(h)) why = 'under a shared root (internal, labs, testing)';
+    else if (owners.length !== 1) why = 'in the own directory of no single component';
     else if (!named.has(owners[0]) && !isNew.has(owners[0])) why = `in ${owners[0]}'s directory, which this change does not otherwise claim`;
     else {
       const importer = importersOf(root, h).find(f => !f.endsWith('/harness.ts'));
