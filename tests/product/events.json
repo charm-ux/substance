@@ -17,6 +17,16 @@
         "test": "md-checkbox dispatches input and change when the user toggles it"
       }
     },
+    "md-filled-icon-button": {
+      "change": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
+      },
+      "input": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
+      }
+    },
     "md-filled-select": {
       "change": {
         "spec": "tests/product/select.api.spec.mjs",
@@ -57,6 +67,16 @@
         "test": "the text fields dispatch input, change and select from their inner input as @material/web does"
       }
     },
+    "md-filled-tonal-icon-button": {
+      "change": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
+      },
+      "input": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
+      }
+    },
     "md-filter-chip": {
       "remove": {
         "spec": "tests/product/chip.api.spec.mjs",
@@ -71,6 +91,16 @@
       "visibility-changed": {
         "spec": "tests/product/focus-ring.events.spec.mjs",
         "test": "md-focus-ring dispatches visibility-changed whenever visible changes"
+      }
+    },
+    "md-icon-button": {
+      "change": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
+      },
+      "input": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
       }
     },
     "md-input-chip": {
@@ -111,6 +141,16 @@
       "close-menu": {
         "spec": "tests/product/menu.api.spec.mjs",
         "test": "clicking an item dispatches close-menu with its reason and path, closes the menu and restores focus to the anchor"
+      }
+    },
+    "md-outlined-icon-button": {
+      "change": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
+      },
+      "input": {
+        "spec": "tests/product/icon-button.api.spec.mjs",
+        "test": "the icon buttons dispatch input and change when a toggle button is clicked"
       }
     },
     "md-outlined-select": {
