@@ -2,6 +2,7 @@
   "button": ["button"],
   "checkbox": ["checkbox"],
   "chip": ["chips", "icon/icon", "textfield/outlined-text-field"],
+  "dialog": ["dialog", "button/text-button"],
   "divider": ["divider"],
   "field": ["field"],
   "focus-ring": ["focus"],

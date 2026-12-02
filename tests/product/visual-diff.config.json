@@ -3,6 +3,7 @@
     "button": { "maxDiffPixels": 0 },
     "checkbox": { "maxDiffPixels": 0 },
     "chip": { "maxDiffPixels": 0 },
+    "dialog": { "maxDiffPixels": 0 },
     "divider": { "maxDiffPixels": 0 },
     "field": { "maxDiffPixels": 0 },
     "icon": { "maxDiffPixels": 0 },
