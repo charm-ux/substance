@@ -148,7 +148,9 @@ test('workflow is pinned, read-only, full-history and has an always-running aggr
   assert.deepEqual([...text.matchAll(/^ {4}permissions:\n((?: {6}.*\n)+)/gm)].map(m => m[1]), ['      actions: read\n']);
   assert.match(jobOf(text, 'required'), /^ {4}permissions:\n {6}actions: read\n/m);
   assert.doesNotMatch(text, /\bpaths(-ignore)?:/);
-  assert.doesNotMatch(text, /upload-artifact|pull_request_target|secrets\./);
+  assert.doesNotMatch(text, /pull_request_target|secrets\./);
+  // One upload only: the build digest for Pages, from the site job on a push to main (see the site job's test).
+  assert.equal([...text.matchAll(/upload-artifact|upload-pages|deploy-pages/g)].length, 1);
   assert.match(text, /Report protected changes requiring independent human review/);
   assert.doesNotMatch(text, /Block protected policy changes|continue-on-error/);
   for (const match of text.matchAll(/uses: (\S+)/g)) assert.match(match[1], /^(?:\.\/\.github\/workflows\/product\.yml|[\w.-]+\/[\w.-]+@[a-f0-9]{40})$/);
@@ -407,6 +409,46 @@ test('CI records evidence only after every product job, then checks site prepara
   assert.ok(at('actions/download-artifact@') < at('pnpm verify:product --stage evidence --expect-digest "$DIGEST"'));
   assert.ok(at('pnpm verify:product --stage evidence') < at('scripts/site/prepare.mjs'));
   assert.doesNotMatch(site, /--stage build|run build|build:prefixed/, 'no rebuild between the browser checks and preparation');
+});
+
+// Pages deploys the output of a successful CI push to main (pages.yml): after the evidence and the site preparation passed,
+// on a push to main only, the site job records the build digest and shares it, and nothing else.
+test('CI shares the build digest with Pages, only on a push to main and only after site preparation', () => {
+  const site = jobOf(workflow, 'site');
+  const at = s => site.indexOf(s);
+  const MAIN_PUSH = "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}";
+  assert.ok(at('scripts/site/prepare.mjs') > 0 && at('scripts/site/prepare.mjs') < at('- name: Record the build digest for Pages'));
+  const record = site.slice(at('- name: Record the build digest for Pages'), at('- name: Share the build digest with Pages'));
+  const share = site.slice(at('- name: Share the build digest with Pages'));
+  assert.ok(record.includes(MAIN_PUSH) && share.includes(MAIN_PUSH));
+  assert.match(record, /DIGEST: \$\{\{ needs\.product\.outputs\.digest \}\}/);
+  assert.ok(record.includes("printf '%s\\n' \"$DIGEST\" > .airig/ci/pages-build-digest/build-digest.txt"));
+  assert.match(share, /^- name: Share the build digest with Pages\n {8}if: [^\n]+\n {8}uses: actions\/upload-artifact@[a-f0-9]{40}\n {8}with:\n {10}name: pages-build-digest\n {10}path: \.airig\/ci\/pages-build-digest\n {10}if-no-files-found: error\n {10}include-hidden-files: true\n {10}retention-days: 1\n?$/);
+  // The record step writes exactly the digest and a newline, and blocks on anything else.
+  const script = stepRun(site, 'Record the build digest for Pages');
+  for (const [digest, ok] of [['a'.repeat(64), true], ['A'.repeat(64), false], ['a'.repeat(63), false], ['', false], [`${'a'.repeat(64)}\nx`, false],
+    [`${'a'.repeat(63)}\n`, false], [`a${'a'.repeat(63)} `, false]]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'substance-ci-'));
+    try {
+      const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, env: { ...process.env, DIGEST: digest }, encoding: 'utf8' });
+      assert.equal(r.status === 0, ok, JSON.stringify(digest));
+      if (ok) assert.equal(readFileSync(path.join(dir, '.airig/ci/pages-build-digest/build-digest.txt'), 'utf8'), `${digest}\n`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+// A newer full run for the same pull request cancels the older one; a title or body edit, a push to main and a merge group
+// never cancel and are never cancelled (each is in a group of its own run).
+test('CI cancels a superseded pull request run, never a push to main, a merge group or a repeat run', () => {
+  const FULL = "github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)";
+  const block = /\nconcurrency:\n((?: {2}.*\n)+)/.exec(workflow)?.[1];
+  assert.equal(block, `  group: \${{ ${FULL} && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}\n`
+    + `  cancel-in-progress: \${{ ${FULL} && true || false }}\n`);
+  assert.equal([...workflow.matchAll(/concurrency:/g)].length, 1, 'the workflow-level group only');
+  assert.ok(workflow.indexOf('\nconcurrency:\n') < workflow.indexOf('\njobs:\n'));
+  // A pull request run is full (it shares the PR's group and cancels) exactly when the analysis jobs run: RUN_CONDITION
+  // on a pull_request event. Any other event's group is its own run, so cancel-in-progress has nothing to cancel.
+  assert.equal(RUN_CONDITION, "${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base }}");
 });
 
 const stepCases = [
