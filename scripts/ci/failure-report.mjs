@@ -1,11 +1,15 @@
 // Stages a failed CI job's test report for a workflow artifact, or withholds it. A signed-in user can download a public
 // repository's workflow artifacts, so nothing of the runner leaves it: the report is rebuilt from an allowlist of fields
-// (never Playwright's config, argv, stdout, stderr, stack, attachments or annotations, and so no trace, video,
-// screenshot or environment), every string loses terminal escapes and has the checkout root replaced by <repo>, any
+// (never Playwright's config, argv, stdout, stderr, attachments or annotations, and so no trace, video, screenshot or
+// environment, nor its separate stack and snippet fields; an error message still carries Playwright's formatted stack
+// frames and the test's source lines, with their paths replaced), every string loses terminal escapes and has the checkout root replaced by <repo>, any
 // other absolute filesystem path by <path> and a single-label or loopback origin (the job's own test server) by
 // <local-server>, and the result must then pass three checks, or nothing is staged (fail
-// closed): no trace of this runner's own directories (the checkout, the home, the temporary and tool directories), no
-// value of an environment variable whose name marks a credential, nor a common credential prefix, the repository's
+// closed): no trace of this runner's own directories (the checkout, the home, the temporary and tool directories, the
+// container's /__w and the like), no value of an environment variable whose name marks a credential, nor a common
+// credential prefix, in any staged string, a test's joined title path, or their decoded forms (JSON, \u, %, entity
+// escapes, Unicode compatibility forms, invisible characters removed; encoding nested too deep or bytes that do not
+// decode withhold the report), nor in the staged bytes; the repository's
 // privacy content rules (scripts/security/privacy.mjs), and the pinned Gitleaks (scripts/security/gitleaks.mjs, installed
 // by the job), which must complete, exclude nothing and find nothing, over a private copy of the exact bytes named .txt
 // (so no stock path allowlist applies) that must be unchanged afterwards. Error messages are kept: they are what the
@@ -46,6 +50,54 @@ const ABS_PATH = /(?:(?<![A-Za-z0-9_])[A-Za-z]:\\(?=[A-Za-z0-9_.$ ~-])[^\s'"`)\]
 // withhold it.)
 const LOOPBACK = /\bhttps?:\/\/(?:[a-z0-9_-]+|127(?:\.\d{1,3}){3})(?::\d{1,5})?(?=[/?#:\s"'<>)\]]|$)/gi;
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|_KEY$|^KEY$|AUTH/i;
+// The encodings a string is decoded through, round after round, until it no longer changes; still changing after
+// MAX_DECODE rounds is withheld, as is a %-encoded byte run that is not UTF-8.
+export const MAX_DECODE = 4;
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+const SLASHES = /[\u2044\u2215\u29f8\u29f9\uff0f\uff3c]/g;
+const ENTITIES = { sol: '/', bsol: '\\', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', period: '.', lowbar: '_' };
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+function decodeOnce(s) {
+  let t = s.replace(INVISIBLE, '').normalize('NFKC').replace(SLASHES, c => ('\u29f9\uff3c'.includes(c) ? '\\' : '/'));
+  t = t.replace(/\\u\{([0-9a-f]{1,6})\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (m, a, b, c) => {
+    const n = parseInt(a ?? b ?? c, 16);
+    return n <= 0x10ffff ? String.fromCodePoint(n) : m;
+  }).replace(/\\([/\\"'])/g, '$1');
+  t = t.replace(/(?:%[0-9a-f]{2})+/gi, m => {
+    try { return utf8.decode(Uint8Array.from(m.slice(1).split('%'), h => parseInt(h, 16))); } catch { throw new Error('ambiguous'); }
+  });
+  return t.replace(/&#x([0-9a-f]{1,6});?|&#(\d{1,7});?|&([a-z]+);/gi, (m, h, d, name) => {
+    if (name) return ENTITIES[name.toLowerCase()] ?? m;
+    const n = h ? parseInt(h, 16) : Number(d);
+    return n <= 0x10ffff ? String.fromCodePoint(n) : m;
+  });
+}
+// A string and its decoded forms, or null when its encoding is ambiguous or nested deeper than MAX_DECODE.
+export function decodedForms(s) {
+  const forms = [s];
+  try {
+    for (let i = 0; i < MAX_DECODE; i += 1) {
+      const next = decodeOnce(forms.at(-1));
+      if (next === forms.at(-1)) return forms;
+      forms.push(next);
+    }
+    return decodeOnce(forms.at(-1)) === forms.at(-1) ? forms : null;
+  } catch { return null; }
+}
+// Every string of a staged report, with each test's title path joined (a value split across describe titles).
+export function stagedStrings(out) {
+  const strings = [];
+  const walk = v => {
+    if (typeof v === 'string') strings.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk(out);
+  for (const t of Array.isArray(out?.tests) ? out.tests : []) {
+    if (Array.isArray(t.title)) for (const sep of ['', ' ', ' > ']) strings.push(t.title.join(sep));
+  }
+  return strings;
+}
 const SECRET_PREFIX = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 
 export function cleanString(value, root, max = MAX_MESSAGE) {
@@ -102,16 +154,26 @@ export function projectUpstream(results, root) {
   };
 }
 
-// Why a staged text must be withheld (rule names only), given this runner's directories and environment.
-export function residue(text, { dirs = [], env = {} } = {}) {
+// Why a staged text must be withheld (rule names only), given this runner's directories and environment. The checks run
+// over the exact text and over each staged string's decoded forms (`strings`, from stagedStrings), so a value the JSON
+// serialization escaped, or one encoded or split across titles, is found as itself.
+export function residue(text, { dirs = [], env = {}, strings = [] } = {}) {
   const why = [];
-  for (const d of dirs.map(x => String(x ?? '').replace(/[\\/]+$/, '')).filter(x => x.length > 1)) {
-    if (text.includes(d)) { why.push('runner directory'); break; }
+  const forms = [text];
+  for (const s of strings) {
+    const f = decodedForms(String(s));
+    if (!f) { why.push('ambiguous encoding'); break; }
+    forms.push(...f);
   }
-  for (const [k, v] of Object.entries(env)) {
-    if (SECRET_NAME.test(k) && typeof v === 'string' && v.length >= 8 && text.includes(v)) { why.push('credential value'); break; }
+  const anyForm = test => forms.some(test);
+  const runnerDirs = dirs.map(x => String(x ?? '').replace(/[\\/]+$/, '')).filter(x => x.length > 1);
+  // Of the strings, only a decoded form may still hold a path: the staged strings had theirs replaced.
+  if (anyForm(f => runnerDirs.some(d => f.includes(d))) || forms.slice(1).some(f => { ABS_PATH.lastIndex = 0; return ABS_PATH.test(f); })) {
+    why.push('runner directory');
   }
-  if (SECRET_PREFIX.test(text)) why.push('credential shape');
+  const values = Object.entries(env).filter(([k, v]) => SECRET_NAME.test(k) && typeof v === 'string' && v.length >= 8).map(([, v]) => v);
+  if (anyForm(f => values.some(v => f.includes(v)))) why.push('credential value');
+  if (anyForm(f => SECRET_PREFIX.test(f))) why.push('credential shape');
   let findings;
   try { findings = scanText(text, 'failure-report.json'); } catch { findings = [{ rule: 'unscannable' }]; }
   for (const rule of new Set(findings.map(f => f.rule))) why.push(`privacy ${rule}`);
@@ -153,7 +215,7 @@ export async function stage(root, kind, outDir, { env = process.env, dirs, scann
   const text = `${JSON.stringify(out, null, 1)}\n`;
   if (Buffer.byteLength(text) > MAX_BYTES) return { status: 'withheld', why: ['staged report too large'] };
   const runnerDirs = dirs ?? [root, homedir(), tmpdir(), path.dirname(process.execPath), ...RUNNER_DIRS.map(name => env[name])];
-  const why = residue(text, { dirs: runnerDirs, env });
+  const why = residue(text, { dirs: runnerDirs, env, strings: stagedStrings(out) });
   if (why.length) return { status: 'withheld', why };
   const secret = await secretFinding(root, text, scanner);
   if (secret) return { status: 'withheld', why: [secret] };

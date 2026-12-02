@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { cleanString, KINDS, residue, secretFinding, stage } from '../../scripts/ci/failure-report.mjs';
+import { cleanString, decodedForms, KINDS, MAX_DECODE, residue, secretFinding, stage } from '../../scripts/ci/failure-report.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const TOKEN = '--md-filled-text-field-disabled-leading-icon-color';
@@ -148,6 +148,78 @@ test('the report is withheld when anything of the runner, a credential or a priv
     assert.equal(existsSync(out), false);
   } finally { done(); }
   assert.deepEqual(residue('plain text', { dirs: ['/'], env: {} }), [], 'a one-character directory is ignored');
+});
+
+// A value the JSON serialization escapes, or one spelled in an encoding or split across titles, is checked as itself: the
+// values and paths are generated at run time, and each case first stages a clean report that the withheld run removes.
+test('an escaped, encoded or split runner path or credential is withheld and clears an earlier report', async () => {
+  const { root, done } = scratchRoot();
+  const out = path.join(root, '.airig/ci/failure-report');
+  const rand = () => [...randomBytes(12)].map(b => ALNUM[b % ALNUM.length]).join('');
+  const withheld = async (label, report, why, extraEnv = {}) => {
+    rmSync(path.join(root, '.airig'), { recursive: true, force: true });
+    put(root, 'product', playwrightReport(root));
+    assert.equal((await stage(root, 'product', out, { env: env(root) })).status, 'staged', `${label}: the clean report stages`);
+    put(root, 'product', report);
+    const r = await stage(root, 'product', out, { env: { ...env(root), ...extraEnv } });
+    assert.equal(r.status, 'withheld', label);
+    assert.ok(r.why.includes(why), `${label}: ${why}: ${r.why}`);
+    assert.equal(existsSync(out), false, `${label}: the earlier report is gone`);
+  };
+  const message = m => playwrightReport(root, { message: m });
+  // Split across the describe title and the test title.
+  const titled = (describe, title) => {
+    const r = playwrightReport(root);
+    r.suites[0].suites[0].title = describe;
+    r.suites[0].suites[0].specs[0].title = title;
+    return r;
+  };
+  try {
+    // B1: credential values that JSON escapes (quote, backslash, escaped whitespace).
+    for (const [label, value] of [['quote', `p"w${rand()}`], ['backslash', `p\\w${rand()}`], ['newline', `p\nw${rand()}`], ['tab', `p\tw${rand()}`]]) {
+      assert.notEqual(JSON.stringify(value), `"${value}"`, `${label}: serialization escapes the value`);
+      await withheld(`credential with a ${label}`, message(`Error: got ${value} here`), 'credential value', { NPM_TOKEN: value });
+    }
+    const half = rand();
+    const split = `${half}${rand()}`;
+    await withheld('a credential value split across titles', titled(split.slice(0, 12), split.slice(12)), 'credential value', { NPM_TOKEN: split });
+    // B2: a runner path spelled in an encoding, here the CI container's workspace namespace.
+    const container = ['', ['_', '_w'].join(''), rand()].join('/');
+    const spellings = [
+      ['\\u escapes', container.split('/').join('\\u002f')],
+      ['% escapes', container.split('/').join('%2F')],
+      ['entity escapes', container.split('/').join('&#x2f;')],
+      ['an invisible character', container.replace('_w', `_${String.fromCharCode(0x200b)}w`)],
+      ['fullwidth solidi', container.split('/').join(String.fromCharCode(0xff0f))],
+      ['division slashes (no compatibility form)', container.split('/').join(String.fromCharCode(0x2215))],
+      ['a nested encoding within the bound', container.split('/').join('%25252F')],
+    ];
+    for (const [label, spelled] of spellings) {
+      await withheld(`a runner path in ${label}`, message(`Error: open ${spelled}/x`), 'runner directory', { RUNNER_WORKSPACE: container });
+      await withheld(`a container path in ${label}, no variable naming it`, message(`Error: open ${spelled}/x`), 'runner directory');
+    }
+    const odd = ['', 'srv', rand()].join('/');
+    await withheld('a runner directory the path rules do not know, % encoded', message(`Error: open ${odd.split('/').join('%2f')}`), 'runner directory', { RUNNER_TEMP: odd });
+    // B2: credential prefixes, encoded or split across titles.
+    const ghp = ['gh', 'p_'].join('');
+    const body = 'A1'.repeat(18);
+    await withheld('a credential prefix with a \\u escape', message(`Error: ${ghp.replace('p', '\\u0070')}${body}`), 'credential shape');
+    await withheld('a credential prefix with a % escape', message(`Error: ${ghp.replace('_', '%5F')}${body}`), 'credential shape');
+    await withheld('a credential split across titles', titled(ghp, body), 'credential shape');
+    const fullwidth = [...ghp].map(c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
+    await withheld('a credential prefix in fullwidth letters', message(`Error: ${fullwidth}${body}`), 'credential shape');
+    // Ambiguous or excessive decoding fails closed.
+    let deep = '%41';
+    for (let i = 0; i < MAX_DECODE; i += 1) deep = deep.replace('%', '%25');
+    assert.equal(decodedForms(deep), null, 'nested past the bound');
+    assert.equal(decodedForms(deep.replace('%25', '%')).at(-1), 'A', 'nested to the bound');
+    await withheld('an encoding nested past the bound', message(`Error: ${deep}`), 'ambiguous encoding');
+    await withheld('%-encoded bytes that are not UTF-8', message('Error: got %ff%fe'), 'ambiguous encoding');
+    // Ordinary text that merely decodes still stages.
+    rmSync(path.join(root, '.airig'), { recursive: true, force: true });
+    put(root, 'product', message('Error: expected 50% of 100%; a &amp; b; "quoted" \\ fine; caf%C3%A9'));
+    assert.deepEqual(await stage(root, 'product', out, { env: env(root) }), { status: 'staged', counts: '2 tests, 1 not passing' });
+  } finally { done(); }
 });
 
 // The scan must complete over exactly the staged bytes and find nothing; any other outcome withholds the report.

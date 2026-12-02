@@ -536,14 +536,18 @@ report, for one day, as `product-report-<engine>-<shard>-attempt-<n>` or
 `upstream-report-attempt-<n>`; a passing job uploads nothing. It is not the raw
 report: `scripts/ci/failure-report.mjs` keeps an allowlist of fields (per test its
 file, line, title, engine, statuses, timings and error messages; never Playwright's
-config, captured output, stacks or attachments, so no trace, video, screenshot or
-environment), replaces the checkout root with `<repo>`, any other filesystem path
-with `<path>` and the job's own test server origin with `<local-server>`, and stages
-it only if no runner directory, no value of a credential-named environment variable,
-no common credential prefix and no privacy finding is left, and the pinned Gitleaks
-(installed by the failed job) completes over the exact bytes with no finding;
-otherwise nothing is uploaded and that step fails. Error messages,
-including token names and received values, are kept, unlike the public summary
+config, captured output, attachments or separate stack and snippet fields, so no
+trace, video, screenshot or environment), replaces the checkout root with `<repo>`,
+any other filesystem path with `<path>` and the job's own test server origin with
+`<local-server>`, and stages it only if no runner directory, no value of a
+credential-named environment variable and no common credential prefix is left in the
+bytes, in any string or joined title path, or in their decoded forms (JSON, `\u`,
+`%` and entity escapes, Unicode compatibility forms, invisible characters removed;
+encoding nested too deep or bytes that do not decode withhold it), no privacy
+finding is left, and the pinned Gitleaks (installed by the failed job) completes
+over the exact bytes with no finding; otherwise nothing is uploaded and that step
+fails. Error messages, including Playwright's formatted stack frames and source
+lines (paths replaced), token names and received values, are kept, unlike the public summary
 (`scripts/product-summary.mjs`), which prints none and shortens long names to
 `<token>`. CI also uploads the workflow artifact `product-build`:
 the library and docs build output that the later CI jobs test, kept for one day (seven
