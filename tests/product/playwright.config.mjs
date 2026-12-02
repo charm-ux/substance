@@ -22,7 +22,9 @@ export default defineConfig({
   fullyParallel: true,
   // Hangs fail fast: a stuck test fails after 45 s and the whole run stops at 28 min, before scripts/verify-product.mjs
   // kills the browser step at 30 min, so Playwright still writes its JSON report.
-  workers: process.env.CI ? 2 : undefined,
+  // Four workers per CI shard: measured against two and three on the same commit and the same shards, four gave the
+  // shortest slowest shard and the fewest job-minutes, with every test passing on two consecutive runs (no retries).
+  workers: process.env.CI ? 4 : undefined,
   timeout: 45000,
   globalTimeout: 28 * 60 * 1000,
   reporter: 'list',
