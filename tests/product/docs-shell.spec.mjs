@@ -256,6 +256,56 @@ test('the theme controls: a mode and a source colour apply to the page and its f
   expect(outside).toEqual([]);
 });
 
+// The mode radios carry an explicit tabindex so that a click focuses them in WebKit, as material-web.dev's segmented
+// buttons; it must not change the keyboard: Tab reaches the group once, at its checked mode, and the arrow keys move the
+// selection, which applies like a click.
+test('the theme controls\' mode group is one Tab stop, and the arrow keys move its selection', async ({ context }) => {
+  const outside = await serveSite(context);
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await open(page, `${BASE}components/button/`, 1280);
+  const host = page.locator('page-components-button');
+  await host.locator('#theme-button').click();
+  const changer = host.locator('docs-theme-changer');
+  await expect(changer.locator('input[type=radio][value=auto]')).toBeChecked();
+  const focused = () => page.evaluate(() => {
+    let a = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return a?.matches('input[type=radio]') ? `radio:${a.value}` : a?.id || a?.tagName.toLowerCase();
+  });
+
+  // From the hex field, Tab passes the three sliders, then the mode group once, at its checked mode; the next Tab leaves
+  // the group and the menu, which closes, so no other mode is a stop.
+  const tabToModes = async () => {
+    await changer.locator('#color-input').focus();
+    for (const stop of ['hue-slider', 'chroma-slider', 'tone-slider', 'radio:auto']) {
+      await page.keyboard.press('Tab');
+      await expect.poll(focused).toBe(stop);
+    }
+  };
+  await tabToModes();
+  await page.keyboard.press('Tab');
+  await expect(changer).toHaveCount(0);
+
+  // Back to the group: the arrow keys move the selection and focus, and the choice is saved and applied.
+  await host.locator('#theme-button').click();
+  await expect(changer.locator('input[type=radio][value=auto]')).toBeChecked();
+  await tabToModes();
+  const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key))?.mode, KEY);
+  await page.keyboard.press('ArrowRight');
+  await expect(changer.locator('input[type=radio][value=light]')).toBeChecked();
+  expect(await focused()).toBe('radio:light');
+  expect(await saved()).toBe('light');
+  await page.keyboard.press('ArrowLeft');
+  await expect(changer.locator('input[type=radio][value=auto]')).toBeChecked();
+  await page.keyboard.press('ArrowLeft');
+  await expect(changer.locator('input[type=radio][value=dark]')).toBeChecked();
+  expect(await focused()).toBe('radio:dark');
+  expect(await saved()).toBe('dark');
+  await expect.poll(() => page.evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
+  expect(outside).toEqual([]);
+});
+
 test('the theme script fails safe: tampered storage is ignored, and blocked storage keeps a choice for the page', async ({ context }) => {
   await serveSite(context);
   const page = await context.newPage();
