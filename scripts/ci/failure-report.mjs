@@ -63,39 +63,45 @@ export const MAX_DECODE = 4;
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
 // Slash lookalikes (an open list: Node and Playwright print none of them).
 const SLASHES = /[\u2044\u2215\u29f8\u29f9\uff0f\uff3c]/g;
-// JavaScript and JSON escapes, undone in one left-to-right pass so an escaped backslash is never read as the start of
-// another escape.
-const ESCAPE = /\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2})|([nrtbf])|([/\\"']))/gi;
+// JavaScript and JSON escapes (lower-case letters, as both spell them), undone in one left-to-right pass so an escaped
+// backslash is never read as the start of another escape.
+const ESCAPE = /\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([nrtbf])|([/\\"']))/g;
 const SIMPLE = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
 const ENTITIES = { sol: '/', bsol: '\\', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', period: '.', lowbar: '_' };
 const utf8 = new TextDecoder('utf-8', { fatal: true });
-function decodeOnce(s) {
-  let t = s.replace(INVISIBLE, '').normalize('NFKC').replace(SLASHES, c => ('\u29f9\uff3c'.includes(c) ? '\\' : '/'));
-  t = t.replace(ESCAPE, (m, a, b, c, simple, literal) => {
+// One round of decoding, as the output of each of its steps in turn (characters, escapes, %, entities): a value that
+// needed escaping and also holds a % or entity run is itself only between two steps.
+function decodeSteps(s) {
+  const steps = [s.replace(INVISIBLE, '').normalize('NFKC').replace(SLASHES, c => ('\u29f9\uff3c'.includes(c) ? '\\' : '/'))];
+  steps.push(steps.at(-1).replace(ESCAPE, (m, a, b, c, simple, literal) => {
     if (literal) return literal;
-    if (simple) return SIMPLE[simple.toLowerCase()] ?? m;
+    if (simple) return SIMPLE[simple];
     const n = parseInt(a ?? b ?? c, 16);
     return n <= 0x10ffff ? String.fromCodePoint(n) : m;
-  });
-  t = t.replace(/(?:%[0-9a-f]{2})+/gi, m => {
+  }));
+  steps.push(steps.at(-1).replace(/(?:%[0-9a-f]{2})+/gi, m => {
     try { return utf8.decode(Uint8Array.from(m.slice(1).split('%'), h => parseInt(h, 16))); } catch { throw new Error('ambiguous'); }
-  });
-  return t.replace(/&#x([0-9a-f]{1,6});?|&#(\d{1,7});?|&([a-z]+);/gi, (m, h, d, name) => {
+  }));
+  steps.push(steps.at(-1).replace(/&#x([0-9a-f]{1,6});?|&#(\d{1,7});?|&([a-z]+);/gi, (m, h, d, name) => {
     if (name) return ENTITIES[name.toLowerCase()] ?? m;
     const n = h ? parseInt(h, 16) : Number(d);
     return n <= 0x10ffff ? String.fromCodePoint(n) : m;
-  });
+  }));
+  return steps;
 }
-// A string and its decoded forms, or null when its encoding is ambiguous or nested deeper than MAX_DECODE.
+// A string and its decoded forms (every step's output of every round), or null when its encoding is ambiguous or nested
+// deeper than MAX_DECODE rounds.
 export function decodedForms(s) {
   const forms = [s];
+  let current = s;
   try {
     for (let i = 0; i < MAX_DECODE; i += 1) {
-      const next = decodeOnce(forms.at(-1));
-      if (next === forms.at(-1)) return forms;
-      forms.push(next);
+      const steps = decodeSteps(current);
+      if (steps.at(-1) === current) return forms;
+      for (const step of steps) if (step !== forms.at(-1)) forms.push(step);
+      current = steps.at(-1);
     }
-    return decodeOnce(forms.at(-1)) === forms.at(-1) ? forms : null;
+    return decodeSteps(current).at(-1) === current ? forms : null;
   } catch { return null; }
 }
 // Every string of a staged report, with each test's title path joined (a value split across describe titles).

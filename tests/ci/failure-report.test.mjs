@@ -229,6 +229,14 @@ test('an escaped, encoded or split runner path or credential is withheld and cle
     for (const [label, value] of [['a \\u and four hex digits', `pw\\u0041${rand()}`], ['a \\x and two hex digits', `pw\\x41${rand()}`]]) {
       await withheld(`a credential with ${label}, its backslash escaped`, message(`Error: Received string: ${JSON.stringify(value)}`), 'credential value', { NPM_TOKEN: value });
     }
+    // A value that needs JSON escaping and also holds a % or entity run: checked between the escape and the next step.
+    for (const [label, value] of [['a quote and %20', `pa"ss%20${rand()}`], ['a backslash and %41', `pa\\ss%41${rand()}`],
+      ['a quote and &amp;', `pa"ss&amp;${rand()}`], ['a newline and %2B', `pa\nss%2B${rand()}`]]) {
+      await withheld(`a credential with ${label} in a received string`, message(`Error: Received string: ${JSON.stringify(value)}`), 'credential value', { NPM_TOKEN: value });
+    }
+    // Only the escapes JavaScript and JSON spell, in lower case.
+    assert.deepEqual(decodedForms('\\N \\B \\X41'), ['\\N \\B \\X41']);
+    assert.ok(decodedForms('\\u00E9').includes('\u00e9'), 'hex digits in either case');
     for (const [label, ws] of [['newline', '\n'], ['tab', '\t'], ['carriage return', '\r']]) {
       const value = `pw${ws}${rand()}`;
       await withheld(`a credential with a ${label} in a JSON string`, message(`Error: ${JSON.stringify(value)}`), 'credential value', { NPM_TOKEN: value });
