@@ -22,7 +22,7 @@ export default defineConfig({
   fullyParallel: true,
   // Hangs fail fast: a stuck test fails after 45 s and the whole run stops at 28 min, before scripts/verify-product.mjs
   // kills the browser step at 30 min, so Playwright still writes its JSON report.
-  workers: process.env.CI ? 2 : undefined,
+  workers: process.env.CI ? 3 : undefined,
   timeout: 45000,
   globalTimeout: 28 * 60 * 1000,
   reporter: 'list',
