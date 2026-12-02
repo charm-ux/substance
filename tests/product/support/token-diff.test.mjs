@@ -54,6 +54,18 @@ test('diffStyles lists every differing property and missing part, and nothing fo
   assert.deepEqual(changedProperties(a, { ...a, host: { color: 'red', height: '7px' } }), ['host.height']);
 });
 
+test('changedProperties compares a url(#id) reference without its id, and diffStyles keeps it exact', () => {
+  const before = { circle: { 'mask-image': 'url("#cutout3")', fill: 'red' } };
+  const renumbered = { circle: { 'mask-image': 'url("#cutout4")', fill: 'red' } };
+  assert.deepEqual(changedProperties(before, renumbered), []);
+  assert.deepEqual(changedProperties(before, { circle: { 'mask-image': 'url(#cutout9)', fill: 'blue' } }), ['circle.fill']);
+  // Anything else in the value still counts, and so does a change between url() and none or an external url.
+  assert.deepEqual(changedProperties(before, { circle: { 'mask-image': 'none', fill: 'red' } }), ['circle.mask-image']);
+  assert.deepEqual(changedProperties(before, { circle: { 'mask-image': 'url("a.svg#cutout3")', fill: 'red' } }),
+    ['circle.mask-image']);
+  assert.equal(diffStyles(before, renumbered).length, 1);
+});
+
 const result = over => ({ state: 'default', token: '--md-x', value: '7px', defaults: [], overridden: [], effect: ['host.height'], ...over });
 const states = ['default', 'inset'];
 

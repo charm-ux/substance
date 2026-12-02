@@ -94,9 +94,15 @@ export function assessTokenDiff(result, { noEffect = {}, states = [] } = {}) {
   return problems;
 }
 
-// The `part.property` names whose values differ between two snapshots of the same library.
+// The `part.property` names whose values differ between two snapshots of the same library. A reference to an element
+// in the document, `url(#id)`, is compared without its id: in a state with an interaction the two snapshots come from
+// separate renders (see snapshot), and an element that numbers its ids per instance (md-radio's mask, `cutout${n}`)
+// gives each render its own; no token changes an id. Between the two libraries (diffStyles) values stay exact.
+const withoutLocalIds = snapshot => Object.fromEntries(Object.entries(snapshot).map(([part, style]) => [part,
+  style && Object.fromEntries(Object.entries(style).map(([property, value]) =>
+    [property, value.replace(/url\(\s*(["']?)#[^"')]*\1\s*\)/g, 'url(#)')]))]));
 export function changedProperties(before, after) {
-  return diffStyles(before, after).map(d => `${d.part}.${d.property}`);
+  return diffStyles(withoutLocalIds(before), withoutLocalIds(after)).map(d => `${d.part}.${d.property}`);
 }
 
 // Validates a component description and returns its states in order. Throws on anything malformed.
