@@ -98,6 +98,18 @@ workflow and its coverage gate are documented here as the remaining gates land.
     every matched quirk against both libraries.
   - Negative controls are permanent tests on fixtures (`tests/product/fixtures/`, plain browser modules that register a
     deliberately wrong subclass of the class-only entry), never edits to the component.
+  - Add the component to `tests/product/components.json`: its name (the spec files' prefix and the docs page's name)
+    and the Substance sources its specs load in the page (from its spec and diff files, the product modules they import,
+    also another component's, and the fixtures they name), each a source directory or one module path without `.js`
+    (for example `"list": ["list", "divider/divider", "icon/icon", "labs/item"]`). A pull request's CI run uses it to
+    run only the affected specs (see "Affected-only product runs"), and `tests/ci/select-specs.test.mjs` requires the
+    entries to be exactly what the specs load. A spec or diff module names a Substance module only through
+    `substanceUrl` from `support/fixtures.mjs`, imported by that name and called with a string literal or a literal
+    array of them written in the call (`substanceUrl('divider/divider')`, `substanceUrl(['list/list', 'list/list-item'])`,
+    module paths without `.js`); a fixture only by a literal import (`import '/lib/substance/radio/class.js'`). Name
+    each fixture by a string literal (its file name). Any other mention of the library path in `tests/product` (a
+    literal URL, a concatenation, the base as a value, a template, a comment), a renamed or namespace import of the
+    helper, a call with any other argument, or a fixture no spec names makes every pull request run every spec.
 - Document what the component's Material docs page documents (`inventory/docs-contract.json`, see "Docs contract"):
   in the class JSDoc, `@fires {<type>} <name> - <description>` for every event with the page's type text exactly,
   `@slot - <description>` for the default slot and `@slot <name> - ...` for each named slot, `@csspart <name> - ...`
@@ -374,7 +386,9 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   CI builds once and runs each engine in Playwright shards (eight for
   Firefox, whose run is the longest, six for Chromium and WebKit: twenty jobs,
   which fit the organisation's concurrent-job limit at once; raise the counts
-  before a shard nears the 28-minute global timeout) plus the
+  in `scripts/ci/product-matrix.mjs` before a shard nears the 28-minute global
+  timeout; a pull request runs only its affected specs, in fewer shards, see
+  "Affected-only product runs") plus the
   upstream gate as separate jobs (`.github/workflows/product.yml`), through
   `verify:product --stage build|browser|upstream|evidence`; locally, run
   `verify:product` without arguments. The browser and upstream jobs run in the
@@ -509,8 +523,9 @@ range, and only for one exact head:
   even when its PR range was approved. The owner decides how to land it (for example
   by splitting it); agents stop and report.
 - A post-merge run on `main` has no approval channel, so an approved range over
-  1,000 entries fails there too. It does not gate Pages, which scans full history,
-  and clears on the next push to `main` (a small range again).
+  1,000 entries fails there too. Pages deploys only after a successful CI run of
+  the push to `main`, so that commit is not deployed; the failure clears on the
+  next push to `main` (a small range again), whose successful run deploys.
 - The pre-push hook reports every failure as `hook: required check failed`. To see
   whether it was exit 3, run `node scripts/security/git-privacy.mjs pre-push origin`
   (or `history origin/main..HEAD`) explicitly.
@@ -739,8 +754,12 @@ block. CI runs on pushes to `main`, on PRs and on merge-queue `merge_group` even
 A push to `main` runs the source checks only (`verify` and `security`): the queue's
 `merge_group` run already tested exactly that commit (its head is the commit that lands),
 and Pages deploys that run's output. There `product` and `site` are skipped, and
-`required` passes only if `verify` and `security` succeeded and `product` and `site`
-were skipped. A merge group always runs every job.
+`required` passes only if `verify` and `security` succeeded, `product` and `site`
+were skipped, and this repository's merge queue into `main` has a successful CI run
+for that exact commit (`required` lists this workflow's `merge_group` runs for the
+commit and prints the one it found; none, or an unreadable listing, blocks). A commit
+that reached `main` without the queue was never product-tested, so its push run fails.
+A merge group always runs every job, and every product spec.
 The other exception is a PR title or body edit, which changes neither head nor base.
 There every analysis job is skipped and `required` repeats the result of an earlier
 run. A PR run's name records its PR number, base branch and mode:
@@ -790,6 +809,77 @@ only once the base has it; an older base ignores the variable and downloads once
 The other downloads in CI are pinned by version but not by our own checksum: Node
 (`setup-node`), pnpm (`pnpm/action-setup`) and npm packages (lockfile integrity).
 The browser jobs' container image is pinned by digest (next section).
+
+### Affected-only product runs
+
+A pull request's full CI run passes its base to the product workflow, which runs only the product specs its change can
+affect. The selection decides only how many browser shards run and which specs they run: the build, both upstream jobs,
+`verify`, `security` and `site` always run in full, and the merge queue, which tests exactly the commit that lands on
+`main`, always runs every spec in every shard. So a selection that misses something can let a pull request look green,
+but never lets it land.
+
+- `scripts/ci/select-specs.mjs` lists the paths changed between the head and its merge base with the pull request's base
+  and maps each one. It runs from the base commit's copy (the build job checks the base out separately), so a pull request
+  cannot change the rules that select its own specs; a base without the script runs every spec.
+- The component map, `tests/product/components.json`, is data in the head (a new component adds its entry). It must be
+  closed and exact: every product spec belongs to one component or to the always-run set, each component's entries cover
+  exactly the Substance modules its specs load (from its spec and diff files, the product modules they import and the
+  fixtures they name), each of those loads resolves to a module, and every fixture is named by a spec
+  (`tests/ci/select-specs.test.mjs`; the selector checks it again and runs every spec when it fails).
+- Because a pull request edits the map it is selected by, the head's map may only add entries to the merge base's. Every
+  spec runs if an entry the base has is changed, reordered or removed, if the base's keys change order, or if the base has
+  no readable map. A component new to the map may claim only what the change adds: added files (its specs, its docs page,
+  added sources its specs reach) and its own new map and tolerance entries. It may also load sources the base has while
+  the change leaves them alone: if the change modifies any source its specs reach (a loaded module or one of its imports)
+  or any file under one of its directory entries, every spec runs. A file or entry the base already has, claimed by a
+  new component, runs every spec. So a pull request that changes what an existing component loads (and so its
+  entry) runs every spec.
+- Ownership follows what a component's specs actually load, never directory membership. A component claims its spec and
+  diff files, every product module its specs import (another component's too), the fixtures they name, its docs page
+  and the examples they import, its tolerance entry in `tests/product/visual-diff.config.json`, its map entry, and every
+  Substance module those load by URL together with everything that module imports. A path claimed by exactly one
+  component selects that component's specs, so a product module or fixture that two components' specs load, and a
+  source both reach, runs every spec.
+- Every spec runs for a path claimed by no component or by more than one (for example `field/`, which the field, text
+  field, select and chip specs all reach), for a deleted file, for `internal/`, `labs/` and `testing/` sources, `inventory/`,
+  `tests/product/support/`, the Playwright config, and for any path the selector does not know (package manifests, the
+  lockfile, configs, `.github/`, `scripts/`, the docs shell). An added source file is the exception, also under a shared
+  directory: a new file can change only the modules that import it, so it is claimed through the import graph like any
+  source file, and one reached by no component (an orphan, also inside a component's directory) or by more than one still
+  runs every spec.
+- The one orphan that does not: an added `harness.ts`, the upstream tests' helper, which no product spec loads. It is
+  claimed by its component only if it is outside the shared roots (`internal/`, `labs/`, `testing/`, whatever the map
+  says), inside the component's own directory (a top-level directory entry of exactly
+  one component), that component is claimed by another path of the change or is new to the map, no source module
+  imports it other than another harness (also through harnesses), and no docs or product file names it; its only
+  consumers are then the upstream tests, which always run in full. A harness anywhere else, a modified or deleted
+  harness, and a new module only a harness imports run every spec.
+- Selected by nothing (the always-run specs still run): `.changeset/*.md` (not `config.json`), `tests/api/`,
+  `tests/upstream/`, `tests/product/events.json` and `provenance.json`, which no product spec reads; the registration files
+  `src/all.ts`, `src/common.ts` and the docs navigation (`packages/docs/pages/index.ts`), because product pages load each
+  component module by its own path, unbundled (`/lib/substance/<dir>/<module>.js`, `support/serve.mjs`), never through
+  these; and the custom elements manifest configuration, only while it writes nothing but `custom-elements.json`, which
+  no product spec reads. A test proves that no product spec, source or docs module names any of these files in an import
+  or string literal, and runs the analyzer to prove the configuration's only output. The configuration counts as
+  registration only while its imports are exactly today's, its default export is an object literal of today's options,
+  no key in it is computed or spread, no name or string in it is an output option, and it calls no file, process or
+  reflection API; anything else (a React-wrapper plugin writing `dist/react`, an output directory, also as a computed
+  key, a file write) runs every spec. The docs site reads
+  neither the manifest nor these files; whatever it renders is checked by `docs-site.spec.mjs`.
+- `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
+- A runtime backstop checks the map in every browser run, so in every run that tests every spec (every merge queue run):
+  `tests/product/support/fixtures.mjs` records the Substance modules each test requests from the harness origin, and
+  `verify:product` then runs `scripts/ci/runtime-loads.mjs`, which fails the run (it is not a fallback to every spec)
+  when a spec requested a module its `components.json` entry does not reach, naming the spec, the module and the entry.
+  The always-run specs are exempt. Each test runs in a fresh browser context (no shared page, context, hook or storage
+  state; the handler answers `no-store`), so no cached module hides a request. Its canary, `tests/product/support/switch.canary.mjs` (run alone, once per engine,
+  in the first shard of a CI run and in a local run), loads switch and then `radio/radio.js` by a URL the page builds;
+  the check must name that request, or the run fails. `tests/ci/runtime-loads.test.mjs` tests the checker and the fresh contexts.
+- `scripts/ci/product-matrix.mjs` sizes the matrix from Playwright's test list: per engine, no shard runs more tests than
+  a shard of the full run, none fewer than `verify:product`'s minimum, and at least one runs, so the matrix is never
+  empty. The job names keep their form (`browser (<engine>, shard <i> of <n>)`), and `required` checks the `product` job
+  as before. `verify:product --specs` passes the list to Playwright and fails a shard whose report holds a test from
+  any other file. The build job's log prints each changed path's effect and the selection.
 
 ### Playwright container image
 

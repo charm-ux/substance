@@ -5,7 +5,7 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/button.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'button';
 
@@ -13,7 +13,7 @@ export const VARIANTS = ['elevated', 'filled', 'filled-tonal', 'outlined', 'text
 
 export const entries = {
   material: VARIANTS.map(v => `${MATERIAL}button/${v}-button.js`),
-  substance: VARIANTS.map(v => `${SUBSTANCE}button/${v}-button.js`),
+  substance: substanceUrl(['button/elevated-button', 'button/filled-button', 'button/filled-tonal-button', 'button/outlined-button', 'button/text-button']),
 };
 
 // An icon in the icon slot (any element works; the docs use an <svg>).

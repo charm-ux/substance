@@ -7,14 +7,14 @@
 // linear buffer, whose dots move) run infinite animations, which the harness leaves running, so two pages read at two
 // moments would differ. `frozenDiff` below reads those: it pauses every infinite animation in both libraries at the same
 // moments (MOMENTS) and compares each moment, so the keyframes, and the four-colour tokens only they read, are diffed too.
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 import { changedProperties, diffStyles, PART_READS_PER_TEST, tokensFromInventory } from './support/token-diff.mjs';
 
 export const PAGE = 'progress';
 
 export const entries = {
-  circular: { material: [`${MATERIAL}progress/circular-progress.js`], substance: [`${SUBSTANCE}progress/circular-progress.js`] },
-  linear: { material: [`${MATERIAL}progress/linear-progress.js`], substance: [`${SUBSTANCE}progress/linear-progress.js`] },
+  circular: { material: [`${MATERIAL}progress/circular-progress.js`], substance: [substanceUrl('progress/circular-progress')] },
+  linear: { material: [`${MATERIAL}progress/linear-progress.js`], substance: [substanceUrl('progress/linear-progress')] },
 };
 
 // Both libraries, for the visual differential and the API checks that need both elements.

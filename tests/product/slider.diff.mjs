@@ -1,13 +1,13 @@
 // md-slider as the differential specs see it: its entry modules in each library, the parts whose computed styles the
 // token diff compares, the states it is rendered in, its public tokens, and the examples of its docs page.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'slider';
 
 export const entries = {
   material: [`${MATERIAL}slider/slider.js`],
-  substance: [`${SUBSTANCE}slider/slider.js`],
+  substance: substanceUrl(['slider/slider']),
 };
 
 // Each slider sits 48px from the stage's corner, so the pointer the harness parks at (0, 0) between states is not over

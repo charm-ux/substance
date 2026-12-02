@@ -3,7 +3,7 @@
 // navigation, pointer selection and focus use real input. The registration checks at the end cover the Substance rules
 // (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './menu.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const MODULES = [['md-menu', 'MdMenu', 0], ['md-menu-item', 'MdMenuItem', 1], ['md-sub-menu', 'MdSubMenu', 2]];
@@ -1014,10 +1014,10 @@ test('Substance: importing a menu module when its tag is already defined keeps t
 
 test('Substance: menu/class.js exports MdMenu, MdMenuItem and MdSubMenu and defines none of their tags', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/menu/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(), defined: ['md-menu', 'md-menu-item', 'md-sub-menu'].filter(t => customElements.get(t)),
       named: Object.entries(module).map(([k, v]) => k === v.name) };
-  });
+  }, substanceUrl('menu/class'));
   expect(result).toEqual({ exports: ['MdMenu', 'MdMenuItem', 'MdSubMenu'], defined: [], named: [true, true, true] });
 });

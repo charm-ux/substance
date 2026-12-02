@@ -2,7 +2,7 @@
 // same engine and run, and expects the same, stated result from both. The registration checks at the end cover the
 // Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './slider.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -686,9 +686,9 @@ test('Substance: importing slider/slider.js when md-slider is already defined ke
 
 test('Substance: slider/class.js exports MdSlider and defines no slider', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/slider/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module), defined: Boolean(customElements.get('md-slider')), named: module.MdSlider.name };
-  });
+  }, substanceUrl('slider/class'));
   expect(result).toEqual({ exports: ['MdSlider'], defined: false, named: 'MdSlider' });
 });
