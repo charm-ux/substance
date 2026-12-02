@@ -4,21 +4,21 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/chip.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
 import { probeFor, tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'chip';
 
 export const MODULES = ['assist-chip', 'chip-set', 'filter-chip', 'input-chip', 'suggestion-chip'];
 export const entries = {
   material: MODULES.map(m => `${MATERIAL}chips/${m}.js`),
-  substance: MODULES.map(m => `${SUBSTANCE}chips/${m}.js`),
+  substance: substanceUrl(['chips/assist-chip', 'chips/chip-set', 'chips/filter-chip', 'chips/input-chip', 'chips/suggestion-chip']),
 };
 
 // The examples also use <md-outlined-text-field> and <md-icon>, which both libraries have: each page loads its own
 // library's.
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}textfield/outlined-text-field.js`, `${MATERIAL}icon/icon.js`],
-  substance: [...entries.substance, `${SUBSTANCE}textfield/outlined-text-field.js`, `${SUBSTANCE}icon/icon.js`],
+  substance: [...entries.substance, substanceUrl('textfield/outlined-text-field'), substanceUrl('icon/icon')],
 };
 
 // The chips with tokens; md-chip-set reads none.

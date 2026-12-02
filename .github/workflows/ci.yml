@@ -148,11 +148,14 @@ jobs:
   # Builds once, then every engine in its shards (Firefox eight, the others six) and the upstream gate, each on that same output (product.yml).
   # Not on a push to main: the merge queue already tested exactly that commit (a merge group run's head is the commit
   # that lands on main), and Pages deploys that run's output (pages.yml). A push to main runs the source checks only.
+  # A pull request passes its base, so the browser shards run only the product specs its change can affect; a merge
+  # group passes none and runs every spec.
   product:
     if: ${{ github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base) }}
     uses: ./.github/workflows/product.yml
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
 
   # Runs only when every product job succeeded: records the tested-bytes evidence for the build output they all checked,
   # then verifies site preparation (notices, allowlist, scans) on every PR and merge group. In a merge group it then shares
@@ -237,7 +240,9 @@ jobs:
           retention-days: 7
 
   # Always runs. Ordinarily every expected job must have succeeded. On a push to main (source checks only) verify and
-  # security must have succeeded and product and site must have been skipped. On a title or body edit (the analysis jobs are
+  # security must have succeeded, product and site must have been skipped, and this repository's merge queue into main
+  # must have a successful CI run for that exact commit (listed through the API; none, or an unreadable listing,
+  # blocks): a commit that bypassed the queue was never product-tested, so its push run fails. On a title or body edit (the analysis jobs are
   # skipped) it instead repeats the newest full run of this workflow for the same head, PR and base branch, chosen by
   # run number (creation order), never by completion time: it passes only when that run completed successfully, so a
   # pending or failed newer run blocks and repeat runs are never evidence. Listing runs needs `actions: read`.
@@ -258,6 +263,8 @@ jobs:
           SUBSTANCE_CI_NEEDS: ${{ toJSON(needs) }}
           SUBSTANCE_CI_CARRY: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base && 'true' || '' }}
           SUBSTANCE_CI_SOURCE_ONLY: ${{ github.event_name == 'push' && 'true' || '' }}
+          SUBSTANCE_CI_SHA: ${{ github.event_name == 'push' && github.sha || '' }}
+          SUBSTANCE_CI_REPO: ${{ github.repository }}
           SUBSTANCE_CI_HEAD: ${{ github.event.pull_request.head.sha }}
           SUBSTANCE_CI_PR: ${{ github.event.pull_request.number }}
           SUBSTANCE_CI_BASE: ${{ github.event.pull_request.base.ref }}
@@ -271,6 +278,12 @@ jobs:
             gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SUBSTANCE_CI_HEAD&event=pull_request&per_page=100" > "$SUBSTANCE_CI_PRIOR" 2> "$RUNNER_TEMP/required-prior.log" || : > "$SUBSTANCE_CI_PRIOR"
           fi
           export SUBSTANCE_CI_PRIOR
+          SUBSTANCE_CI_QUEUE=
+          if [ "$SUBSTANCE_CI_SOURCE_ONLY" = true ]; then
+            SUBSTANCE_CI_QUEUE="$RUNNER_TEMP/required-queue.json"
+            gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha=$SUBSTANCE_CI_SHA&per_page=100" > "$SUBSTANCE_CI_QUEUE" 2> "$RUNNER_TEMP/required-queue.log" || : > "$SUBSTANCE_CI_QUEUE"
+          fi
+          export SUBSTANCE_CI_QUEUE
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
             let good = false;
@@ -292,7 +305,15 @@ jobs:
                 good = valid && named && jobs.every(k => n[k]?.result === "skipped")
                   && latest?.status === "completed" && latest.conclusion === "success";
               } else if (process.env.SUBSTANCE_CI_SOURCE_ONLY === "true") {
-                good = named && ["security", "verify"].every(k => n[k]?.result === "success")
+                const { SUBSTANCE_CI_SHA: sha, SUBSTANCE_CI_REPO: repo } = process.env;
+                const valid = /^[0-9a-f]{40}$/.test(sha) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo);
+                const queued = JSON.parse(readFileSync(process.env.SUBSTANCE_CI_QUEUE, "utf8")).workflow_runs
+                  .find(r => Number.isSafeInteger(r.id) && r.path === ".github/workflows/ci.yml" && r.event === "merge_group"
+                    && r.head_sha === sha && typeof r.head_branch === "string" && r.head_branch.startsWith("gh-readonly-queue/main/")
+                    && r.repository?.full_name === repo && r.head_repository?.full_name === repo
+                    && r.status === "completed" && r.conclusion === "success");
+                if (valid && queued) console.log(`required: merge queue run ${queued.id}`);
+                good = valid && Boolean(queued) && named && ["security", "verify"].every(k => n[k]?.result === "success")
                   && ["product", "site"].every(k => n[k]?.result === "skipped");
               } else {
                 good = named && jobs.every(k => n[k]?.result === "success");

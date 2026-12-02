@@ -2,7 +2,7 @@
 // same engine and run, and expects the same, stated result from both. The registration checks at the end cover the
 // Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './radio.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -472,10 +472,10 @@ test('a label selects the radio and lists in labels, whether it names it with fo
 test('ARIA: the host is a radio by its ElementInternals, whose aria-checked follows checked; aria-label stays on the host', async ({ openPair }) => {
   const pages = await openPair(pair);
   const results = [];
-  for (const [page, lib] of [[pages.reference, '/lib/material/'], [pages.candidate, '/lib/substance/']]) {
-    results.push(await page.evaluate(async lib => {
+  for (const [page, url] of [[pages.reference, '/lib/material/labs/behaviors/element-internals.js'], [pages.candidate, substanceUrl('labs/behaviors/element-internals')]]) {
+    results.push(await page.evaluate(async url => {
       await window.harnessReady;
-      const { internals } = await import(`${lib}labs/behaviors/element-internals.js`);
+      const { internals } = await import(url);
       const stage = document.createElement('div');
       document.body.replaceChildren(stage);
       stage.innerHTML = '<md-radio name="g" aria-label="First" checked></md-radio><md-radio name="g" aria-label="Second"></md-radio>';
@@ -488,7 +488,7 @@ test('ARIA: the host is a radio by its ElementInternals, whose aria-checked foll
       radios[1].checked = true;
       await Promise.all(radios.map(el => el.updateComplete));
       return { before, after: state() };
-    }, lib));
+    }, url));
   }
   expect(results[0]).toEqual({
     before: [['radio', 'true', null, 'First', 'First'], ['radio', 'false', null, 'Second', 'Second']],
@@ -563,9 +563,9 @@ test('Substance: importing radio/radio.js when md-radio is already defined keeps
 
 test('Substance: radio/class.js exports MdRadio and defines no radio', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/radio/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module), defined: Boolean(customElements.get('md-radio')), named: module.MdRadio.name };
-  });
+  }, substanceUrl('radio/class'));
   expect(result).toEqual({ exports: ['MdRadio'], defined: false, named: 'MdRadio' });
 });

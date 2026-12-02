@@ -3,7 +3,7 @@
 // Pointer selection, keyboard navigation, typeahead and focus use real input. The registration checks at the end cover
 // the Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './select.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const MODULES = [['md-filled-select', 'MdFilledSelect', 0], ['md-outlined-select', 'MdOutlinedSelect', 1],
@@ -938,12 +938,12 @@ test('Substance: importing a select module when its tag is already defined keeps
 
 test('Substance: select/class.js exports MdFilledSelect, MdOutlinedSelect and MdSelectOption and defines none of their tags', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/select/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(),
       defined: ['md-filled-select', 'md-outlined-select', 'md-select-option'].filter(t => customElements.get(t)),
       named: Object.entries(module).map(([k, v]) => k === v.name) };
-  });
+  }, substanceUrl('select/class'));
   expect(result).toEqual({ exports: ['MdFilledSelect', 'MdOutlinedSelect', 'MdSelectOption'], defined: [],
     named: [true, true, true] });
 });

@@ -5,7 +5,7 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/text-field.md (Apache-2.0,
 // Copyright Google LLC), in page order; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'text-field';
 
@@ -13,7 +13,7 @@ export const VARIANTS = ['filled', 'outlined'];
 
 export const entries = {
   material: VARIANTS.map(v => `${MATERIAL}textfield/${v}-text-field.js`),
-  substance: VARIANTS.map(v => `${SUBSTANCE}textfield/${v}-text-field.js`),
+  substance: substanceUrl(['textfield/filled-text-field', 'textfield/outlined-text-field']),
 };
 
 // Leading and trailing icons (any element works; the docs page uses <md-icon>).

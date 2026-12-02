@@ -87,6 +87,14 @@ esac
     copyFileSync(path.join(realRoot, 'scripts/site/pinned-asset.mjs'), path.join(dir, 'scripts/site/pinned-asset.mjs'));
     mkdirSync(path.join(dir, 'scripts/ci'));
     copyFileSync(path.join(realRoot, 'scripts/ci/build-output.mjs'), path.join(dir, 'scripts/ci/build-output.mjs'));
+    // Stand-in for the runtime load check (tests/ci/runtime-loads.test.mjs tests the real one): records its call and
+    // passes, unless FAKE_LOADS names the mode that fails.
+    writeFileSync(path.join(dir, 'scripts/ci/runtime-loads.mjs'), `import { appendFileSync } from 'node:fs';
+const [mode, , count] = process.argv.slice(2);
+appendFileSync('loads.log', mode + ' ' + count + '\\n');
+process.stdout.write('runtime-loads: ' + mode + (process.env.FAKE_LOADS === mode ? ' failed' : ' passed') + '\\n');
+process.exitCode = process.env.FAKE_LOADS === mode ? 1 : 0;
+`);
     copyFileSync(path.join(realRoot, 'scripts/product-summary.mjs'), path.join(dir, 'scripts/product-summary.mjs'));
     copyFileSync(path.join(realRoot, 'scripts/upstream-conformance.mjs'), path.join(dir, 'scripts/upstream-conformance.mjs'));
     mkdirSync(path.join(dir, 'scripts/security'));
@@ -94,7 +102,7 @@ esac
     mkdirSync(path.join(dir, 'security'));
     copyFileSync(path.join(realRoot, 'security/policy.json'), path.join(dir, 'security/policy.json'));
     writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ packageManager: 'pnpm@9.15.9' }));
-    writeFileSync(path.join(dir, '.gitignore'), '.airig/\nnode_modules/\ncalls.log\n*.marker\npackages/docs/dist/\npackages/substance/dist/\npackages/substance/src/index.ts\npackages/substance/custom-elements.json\npackages/substance/THIRD_PARTY_NOTICES.md\npackages/docs/public/THIRD_PARTY_NOTICES.md\n');
+    writeFileSync(path.join(dir, '.gitignore'), '.airig/\nnode_modules/\ncalls.log\nloads.log\n*.marker\npackages/docs/dist/\npackages/substance/dist/\npackages/substance/src/index.ts\npackages/substance/custom-elements.json\npackages/substance/THIRD_PARTY_NOTICES.md\npackages/docs/public/THIRD_PARTY_NOTICES.md\n');
     await spawnAsync('git', ['init', '-q'], { cwd: dir });
     // The product-spec path: tests/product/ exists before the run (as it will once product specs exist).
     if (!setup?.noSpecs) {
@@ -161,7 +169,7 @@ esac
   *"@substance/docs run build"*) echo "build LITRO_BASE_PATH=[$LITRO_BASE_PATH]" >> calls.log; [ -f prefixed.marker ] || exit 1; touch generated.marker ;;
   *"@substance/docs run typecheck"*) echo "typecheck LITRO_BASE_PATH=[$LITRO_BASE_PATH]" >> calls.log; [ -f generated.marker ] || exit 1 ;;
   *"run test:upstream --no-build"*) echo upstream >> calls.log; [ -z "$UPSTREAM_FAIL" ] || exit 1 ;;
-  *"exec playwright"*) echo browser >> calls.log
+  *"exec playwright"*) if [ -n "$SUBSTANCE_PRODUCT_CANARY" ]; then echo canary >> calls.log; else echo browser >> calls.log; fi
     node -e 'const t=[];for(let i=0;i<8;i++)for(const p of ["chromium","firefox","webkit"])t.push({projectName:p,status:"expected",results:[{status:"passed"}]});
       require("fs").writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME,JSON.stringify({errors:[],suites:[{specs:t.map(x=>({tests:[x]}))}],
       stats:{startTime:new Date().toISOString(),expected:24,unexpected:0,flaky:0,skipped:0}}))' ;;
@@ -176,8 +184,28 @@ esac
       try {
         const out = await runCli(dir, false, inherited);
         assert.deepEqual(readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n'),
-          ['library', 'prefixed LITRO_BASE_PATH=[/substance]', 'build LITRO_BASE_PATH=[]', 'typecheck LITRO_BASE_PATH=[]', 'browser', 'upstream']);
-        assert.match(out, /tests 24, passed 24, failed 0, flaky 0, skipped 0\nverify:product: per engine chromium 8, firefox 8, webkit 8\nverify:product: upstream-conformance passed\nverify:product: passed \(Chromium, Firefox and WebKit\)\n/);
+          ['library', 'prefixed LITRO_BASE_PATH=[/substance]', 'build LITRO_BASE_PATH=[]', 'typecheck LITRO_BASE_PATH=[]', 'browser', 'canary', 'upstream']);
+        // The runtime load check on the run's 24 tests, then its canary on one test per engine.
+        assert.deepEqual(readFileSync(path.join(dir, 'loads.log'), 'utf8').trim().split('\n'), ['check 24', 'canary 3']);
+        assert.match(out, /tests 24, passed 24, failed 0, flaky 0, skipped 0\nverify:product: per engine chromium 8, firefox 8, webkit 8\nverify:product: runtime-loads: check passed\nverify:product: loads-canary passed\nverify:product: runtime-loads: canary passed\nverify:product: upstream-conformance passed\nverify:product: passed \(Chromium, Firefox and WebKit\)\n/);
+      } finally { cleanup(dir); }
+    });
+  }
+
+  // The runtime load check fails the run when a spec requested a module outside its entry, when its canary is not caught,
+  // and when the canary run itself fails; nothing after it runs, and no evidence is left.
+  for (const [label, env, shim, expected] of [
+    ['a spec requested a module its entry does not reach', { FAKE_LOADS: 'check' }, orderShim, /runtime-loads: check failed\nverify:product: blocked \(a spec requested a Substance module its components\.json entry does not reach\)\n$/],
+    ['the canary is not caught', { FAKE_LOADS: 'canary' }, orderShim, /runtime-loads: canary failed\nverify:product: blocked \(the runtime load check did not catch its canary\)\n$/],
+    ['the canary run fails', {}, orderShim.replace('then echo canary >> calls.log;', 'then echo canary >> calls.log; exit 1;'), /loads-canary failed; evidence retained in ignored scratch\nverify:product: blocked \(the runtime load check did not catch its canary\)\n$/],
+  ]) {
+    test(`CLI fails without evidence when ${label}`, async () => {
+      assert.ok(shim.includes('exec playwright'));
+      const dir = await fixture({ prepare: async d => { stubPlaywright(d); await gitInit(d); }, shim });
+      try {
+        assert.match(await runCli(dir, true, env), expected);
+        assert.ok(!readFileSync(path.join(dir, 'calls.log'), 'utf8').includes('upstream'));
+        assert.throws(() => readFileSync(path.join(dir, EVIDENCE)), /ENOENT/);
       } finally { cleanup(dir); }
     });
   }
@@ -396,6 +424,38 @@ esac
     ]) assert.throws(() => parseArgs(bad), /usage/, bad.join(' '));
   });
 
+  // A pull request's selection (scripts/ci/select-specs.mjs): browser stage only, distinct spec file names.
+  test('stage arguments: --specs is a browser stage\'s list of distinct spec file names', async () => {
+    const d = 'a'.repeat(64);
+    const browser = ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--expect-digest', d];
+    assert.deepEqual(parseArgs([...browser, '--specs', 'button.api.spec.mjs,docs-site.spec.mjs']),
+      { stage: 'browser', digest: d, engine: 'webkit', shard: '2/3', specs: ['button.api.spec.mjs', 'docs-site.spec.mjs'] });
+    assert.deepEqual(parseArgs([...browser, '--specs', 'x.spec.mjs']).specs, ['x.spec.mjs']);
+    for (const specs of ['', ',', 'a.spec.mjs,', 'a.spec.mjs,a.spec.mjs', '../a.spec.mjs', 'support/a.spec.mjs', 'A.spec.mjs', 'a.spec.js',
+      'a.test.mjs', '*.spec.mjs', 'a.spec.mjs b.spec.mjs', '.spec.mjs']) {
+      assert.throws(() => parseArgs([...browser, '--specs', specs]), /usage/, specs);
+    }
+    for (const other of [['--stage', 'build'], ['--stage', 'upstream', '--expect-digest', d], ['--stage', 'evidence', '--expect-digest', d], []]) {
+      assert.throws(() => parseArgs([...other, '--specs', 'a.spec.mjs']), /usage/, other.join(' '));
+    }
+    assert.throws(() => parseArgs([...browser, '--specs', 'a.spec.mjs', '--specs', 'b.spec.mjs']), /usage/);
+  });
+
+  test('a selection\'s report may hold only tests of the selected spec files', async () => {
+    const of = (...files) => ({ ...mk(0), stats: { ...mk(0).stats, expected: files.length },
+      suites: [{ specs: files.map(file => ({ file, tests: [{ projectName: 'webkit', status: 'expected', results: [{ status: 'passed' }] }] })) }] });
+    const eight = f => Array.from({ length: 8 }, (_, i) => f(i));
+    const specs = ['a.spec.mjs', 'b.spec.mjs'];
+    assert.equal(evaluateReport(of(...eight(i => specs[i % 2])), { startedAt, engines: ['webkit'], specs }).ok, true);
+    assert.equal(evaluateReport(of(...eight(() => 'a.spec.mjs')), { startedAt, engines: ['webkit'], specs }).ok, true);
+    for (const outside of ['c.spec.mjs', 'sub/a.spec.mjs', undefined]) {
+      const r = evaluateReport(of(...eight(i => (i === 3 ? outside : 'a.spec.mjs'))), { startedAt, engines: ['webkit'], specs });
+      assert.deepEqual([r.ok, r.reason], [false, 'tests outside the selected specs'], String(outside));
+    }
+    // Without a selection the file names are not checked.
+    assert.equal(evaluateReport(of(...eight(() => 'c.spec.mjs')), { startedAt, engines: ['webkit'] }).ok, true);
+  });
+
   test('a shard report counts only its own engine; a test of another engine fails it', async () => {
     const one = (n, engine = 'webkit') => ({ ...mk(0), stats: { ...mk(0).stats, expected: n },
       suites: [{ specs: Array.from({ length: n }, () => ({ tests: [{ projectName: engine, status: 'expected', results: [{ status: 'passed' }] }] })) }] });
@@ -409,7 +469,7 @@ esac
   });
 
   // Fake Playwright for the stages: records its arguments and reports eight passing tests of each requested project.
-  const stageShim = orderShim.replace(/ {2}\*"exec playwright"\*\)[\s\S]*?;;\n/, `  *"exec playwright"*) echo "browser $*" >> calls.log
+  const stageShim = orderShim.replace(/ {2}\*"exec playwright"\*\)[\s\S]*?;;\n/, `  *"exec playwright"*) echo "browser\${SUBSTANCE_PRODUCT_CANARY:+ canary} $*" >> calls.log
     node -e 'const ps=process.argv.slice(1).filter(a=>a.startsWith("--project=")).map(a=>a.slice(10));const t=[];for(let i=0;i<8;i++)for(const p of ps)t.push({projectName:p,status:"expected",results:[{status:"passed"}]});
       require("fs").writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME,JSON.stringify({errors:[],suites:[{specs:t.map(x=>({tests:[x]}))}],
       stats:{startTime:new Date().toISOString(),expected:t.length,unexpected:0,flaky:0,skipped:0}}))' -- "$@" ;;
@@ -428,7 +488,9 @@ esac
       rmSync(path.join(dir, 'calls.log'));
       const shard = await runCli(dir, false, {}, true, ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--expect-digest', digest]);
       assert.deepEqual(calls(dir).map(l => l.replace(/ --output \S+/, '')), ['browser exec playwright test -c tests/product/playwright.config.mjs --project=webkit --shard=2/3 --reporter=json']);
-      assert.match(shard, /tests 8, passed 8, failed 0, flaky 0, skipped 0\nverify:product: per engine webkit 8\nverify:product: passed \(webkit, shard 2\/3\)\n/);
+      assert.match(shard, /tests 8, passed 8, failed 0, flaky 0, skipped 0\nverify:product: per engine webkit 8\nverify:product: runtime-loads: check passed\nverify:product: passed \(webkit, shard 2\/3\)\n/);
+      // Not the first shard: the runtime load check, but not its canary.
+      assert.deepEqual(readFileSync(path.join(dir, 'loads.log'), 'utf8').trim().split('\n'), ['check 8']);
       assert.throws(() => readFileSync(path.join(dir, EVIDENCE)), /ENOENT/);
 
       rmSync(path.join(dir, 'calls.log'));
@@ -441,6 +503,38 @@ esac
       assert.throws(() => readFileSync(path.join(dir, 'calls.log')), /ENOENT/, 'the evidence stage runs nothing');
       const ev = JSON.parse(readFileSync(path.join(dir, EVIDENCE), 'utf8'));
       assert.deepEqual([ev.status, ev.files.map(f => f.rel)], ['passed', ['_litro/app.js', 'index.html']]);
+    } finally { cleanup(dir); }
+  });
+
+  test('CI stages: a shard of a selection runs Playwright on exactly the selected spec files, which must exist', async () => {
+    const specShim = stageShim.replace('echo "browser${SUBSTANCE_PRODUCT_CANARY:+ canary} $*" >> calls.log', 'echo "browser${SUBSTANCE_PRODUCT_CANARY:+ canary} $* specs=[$SUBSTANCE_PRODUCT_SPECS]" >> calls.log')
+      .replace('t.map(x=>({tests:[x]}))', 't.map(x=>({file:process.env.REPORT_FILE||process.env.SUBSTANCE_PRODUCT_SPECS.split(",")[0],tests:[x]}))');
+    assert.notEqual(specShim, stageShim);
+    const dir = await fixture({ prepare: async d => {
+      stubPlaywright(d);
+      writeFileSync(path.join(d, 'tests/product/other.spec.mjs'), '// another product spec\n');
+      await gitInit(d);
+    }, shim: specShim });
+    try {
+      const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
+      const shard = ['--stage', 'browser', '--engine', 'webkit', '--shard', '1/2', '--expect-digest', digest];
+      rmSync(path.join(dir, 'calls.log'));
+      assert.match(await runCli(dir, false, {}, true, [...shard, '--specs', 'example.spec.mjs']), /passed \(webkit, shard 1\/2\)/);
+      // The first shard also runs the runtime load check's canary, alone (no selection), on its engine.
+      assert.deepEqual(calls(dir).map(l => l.replace(/ --output \S+/, '')),
+        ['browser exec playwright test -c tests/product/playwright.config.mjs --project=webkit --shard=1/2 --reporter=json specs=[example.spec.mjs]',
+          'browser canary exec playwright test -c tests/product/playwright.config.mjs --project=webkit --reporter=json specs=[]']);
+      // Without --specs the variable is empty, so the config runs every spec, whatever the caller's shell holds.
+      rmSync(path.join(dir, 'calls.log'));
+      await runCli(dir, false, { SUBSTANCE_PRODUCT_SPECS: 'other.spec.mjs', REPORT_FILE: 'example.spec.mjs' }, true, shard);
+      assert.match(calls(dir)[0], / specs=\[\]$/);
+      // A test from a file outside the selection fails the shard.
+      rmSync(path.join(dir, 'calls.log'));
+      assert.match(await runCli(dir, true, { REPORT_FILE: 'other.spec.mjs' }, true, [...shard, '--specs', 'example.spec.mjs']), /blocked \(tests outside the selected specs\)/);
+      // A selected file that does not exist blocks before Playwright runs.
+      rmSync(path.join(dir, 'calls.log'));
+      assert.match(await runCli(dir, true, {}, true, [...shard, '--specs', 'example.spec.mjs,missing.spec.mjs']), /blocked \(a selected spec does not exist\)/);
+      assert.throws(() => readFileSync(path.join(dir, 'calls.log')), /ENOENT/);
     } finally { cleanup(dir); }
   });
 
