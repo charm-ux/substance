@@ -6,17 +6,12 @@
       "FabVariant",
       "MdBrandedFab",
       "MdFab",
-      "MdFilledIconButton",
-      "MdFilledTonalIconButton",
-      "MdIconButton",
-      "MdOutlinedIconButton",
       "MdPrimaryTab",
       "MdSecondaryTab",
       "MdSlider",
       "MdTabs"
     ],
     "common.js": [
-      "MdIconButton",
       "MdPrimaryTab",
       "MdTabs"
     ],
@@ -31,21 +26,6 @@
     ],
     "fab/harness.js": [
       "FabHarness"
-    ],
-    "iconbutton/filled-icon-button.js": [
-      "MdFilledIconButton"
-    ],
-    "iconbutton/filled-tonal-icon-button.js": [
-      "MdFilledTonalIconButton"
-    ],
-    "iconbutton/harness.js": [
-      "IconButtonHarness"
-    ],
-    "iconbutton/icon-button.js": [
-      "MdIconButton"
-    ],
-    "iconbutton/outlined-icon-button.js": [
-      "MdOutlinedIconButton"
     ],
     "slider/harness.js": [
       "SliderHarness"
@@ -77,10 +57,6 @@
   "manifest": [
     "md-branded-fab",
     "md-fab",
-    "md-filled-icon-button",
-    "md-filled-tonal-icon-button",
-    "md-icon-button",
-    "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
     "md-slider",
@@ -89,10 +65,6 @@
   "tokens": [
     "md-branded-fab",
     "md-fab",
-    "md-filled-icon-button",
-    "md-filled-tonal-icon-button",
-    "md-icon-button",
-    "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
     "md-slider",
@@ -102,10 +74,6 @@
   "docs": [
     "md-branded-fab",
     "md-fab",
-    "md-filled-icon-button",
-    "md-filled-tonal-icon-button",
-    "md-icon-button",
-    "md-outlined-icon-button",
     "md-primary-tab",
     "md-secondary-tab",
     "md-slider",
