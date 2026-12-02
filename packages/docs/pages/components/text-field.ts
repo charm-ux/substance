@@ -7,10 +7,11 @@
  * SVG stands in for md-icon and md-icon-button, which have not landed in Substance, and the labels example's placeholder
  * is "Email address" rather than an example email address, which the privacy scan rejects).
  */
-import { LitElement, css, html } from 'lit';
+import { html } from 'lit';
 import { customElement } from 'lit/decorators.js';
 import { definePageData } from '@beatzball/litro';
-import { withBase } from '../../src/base.js';
+import { exampleDocument } from '../../src/example.js';
+import { DocsPage, componentHeader, slug } from '../../src/shell.js';
 import { examples, type Example } from '../../src/examples/text-field.js';
 
 export const pageData = definePageData(async () => ({
@@ -22,15 +23,8 @@ const byName = new Map(examples.map(e => [e.name, e]));
 
 // An example document: Substance's browser runtime and the example's markup, verbatim. Each example has its own document
 // so that its styles (the theming examples set tokens on :root) apply to it alone, as in the visual differential.
-function exampleDocument(example: Example): string {
-  return [
-    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
-    `<link rel="stylesheet" href="${withBase('/_litro/substance.css')}">`,
-    `<script type="module" src="${withBase('/_litro/substance.js')}"></script>`,
-    '<style>body { margin: 8px; }</style></head><body>',
-    example.markup,
-    '</body></html>',
-  ].join('');
+function exampleFor(example: Example, centered = false): string {
+  return exampleDocument(example.markup, { centered });
 }
 
 function demo(name: string, height = 112) {
@@ -38,7 +32,7 @@ function demo(name: string, height = 112) {
   if (!example) throw new Error(`unknown example ${name}`);
   return html`
     <figure class="example">
-      <iframe title=${`${name} example`} srcdoc=${exampleDocument(example)} style=${`height: ${height}px`} loading="lazy"></iframe>
+      <iframe title=${`${name} example`} srcdoc=${exampleFor(example)} style=${`height: ${height}px`} loading="lazy"></iframe>
       <pre><code>${example.markup}</code></pre>
     </figure>
   `;
@@ -141,246 +135,211 @@ const CLASSES: [string, string][] = [
 ];
 
 @customElement('page-components-text-field')
-export class TextFieldPage extends LitElement {
-  static override styles = css`
-    main {
-      max-width: 48rem;
-      margin: 0 auto;
-      padding: 2rem 1.5rem 4rem;
-      line-height: 1.5;
-    }
-    .example {
-      margin: 1rem 0;
-    }
-    .example iframe {
-      display: block;
-      width: 100%;
-      border: 1px solid #c4c7c5;
-      border-radius: 8px 8px 0 0;
-      background: #fff;
-    }
-    .example pre {
-      margin: 0;
-      padding: 0.75rem 1rem;
-      overflow-x: auto;
-      border: 1px solid #c4c7c5;
-      border-top: none;
-      border-radius: 0 0 8px 8px;
-      font-size: 0.875rem;
-    }
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      font-size: 0.875rem;
-    }
-    th,
-    td {
-      text-align: start;
-      vertical-align: top;
-      padding: 0.25rem 0.5rem;
-      border-bottom: 1px solid #c4c7c5;
-    }
-  `;
+export class TextFieldPage extends DocsPage {
+  protected readonly path = '/components/text-field';
+  protected readonly pageTitle = 'Text field';
 
-  override render() {
+  protected renderContent() {
     return html`
-      <main>
-        <p><a href=${withBase('/')}>Substance</a></p>
-        <h1>Text field</h1>
-        <p>Text fields let users enter text into a UI.</p>
-        <ul>
-          <li><a href="https://m3.material.io/components/text-fields">Design article</a></li>
-          <li><a href="#api">API Documentation</a></li>
-        </ul>
+      ${componentHeader(
+        'Text field',
+        html`
+          <p>Text fields let users enter text into a UI.</p>
+        `,
+        exampleFor(byName.get('usage')!, true),
+      )}
+      <ul>
+        <li><a href="https://m3.material.io/components/text-fields">Design article</a></li>
+        <li><a href="#api">API Documentation</a></li>
+      </ul>
 
-        <h2 id="types">Types</h2>
-        <ol>
-          <li><a href="#filled-text-field">Filled text field</a></li>
-          <li><a href="#outlined-text-field">Outlined text field</a></li>
-        </ol>
+      <h2 id="types">Types</h2>
+      <ol>
+        <li><a href="#filled-text-field">Filled text field</a></li>
+        <li><a href="#outlined-text-field">Outlined text field</a></li>
+      </ol>
 
-        <h2 id="usage">Usage</h2>
-        <p>
-          Text fields behave like <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input"><code>&lt;input&gt;</code></a>
-          elements. They provide a container with labels for user input.
-        </p>
-        ${demo('usage', 80)}
+      <h2 id="usage">Usage</h2>
+      <p>
+        Text fields behave like <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input"><code>&lt;input&gt;</code></a>
+        elements. They provide a container with labels for user input.
+      </p>
+      ${demo('usage', 80)}
 
-        <h3 id="input-type">Input type</h3>
-        <p>
-          A text field's <code>type</code> attribute changes how the text field works, such as displaying a different
-          keyboard or providing default validation.
-        </p>
-        <ul>
-          ${INPUT_TYPES.map(([type, href], i) => html`<li><a href=${href}><code>type="${type}"</code></a>${i === 0 ? ' (default)' : ''}</li>`)}
-        </ul>
-        ${demo('input type', 80)}
-        <p>
-          Tip: use the <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/inputmode"><code>inputmode</code></a>
-          attribute for more control over the displayed keyboard.
-        </p>
+      <h3 id="input-type">Input type</h3>
+      <p>
+        A text field's <code>type</code> attribute changes how the text field works, such as displaying a different
+        keyboard or providing default validation.
+      </p>
+      <ul>
+        ${INPUT_TYPES.map(([type, href], i) => html`<li><a href=${href}><code>type="${type}"</code></a>${i === 0 ? ' (default)' : ''}</li>`)}
+      </ul>
+      ${demo('input type', 80)}
+      <p>
+        Tip: use the <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/inputmode"><code>inputmode</code></a>
+        attribute for more control over the displayed keyboard.
+      </p>
 
-        <h3 id="labels">Labels</h3>
-        <p>
-          Text fields should label their value with a floating <code>label</code>, a <code>placeholder</code>, or an external
-          label. Labels help the user understand what value to input.
-        </p>
-        ${demo('labels', 160)}
-        <p>
-          Note: text fields do not currently support <code>aria-labelledby</code>. External labels must provide an
-          <code>aria-label</code>.
-        </p>
+      <h3 id="labels">Labels</h3>
+      <p>
+        Text fields should label their value with a floating <code>label</code>, a <code>placeholder</code>, or an external
+        label. Labels help the user understand what value to input.
+      </p>
+      ${demo('labels', 160)}
+      <p>
+        Note: text fields do not currently support <code>aria-labelledby</code>. External labels must provide an
+        <code>aria-label</code>.
+      </p>
 
-        <h3 id="textarea">Textarea</h3>
-        <p>
-          Multi-line text fields behave like
-          <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Element/textarea"><code>&lt;textarea&gt;</code></a> elements.
-        </p>
-        <p>
-          Textareas can specify the initial number of <code>rows</code>. Use CSS <code>width</code>, <code>height</code>, and
-          <code>resize</code> to control the resize behavior of a textarea.
-        </p>
-        ${demo('textarea', 120)}
+      <h3 id="textarea">Textarea</h3>
+      <p>
+        Multi-line text fields behave like
+        <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Element/textarea"><code>&lt;textarea&gt;</code></a> elements.
+      </p>
+      <p>
+        Textareas can specify the initial number of <code>rows</code>. Use CSS <code>width</code>, <code>height</code>, and
+        <code>resize</code> to control the resize behavior of a textarea.
+      </p>
+      ${demo('textarea', 120)}
 
-        <h3 id="icons">Icons</h3>
-        <p>
-          Text fields may display optional icons. Use icons to describe the input method (such as a search icon), provide
-          additional functionality (such as a clear icon), or to express errors.
-        </p>
-        ${demo('icons', 112)}
+      <h3 id="icons">Icons</h3>
+      <p>
+        Text fields may display optional icons. Use icons to describe the input method (such as a search icon), provide
+        additional functionality (such as a clear icon), or to express errors.
+      </p>
+      ${demo('icons', 112)}
 
-        <h3 id="prefix-and-suffix">Prefix and suffix</h3>
-        <p>Add <code>prefix-text</code> and <code>suffix-text</code> attributes to text fields to display additional context for the value.</p>
-        ${demo('prefix and suffix', 80)}
+      <h3 id="prefix-and-suffix">Prefix and suffix</h3>
+      <p>Add <code>prefix-text</code> and <code>suffix-text</code> attributes to text fields to display additional context for the value.</p>
+      ${demo('prefix and suffix', 80)}
 
-        <h3 id="supporting-text">Supporting text</h3>
-        <p>
-          Supporting text conveys additional information about the input field, such as how it will be used. Supporting text
-          can be replaced with error text when <a href="#validation">validating</a>.
-        </p>
-        ${demo('supporting text', 104)}
+      <h3 id="supporting-text">Supporting text</h3>
+      <p>
+        Supporting text conveys additional information about the input field, such as how it will be used. Supporting text
+        can be replaced with error text when <a href="#validation">validating</a>.
+      </p>
+      ${demo('supporting text', 104)}
 
-        <h3 id="character-counter">Character counter</h3>
-        <p>Text fields with a <code>maxlength</code> attribute will display a character counter.</p>
-        ${demo('character counter', 104)}
+      <h3 id="character-counter">Character counter</h3>
+      <p>Text fields with a <code>maxlength</code> attribute will display a character counter.</p>
+      ${demo('character counter', 104)}
 
-        <h3 id="validation">Validation</h3>
-        <p>
-          Text fields that validate can use <a href="#constraint-validation">constraint validation</a> or
-          <a href="#manual-validation">manual validation</a>.
-        </p>
-        <h4 id="constraint-validation">Constraint validation</h4>
-        <p>
-          Text fields may validate using the browser's
-          <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Constraint_validation">constraint validation</a> API.
-          Each <a href="#input-type">input type</a> above links to an article that describes how to validate it.
-        </p>
-        <p>Text fields in a <code>&lt;form&gt;</code> will validate on submission, or by calling <code>textField.reportValidity()</code>.</p>
-        ${demo('constraint validation', 80)}
-        <p>Use the following properties and methods to check and report validation errors.</p>
-        <ul>
-          <li><code>validity</code> is the text field's current <code>ValidityState</code>.</li>
-          <li><code>setCustomValidity()</code> sets a custom error message.</li>
-          <li><code>checkValidity()</code> dispatches an <code>invalid</code> event.</li>
-          <li><code>reportValidity()</code> dispatches an <code>invalid</code> event and displays the error in the text field's supporting text.</li>
-        </ul>
-        <h4 id="manual-validation">Manual validation</h4>
-        <p>
-          Alternatively, text fields can manually control their error state and error message. Use manual validation if the
-          text fields are driven by application state logic.
-        </p>
-        ${demo('manual validation', 104)}
-        <p>
-          Tip: prefer <a href="#constraint-validation">constraint validation</a> when possible for more platform features,
-          such as <code>&lt;form&gt;</code> validation and listening to <code>invalid</code> events.
-        </p>
+      <h3 id="validation">Validation</h3>
+      <p>
+        Text fields that validate can use <a href="#constraint-validation">constraint validation</a> or
+        <a href="#manual-validation">manual validation</a>.
+      </p>
+      <h4 id="constraint-validation">Constraint validation</h4>
+      <p>
+        Text fields may validate using the browser's
+        <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Constraint_validation">constraint validation</a> API.
+        Each <a href="#input-type">input type</a> above links to an article that describes how to validate it.
+      </p>
+      <p>Text fields in a <code>&lt;form&gt;</code> will validate on submission, or by calling <code>textField.reportValidity()</code>.</p>
+      ${demo('constraint validation', 80)}
+      <p>Use the following properties and methods to check and report validation errors.</p>
+      <ul>
+        <li><code>validity</code> is the text field's current <code>ValidityState</code>.</li>
+        <li><code>setCustomValidity()</code> sets a custom error message.</li>
+        <li><code>checkValidity()</code> dispatches an <code>invalid</code> event.</li>
+        <li><code>reportValidity()</code> dispatches an <code>invalid</code> event and displays the error in the text field's supporting text.</li>
+      </ul>
+      <h4 id="manual-validation">Manual validation</h4>
+      <p>
+        Alternatively, text fields can manually control their error state and error message. Use manual validation if the
+        text fields are driven by application state logic.
+      </p>
+      ${demo('manual validation', 104)}
+      <p>
+        Tip: prefer <a href="#constraint-validation">constraint validation</a> when possible for more platform features,
+        such as <code>&lt;form&gt;</code> validation and listening to <code>invalid</code> events.
+      </p>
 
-        <h2 id="accessibility">Accessibility</h2>
-        <p>
-          Add an <code>aria-label</code> attribute to text fields with external labels or text fields whose labels need to be
-          more descriptive.
-        </p>
-        ${demo('accessibility', 112)}
+      <h2 id="accessibility">Accessibility</h2>
+      <p>
+        Add an <code>aria-label</code> attribute to text fields with external labels or text fields whose labels need to be
+        more descriptive.
+      </p>
+      ${demo('accessibility', 112)}
 
-        <h2 id="filled-text-field">Filled text field</h2>
-        ${demo('filled text field', 80)}
-        <p>
-          Filled and outlined text fields are functionally identical. See
-          <a href="https://m3.material.io/components/text-fields/guidelines">choosing a text field</a> for guidance on which
-          one to use.
-        </p>
+      <h2 id="filled-text-field">Filled text field</h2>
+      ${demo('filled text field', 80)}
+      <p>
+        Filled and outlined text fields are functionally identical. See
+        <a href="https://m3.material.io/components/text-fields/guidelines">choosing a text field</a> for guidance on which
+        one to use.
+      </p>
 
-        <h2 id="outlined-text-field">Outlined text field</h2>
-        ${demo('outlined text field', 80)}
-        <p>
-          Filled and outlined text fields are functionally identical. See
-          <a href="https://m3.material.io/components/text-fields/guidelines">choosing a text field</a> for guidance on which
-          one to use.
-        </p>
+      <h2 id="outlined-text-field">Outlined text field</h2>
+      ${demo('outlined text field', 80)}
+      <p>
+        Filled and outlined text fields are functionally identical. See
+        <a href="https://m3.material.io/components/text-fields/guidelines">choosing a text field</a> for guidance on which
+        one to use.
+      </p>
 
-        <h2 id="theming">Theming</h2>
-        <p>Text fields support Material theming and can be customized in terms of color, typography, and shape.</p>
-        ${Object.entries(TOKENS).map(([title, tokens]) => html`
-          <h3>${title} tokens</h3>
-          <table>
-            <thead><tr><th>Token</th><th>Default value</th></tr></thead>
-            <tbody>${tokens.map(([token, value]) => html`<tr><td><code>${token}</code></td><td><code>${value}</code></td></tr>`)}</tbody>
-          </table>
-          <h3>${title} example</h3>
-          ${demo(`${title.split(' ')[0].toLowerCase()} theming`, 80)}
-        `)}
-
-        <h2 id="api">API</h2>
-        <p>
-          The two text fields share one public API (the properties, methods and events below), and the
-          <code>leading-icon</code> and <code>trailing-icon</code> slots.
-        </p>
-        ${CLASSES.map(([name, tag]) => html`<h3>${name} <code>&lt;${tag}&gt;</code></h3>`)}
-        <h4>Properties</h4>
+      <h2 id="theming">Theming</h2>
+      <p>Text fields support Material theming and can be customized in terms of color, typography, and shape.</p>
+      ${Object.entries(TOKENS).map(([title, tokens]) => html`
+        <h3 id="${slug(`${title} tokens`)}">${title} tokens</h3>
         <table>
-          <thead><tr><th>Property</th><th>Attribute</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
-          <tbody>
-            ${PROPERTIES.map(([property, attribute, type, value, description]) => html`
-              <tr>
-                <td><code>${property}</code></td>
-                <td>${attribute ? html`<code>${attribute}</code>` : ''}</td>
-                <td><code>${type}</code></td>
-                <td><code>${value}</code></td>
-                <td>${description}</td>
-              </tr>
-            `)}
-          </tbody>
+          <thead><tr><th>Token</th><th>Default value</th></tr></thead>
+          <tbody>${tokens.map(([token, value]) => html`<tr><td><code>${token}</code></td><td><code>${value}</code></td></tr>`)}</tbody>
         </table>
-        <h4>Methods</h4>
-        <table>
-          <thead><tr><th>Method</th><th>Parameters</th><th>Returns</th><th>Description</th></tr></thead>
-          <tbody>
-            ${METHODS.map(([method, parameters, returns, description]) => html`
-              <tr>
-                <td><code>${method}</code></td>
-                <td>${parameters === 'None' ? html`<em>None</em>` : html`<code>${parameters}</code>`}</td>
-                <td><code>${returns}</code></td>
-                <td>${description}</td>
-              </tr>
-            `)}
-          </tbody>
-        </table>
-        <h4>Events</h4>
-        <table>
-          <thead><tr><th>Event</th><th>Type</th><th>Bubbles</th><th>Composed</th><th>Description</th></tr></thead>
-          <tbody>
-            ${EVENTS.map(([event, type, bubbles, composed, description]) => html`
-              <tr>
-                <td><code>${event}</code></td>
-                <td><code>${type}</code></td>
-                <td>${bubbles}</td>
-                <td>${composed}</td>
-                <td>${description}</td>
-              </tr>
-            `)}
-          </tbody>
-        </table>
-      </main>
+        <h3 id="${slug(`${title} example`)}">${title} example</h3>
+        ${demo(`${title.split(' ')[0].toLowerCase()} theming`, 80)}
+      `)}
+
+      <h2 id="api">API</h2>
+      <p>
+        The two text fields share one public API (the properties, methods and events below), and the
+        <code>leading-icon</code> and <code>trailing-icon</code> slots.
+      </p>
+      ${CLASSES.map(([name, tag]) => html`<h3 id="${slug(`${name} ${tag}`)}">${name} <code>&lt;${tag}&gt;</code></h3>`)}
+      <h4 id="properties">Properties</h4>
+      <table>
+        <thead><tr><th>Property</th><th>Attribute</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+        <tbody>
+          ${PROPERTIES.map(([property, attribute, type, value, description]) => html`
+            <tr>
+              <td><code>${property}</code></td>
+              <td>${attribute ? html`<code>${attribute}</code>` : ''}</td>
+              <td><code>${type}</code></td>
+              <td><code>${value}</code></td>
+              <td>${description}</td>
+            </tr>
+          `)}
+        </tbody>
+      </table>
+      <h4 id="methods">Methods</h4>
+      <table>
+        <thead><tr><th>Method</th><th>Parameters</th><th>Returns</th><th>Description</th></tr></thead>
+        <tbody>
+          ${METHODS.map(([method, parameters, returns, description]) => html`
+            <tr>
+              <td><code>${method}</code></td>
+              <td>${parameters === 'None' ? html`<em>None</em>` : html`<code>${parameters}</code>`}</td>
+              <td><code>${returns}</code></td>
+              <td>${description}</td>
+            </tr>
+          `)}
+        </tbody>
+      </table>
+      <h4 id="events">Events</h4>
+      <table>
+        <thead><tr><th>Event</th><th>Type</th><th>Bubbles</th><th>Composed</th><th>Description</th></tr></thead>
+        <tbody>
+          ${EVENTS.map(([event, type, bubbles, composed, description]) => html`
+            <tr>
+              <td><code>${event}</code></td>
+              <td><code>${type}</code></td>
+              <td>${bubbles}</td>
+              <td>${composed}</td>
+              <td>${description}</td>
+            </tr>
+          `)}
+        </tbody>
+      </table>
     `;
   }
 }

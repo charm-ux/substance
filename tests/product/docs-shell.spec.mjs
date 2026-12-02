@@ -1,0 +1,258 @@
+// The documentation site's shell, as material-web.dev's: the app bar, the navigation drawer (persistent from 1501px wide,
+// modal below), the "On this page" outline, the component header, and the colour scheme with its theme controls. Runs on
+// the built prefixed site (packages/docs/dist/static-prefixed; build it first with
+// `pnpm --filter @substance/docs run build:prefixed`), served from its files on a reserved origin under /substance/;
+// every other request is refused and recorded, so nothing reaches the network and nothing depends on material-web.dev.
+import { readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test } from './support/fixtures.mjs';
+import { ROOT } from './support/serve.mjs';
+
+const SITE = path.join(ROOT, 'packages/docs/dist/static-prefixed');
+const DOCS = 'https://substance-docs.test';
+const BASE = '/substance/';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2',
+  '.md': 'text/markdown; charset=utf-8' };
+const KEY = 'substance-docs-theme';
+const COMPONENTS = ['button', 'checkbox', 'chip', 'dialog', 'field', 'icon', 'list', 'menu', 'progress', 'radio', 'select',
+  'switch', 'text-field'];
+
+// The default scheme, read from the site's own stylesheet (tests/site/docs-scheme.test.mjs pins its source file to a
+// fresh generation from the colour library): the light block, then the dark block under prefers-color-scheme.
+const css = readFileSync(path.join(SITE, '_litro/substance.css'), 'utf8');
+const split = css.search(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{\s*--md-sys-color-/);
+const lightBlock = css.slice(0, split);
+const darkBlock = css.slice(split);
+const declared = (block, name) => new RegExp(`--md-sys-color-${name}:(#[0-9a-f]{6})`).exec(block)?.[1];
+const declarations = block => [...block.matchAll(/--md-sys-color-[a-z-]+:#[0-9a-f]{6};/g)].map(m => m[0]).join('');
+
+async function serveSite(context) {
+  const outside = [];
+  await context.route(url => new URL(url).origin !== DOCS && !String(url).startsWith('data:'), route => {
+    outside.push(route.request().url());
+    return route.abort();
+  });
+  await context.route(`${DOCS}/**`, route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (!pathname.startsWith(BASE)) return route.fulfill({ status: 404, body: 'not found\n' });
+    let rel = decodeURIComponent(pathname.slice(BASE.length));
+    if (rel === '' || rel.endsWith('/')) rel += 'index.html';
+    let file = path.join(SITE, rel);
+    try {
+      if (statSync(file).isDirectory()) file = path.join(file, 'index.html');
+      return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] ?? 'application/octet-stream',
+        body: readFileSync(file), headers: { 'cache-control': 'no-store' } });
+    } catch { return route.fulfill({ status: 404, body: 'not found\n' }); }
+  });
+  return outside;
+}
+
+// Opens a page and waits until the router has rendered it and Substance's list (the drawer) is upgraded.
+async function open(page, url, width = 1280, height = 900) {
+  await page.setViewportSize({ width, height });
+  await page.goto(`${DOCS}${url}`, { waitUntil: 'load' });
+  await expect.poll(() => page.evaluate(() => document.querySelector('litro-outlet')?.hasAttribute('data-litro-settled') === true
+    && !!customElements.get('md-list-item'))).toBe(true);
+}
+
+// In a document: a system colour as its root computes it.
+const rootColor = name => getComputedStyle(document.documentElement).getPropertyValue(`--md-sys-color-${name}`).trim();
+const firstFrame = page => page.frames().find(f => f.parentFrame() === page.mainFrame() && !f.isDetached());
+
+test('the drawer is persistent from 1501px wide, with the current page selected, and every page is listed', async ({ context }) => {
+  const outside = await serveSite(context);
+  const page = await context.newPage();
+  await open(page, `${BASE}components/checkbox/`, 1600);
+  const host = page.locator('page-components-checkbox');
+  await expect(host.locator('aside')).toBeVisible();
+  await expect(host.locator('.menu-button')).toBeHidden();
+  const items = host.locator('md-list.nav md-list-item');
+  await expect(items).toHaveCount(1 + COMPONENTS.length);
+  expect(await items.evaluateAll(els => els.map(e => e.getAttribute('href'))))
+    .toEqual([BASE, ...COMPONENTS.map(c => `${BASE}components/${c}`)]);
+  const selected = host.locator('md-list.nav md-list-item[selected]');
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveAttribute('href', `${BASE}components/checkbox`);
+  await expect(host.locator('md-list.nav > md-item')).toHaveText(['About', 'Components']);
+  expect(outside).toEqual([]);
+});
+
+test('below 1501px the drawer is modal: the menu button opens it, focus moves to the current page, Escape and the scrim close it', async ({ context }) => {
+  await serveSite(context);
+  const page = await context.newPage();
+  for (const width of [390, 1280]) {
+    await open(page, `${BASE}components/radio/`, width);
+    const host = page.locator('page-components-radio');
+    const button = host.locator('.menu-button');
+    await expect(host.locator('aside')).toBeHidden();
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.click();
+    await expect(host.locator('aside')).toBeVisible();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(host.locator('.scrim')).toBeVisible();
+    await expect(host.locator('.content-pane')).toHaveAttribute('inert', '');
+    await expect.poll(() => page.evaluate(() => document.querySelector('page-components-radio').shadowRoot.activeElement
+      ?.getAttribute('href'))).toBe(`${BASE}components/radio`);
+    await page.keyboard.press('Escape');
+    await expect(host.locator('aside')).toBeHidden();
+    await expect(host.locator('.content-pane')).not.toHaveAttribute('inert', '');
+    await button.click();
+    await expect(host.locator('aside')).toBeVisible();
+    await host.locator('.scrim').click({ position: { x: width - 10, y: 600 } });
+    await expect(host.locator('aside')).toBeHidden();
+  }
+});
+
+test('every page: the outline lists its h2, h3 and h4 headings in order, ids are unique, and a link scrolls its heading into view', async ({ context }) => {
+  test.setTimeout(120000);
+  await serveSite(context);
+  const page = await context.newPage();
+  for (const name of COMPONENTS) {
+    await open(page, `${BASE}components/${name}/`, 1280);
+    const state = await page.evaluate(tag => {
+      const root = document.querySelector(tag).shadowRoot;
+      const main = root.querySelector('main');
+      const ids = [...root.querySelectorAll('[id]')].map(e => e.id);
+      return { headings: [...main.querySelectorAll('h2, h3, h4')].map(h => h.id), unique: new Set(ids).size === ids.length,
+        links: [...root.querySelectorAll('.toc nav a')].map(a => a.getAttribute('href').slice(1)),
+        title: root.querySelector('.toc h2')?.textContent, h1: main.querySelector('h1')?.textContent };
+    }, `page-components-${name}`);
+    expect(state.unique, `${name}: unique ids`).toBe(true);
+    expect(state.headings.every(Boolean), `${name}: every heading has an id`).toBe(true);
+    expect(state.links, `${name}: the outline is the headings, in order`).toEqual(state.headings);
+    expect(state.title, `${name}: the pane names the page`).toBe(state.h1);
+  }
+  // A link scrolls its heading to the top of the content pane and records the fragment.
+  await open(page, `${BASE}components/checkbox/`, 1280);
+  await page.locator('page-components-checkbox .toc nav a[href="#api"]').click();
+  await expect.poll(() => page.evaluate(() => {
+    const root = document.querySelector('page-components-checkbox').shadowRoot;
+    const pane = root.querySelector('.content-pane .scroll-wrapper').getBoundingClientRect();
+    return Math.abs(Math.round(root.querySelector('#api').getBoundingClientRect().top - pane.top)) < 48;
+  })).toBe(true);
+  expect(new URL(page.url()).hash).toBe('#api');
+});
+
+test('a component page opens with the catalog header: its title, lead and a live example, no photograph', async ({ context }) => {
+  await serveSite(context);
+  const page = await context.newPage();
+  await open(page, `${BASE}components/switch/`, 1280);
+  const header = page.locator('page-components-switch .component-header');
+  await expect(header.locator('h1')).toHaveText('Switch');
+  await expect(header.locator('.header-title p').first()).not.toBeEmpty();
+  await expect(header.locator('iframe')).toHaveCount(1);
+  await expect(header.locator('iframe').contentFrame().locator('md-switch').first()).toBeVisible();
+  expect(await header.locator('img').count()).toBe(0);
+});
+
+test('the default scheme follows the system: light and dark, on the page and in its example frames', async ({ browser }) => {
+  for (const colorScheme of ['light', 'dark']) {
+    const context = await browser.newContext({ colorScheme });
+    try {
+      await serveSite(context);
+      const page = await context.newPage();
+      await open(page, `${BASE}components/checkbox/`, 1280);
+      const block = colorScheme === 'dark' ? darkBlock : lightBlock;
+      for (const name of ['primary', 'surface', 'surface-container', 'on-surface']) {
+        expect(await page.evaluate(rootColor, name), `${colorScheme} ${name}`).toBe(declared(block, name));
+      }
+      await expect.poll(() => firstFrame(page).evaluate(rootColor, 'primary')).toBe(declared(block, 'primary'));
+      // The page's background is the scheme's surface-container, as material-web.dev's.
+      const [background, expected] = await page.evaluate(() => {
+        const probe = document.createElement('div');
+        probe.style.color = 'var(--md-sys-color-surface-container)';
+        document.body.append(probe);
+        const value = getComputedStyle(probe).color;
+        probe.remove();
+        return [getComputedStyle(document.documentElement).backgroundColor, value];
+      });
+      expect(background).toBe(expected);
+    } finally { await context.close(); }
+  }
+});
+
+test('the theme controls: a mode and a source colour apply to the page and its frames, persist, and follow the system in auto', async ({ context }) => {
+  test.setTimeout(90000);
+  const outside = await serveSite(context);
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await open(page, `${BASE}components/button/`, 1280);
+  const host = page.locator('page-components-button');
+  await host.locator('#theme-button').click();
+  const changer = host.locator('docs-theme-changer');
+  await expect(changer).toBeVisible();
+  await expect(changer.locator('h2')).toHaveText('Theme Controls');
+  await expect(changer.locator('#color-input')).toHaveValue('#ecaa2e');
+  await expect(changer.locator('input[type=radio][value=auto]')).toBeChecked();
+
+  // Dark mode: the page and its example frames take the default source colour's dark scheme.
+  await changer.locator('input[type=radio][value=dark]').check();
+  await expect.poll(() => page.evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
+  await expect.poll(() => firstFrame(page).evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
+
+  // A new source colour regenerates the scheme everywhere, and the sliders move with it.
+  await changer.locator('#color-input').evaluate(input => {
+    input.value = '#3366cc';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), KEY);
+  expect(saved.seed).toBe('#3366cc');
+  expect(saved.mode).toBe('dark');
+  const primary = declared(saved.dark, 'primary');
+  expect(primary).not.toBe(declared(darkBlock, 'primary'));
+  await expect.poll(() => page.evaluate(rootColor, 'primary')).toBe(primary);
+  await expect.poll(() => firstFrame(page).evaluate(rootColor, 'primary')).toBe(primary);
+  expect(Number(await changer.locator('#hue-slider').inputValue())).toBeGreaterThan(200);
+
+  // Persisted: after a reload the head script applies it before the page renders, frames included.
+  await page.reload();
+  await open(page, `${BASE}components/button/`, 1280);
+  expect(await page.evaluate(rootColor, 'primary')).toBe(primary);
+  await expect.poll(() => firstFrame(page).evaluate(rootColor, 'primary')).toBe(primary);
+
+  // Auto follows the system as it changes.
+  await page.evaluate(state => window.__substanceDocsTheme.set({ ...state, mode: 'auto' }), saved);
+  expect(await page.evaluate(rootColor, 'primary')).toBe(declared(saved.light, 'primary'));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(() => page.evaluate(rootColor, 'primary')).toBe(primary);
+  await expect.poll(() => firstFrame(page).evaluate(rootColor, 'primary')).toBe(primary);
+  expect(outside).toEqual([]);
+});
+
+test('the theme script fails safe: tampered storage is ignored, and blocked storage keeps a choice for the page', async ({ context }) => {
+  await serveSite(context);
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(key => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem(key, JSON.stringify({ seed: '#000000', mode: 'dark', light: 'x}body{display:none', dark: 'x' }));
+  }, KEY);
+  await open(page, `${BASE}components/switch/`, 1280);
+  expect(await page.evaluate(rootColor, 'primary')).toBe(declared(lightBlock, 'primary'));
+  expect(await page.evaluate(() => document.getElementById('substance-docs-theme')?.textContent ?? '')).toBe('');
+  // A write that throws (site data blocked) still applies the choice to this page.
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('blocked', 'SecurityError'); }; });
+  await page.evaluate(state => window.__substanceDocsTheme.set(state),
+    { seed: '#ECAA2E', mode: 'dark', light: declarations(lightBlock), dark: declarations(darkBlock) });
+  expect(await page.evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
+});
+
+test('the app bar: the site name links home, GitHub links Substance\'s repository, one skip link goes to the main content', async ({ context }) => {
+  await serveSite(context);
+  const page = await context.newPage();
+  await open(page, `${BASE}components/menu/`, 1600);
+  const host = page.locator('page-components-menu');
+  await expect(host.locator('#home-link')).toHaveText('Substance');
+  await expect(host.locator('#home-link')).toHaveAttribute('href', BASE);
+  await expect(host.locator('a[aria-label="GitHub repository"]')).toHaveAttribute('href', 'https://github.com/charm-ux/substance');
+  const skip = page.locator('.skip-link');
+  await expect(skip).toHaveCount(1);
+  await expect(skip).toHaveAttribute('href', '#main-content');
+  await expect(skip).not.toHaveAttribute('hidden', '');
+  await skip.focus();
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => document.querySelector('page-components-menu').shadowRoot.activeElement?.id))
+    .toBe('main-content');
+});
