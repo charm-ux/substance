@@ -160,11 +160,11 @@ jobs:
       - name: Dialog API diagnostic (Firefox)
         timeout-minutes: 35
         env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: .airig/ci/diag/report.json
           SUBSTANCE_PRODUCT_OUT: .airig/ci/diag/out
         run: |
           mkdir -p .airig/ci/diag
-          pnpm exec playwright test -c tests/product/playwright.config.mjs --project=diag-once --project=diag-repeat --reporter=json > .airig/ci/diag/run.log 2>&1 || echo 'diagnostic: failures recorded in the report'
+          # Absolute: Playwright resolves a relative report path against the config's directory.
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.airig/ci/diag/report.json" pnpm exec playwright test -c tests/product/playwright.config.mjs --project=diag-once --project=diag-repeat --reporter=json > .airig/ci/diag/run.log 2>&1 || echo 'diagnostic: failures recorded in the report'
           test -s .airig/ci/diag/report.json
       - name: Upload the Playwright JSON report only
         if: always()
