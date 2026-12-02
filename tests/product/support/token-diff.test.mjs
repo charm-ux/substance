@@ -66,6 +66,26 @@ test('changedProperties compares a url(#id) reference without its id, and diffSt
   assert.equal(diffStyles(before, renumbered).length, 1);
 });
 
+test('changedProperties still detects a change to a url() value besides its id, or to another property', () => {
+  const layered = id => `url("#${id}"), linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))`;
+  const before = {
+    circle: { 'mask-image': layered('cutout3'), 'mask-mode': 'alpha', fill: 'red' },
+    dot: { fill: 'red' },
+  };
+  const changed = (part, property, value) => ({ ...before, [part]: { ...before[part], [property]: value } });
+  // Only the id differs: no effect.
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image', layered('cutout4'))), []);
+  // Another layer of the same value, a different fragment-free url, another property, another part: each detected.
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image',
+    'url("#cutout4"), linear-gradient(rgb(255, 0, 0), rgb(0, 128, 0))')), ['circle.mask-image']);
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image',
+    'url("https://example.com/m.svg"), linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))')), ['circle.mask-image']);
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-mode', 'luminance')), ['circle.mask-mode']);
+  assert.deepEqual(changedProperties(before, changed('dot', 'fill', 'blue')), ['dot.fill']);
+  // A url(#id) in one snapshot and none in the other is a change.
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image', 'none')), ['circle.mask-image']);
+});
+
 const result = over => ({ state: 'default', token: '--md-x', value: '7px', defaults: [], overridden: [], effect: ['host.height'], ...over });
 const states = ['default', 'inset'];
 
@@ -209,7 +229,9 @@ async function withFakePage(holdsFor, run) {
   globalThis.getComputedStyle = () => { log.push('read'); return Object.assign(['color'], { getPropertyValue: () => 'red' }); };
   try { return await run(log); } finally { Object.assign(globalThis, saved); }
 }
-const fakeRead = interaction => ({ tag: 'md-x', parts: { host: {} }, token: null, value: null, interaction, waitMs: 40 });
+const fakeRead = interaction => ({
+  tag: 'md-x', parts: { host: {} }, token: null, value: null, interaction, waitMs: 40,
+});
 
 test('readInPage reads with no interaction check when the state has no interaction', async () => {
   await withFakePage(() => { throw new Error('checked'); }, async log => {
@@ -231,7 +253,7 @@ test('readInPage waits for the interaction, then checks, reads and checks again 
   }
 });
 
-test('readInPage fails with "wait" when the interaction never holds, without reading or repeating any input', async () => {
+test('readInPage fails with "wait" when the interaction never holds, without reading or repeating input', async () => {
   await withFakePage(() => false, async log => {
     assert.deepEqual(await readInPage(fakeRead('hover')), { failure: 'wait' });
     assert.ok(!log.includes('read'));
