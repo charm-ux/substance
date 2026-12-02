@@ -7,9 +7,10 @@
 // <local-server>, and the result must then pass three checks, or nothing is staged (fail
 // closed): no trace of this runner's own directories (the checkout, the home, the temporary and tool directories, the
 // container's /__w and the like), no value of an environment variable whose name marks a credential, nor a common
-// credential prefix, in any staged string, a test's joined title path, or their decoded forms (JSON, \u, %, entity
-// escapes, Unicode compatibility forms, invisible characters removed; encoding nested too deep or bytes that do not
-// decode withhold the report), nor in the staged bytes; the repository's
+// credential prefix (also glued to the text before it), in any staged string, a test's joined title path, or their
+// decoded forms (JSON and \u escapes undone in one pass, %, entity escapes, Unicode compatibility forms, invisible
+// characters removed; encoding nested too deep or bytes that do not decode withhold the report), nor in the staged
+// bytes; the repository's
 // privacy content rules (scripts/security/privacy.mjs), and the pinned Gitleaks (scripts/security/gitleaks.mjs, installed
 // by the job), which must complete, exclude nothing and find nothing, over a private copy of the exact bytes named .txt
 // (so no stock path allowlist applies) that must be unchanged afterwards. Error messages are kept: they are what the
@@ -19,6 +20,12 @@
 // all and replaces any run of 32 or more letters, digits, '_' or '-' as a possible opaque secret, which also turns a long
 // custom property name into --<token>. Here a message's token names are its point, and no secret reaches the job: the
 // product workflow has read-only contents, no secrets and no persisted credentials (tests/bootstrap/ci.test.mjs).
+//
+// Threat model: the job holds no secret (read-only contents, no persisted credentials, no secrets passed in, and a fork's
+// run gets none), so these checks guard against accidental leakage: a runner path or an environment value that a test,
+// Playwright or a tool printed, escaped or percent-encoded the way diagnostics are. Non-goals: base64 or any other
+// deliberate encoding, and a value split across fields by construction; a determined author cannot encode a secret the
+// job does not have.
 //
 // CLI: failure-report.mjs <product|upstream> <out-dir>. The out-dir must be under the ignored .airig/ci/. Exit 0 with
 // `ready=true` in $GITHUB_OUTPUT when staged, 0 without it when the run left no report, 1 when withheld. Only fixed status
@@ -54,15 +61,22 @@ const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|_KEY$|^KEY$
 // MAX_DECODE rounds is withheld, as is a %-encoded byte run that is not UTF-8.
 export const MAX_DECODE = 4;
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+// Slash lookalikes (an open list: Node and Playwright print none of them).
 const SLASHES = /[\u2044\u2215\u29f8\u29f9\uff0f\uff3c]/g;
+// JavaScript and JSON escapes, undone in one left-to-right pass so an escaped backslash is never read as the start of
+// another escape.
+const ESCAPE = /\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2})|([nrtbf])|([/\\"']))/gi;
+const SIMPLE = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
 const ENTITIES = { sol: '/', bsol: '\\', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', period: '.', lowbar: '_' };
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 function decodeOnce(s) {
   let t = s.replace(INVISIBLE, '').normalize('NFKC').replace(SLASHES, c => ('\u29f9\uff3c'.includes(c) ? '\\' : '/'));
-  t = t.replace(/\\u\{([0-9a-f]{1,6})\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (m, a, b, c) => {
+  t = t.replace(ESCAPE, (m, a, b, c, simple, literal) => {
+    if (literal) return literal;
+    if (simple) return SIMPLE[simple.toLowerCase()] ?? m;
     const n = parseInt(a ?? b ?? c, 16);
     return n <= 0x10ffff ? String.fromCodePoint(n) : m;
-  }).replace(/\\([/\\"'])/g, '$1');
+  });
   t = t.replace(/(?:%[0-9a-f]{2})+/gi, m => {
     try { return utf8.decode(Uint8Array.from(m.slice(1).split('%'), h => parseInt(h, 16))); } catch { throw new Error('ambiguous'); }
   });
@@ -98,7 +112,8 @@ export function stagedStrings(out) {
   }
   return strings;
 }
-const SECRET_PREFIX = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+// No word boundary before a prefix: a decoded form or a joined title path can glue it to the text before it.
+const SECRET_PREFIX = /(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 
 export function cleanString(value, root, max = MAX_MESSAGE) {
   let s = String(value ?? '').replace(ANSI, '').replace(CONTROL, ' ');

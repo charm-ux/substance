@@ -3,7 +3,7 @@
 // address here is built at run time from the scratch directory, never written into this file.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -208,6 +208,32 @@ test('an escaped, encoded or split runner path or credential is withheld and cle
     await withheld('a credential split across titles', titled(ghp, body), 'credential shape');
     const fullwidth = [...ghp].map(c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
     await withheld('a credential prefix in fullwidth letters', message(`Error: ${fullwidth}${body}`), 'credential shape');
+    // A prefix after an ordinary title, glued to a word, or decoded right after a letter.
+    const token = `${ghp}${rand()}${rand()}${rand()}`;
+    const nested = (...titles) => {
+      const r = playwrightReport(root);
+      const suite = r.suites[0].suites[0];
+      suite.title = titles[0];
+      suite.suites = [{ title: titles[1], file: suite.file, line: 10, column: 3, specs: suite.specs }];
+      suite.specs = [];
+      suite.suites[0].specs[0].title = titles[2];
+      return r;
+    };
+    await withheld('a credential split across the second and third titles', nested('see', token.slice(0, 14), token.slice(14)), 'credential shape');
+    await withheld('a credential split across titles, glued to a word', titled(`x${token.slice(0, 14)}`, token.slice(14)), 'credential shape');
+    await withheld('a credential prefix glued to a letter', message(`Error: x${token}`), 'credential shape');
+    await withheld('a decoded credential prefix glued to a letter', message(`Error: x${ghp.replace('p', '\\u0070')}${body}`), 'credential shape');
+    // JSON's escapes, undone faithfully in one pass: an escaped backslash before u or x and hex digits, and escaped
+    // whitespace inside a JSON string in a message, also nested.
+    assert.ok(decodedForms('a\\\\u0041b').includes('a\\u0041b'), 'an escaped backslash is not read as the start of \\u');
+    for (const [label, value] of [['a \\u and four hex digits', `pw\\u0041${rand()}`], ['a \\x and two hex digits', `pw\\x41${rand()}`]]) {
+      await withheld(`a credential with ${label}, its backslash escaped`, message(`Error: Received string: ${JSON.stringify(value)}`), 'credential value', { NPM_TOKEN: value });
+    }
+    for (const [label, ws] of [['newline', '\n'], ['tab', '\t'], ['carriage return', '\r']]) {
+      const value = `pw${ws}${rand()}`;
+      await withheld(`a credential with a ${label} in a JSON string`, message(`Error: ${JSON.stringify(value)}`), 'credential value', { NPM_TOKEN: value });
+      await withheld(`a credential with a ${label} in a nested JSON string`, message(`Error: ${JSON.stringify({ detail: JSON.stringify(value) })}`), 'credential value', { NPM_TOKEN: value });
+    }
     // Ambiguous or excessive decoding fails closed.
     let deep = '%41';
     for (let i = 0; i < MAX_DECODE; i += 1) deep = deep.replace('%', '%25');
@@ -218,6 +244,15 @@ test('an escaped, encoded or split runner path or credential is withheld and cle
     // Ordinary text that merely decodes still stages.
     rmSync(path.join(root, '.airig'), { recursive: true, force: true });
     put(root, 'product', message('Error: expected 50% of 100%; a &amp; b; "quoted" \\ fine; caf%C3%A9'));
+    assert.deepEqual(await stage(root, 'product', out, { env: env(root) }), { status: 'staged', counts: '2 tests, 1 not passing' });
+    // So does text with escapes or long word runs: hashes, an integrity value, token names, a received string with escaped
+    // whitespace and a pattern.
+    const hash = createHash('sha256').update('substance').digest();
+    const ordinary = [`Error: ${TOKEN} digest ${hash.toString('hex')}`, `integrity sha256-${hash.toString('base64')}`,
+      '--md-sys-color-on-surface-variant containerShapeStartStart', 'Received string: "line one\\nline two\\tend"',
+      'Expected pattern: /^\\d+\\u00e9\\b/'].join('\n');
+    rmSync(path.join(root, '.airig'), { recursive: true, force: true });
+    put(root, 'product', message(ordinary));
     assert.deepEqual(await stage(root, 'product', out, { env: env(root) }), { status: 'staged', counts: '2 tests, 1 not passing' });
   } finally { done(); }
 });
