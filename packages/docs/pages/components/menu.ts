@@ -168,7 +168,7 @@ export class MenuPage extends DocsPage {
       ${componentHeader(
         'Menus',
         html`
-          <p>Menus display a list of choices on a temporary surface.</p>
+          <p><a href="https://m3.material.io/components/menus">Menus</a> display a list of choices on a temporary surface.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}

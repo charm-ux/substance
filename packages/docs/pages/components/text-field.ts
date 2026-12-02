@@ -144,7 +144,7 @@ export class TextFieldPage extends DocsPage {
       ${componentHeader(
         'Text field',
         html`
-          <p>Text fields let users enter text into a UI.</p>
+          <p><a href="https://m3.material.io/components/text-fields">Text fields</a> let users enter text into a UI.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}

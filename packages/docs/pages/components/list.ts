@@ -81,7 +81,7 @@ export class ListPage extends DocsPage {
       ${componentHeader(
         'Lists',
         html`
-          <p>Lists are continuous, vertical indexes of text and images.</p>
+          <p><a href="https://m3.material.io/components/lists">Lists</a> are continuous, vertical indexes of text and images.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}

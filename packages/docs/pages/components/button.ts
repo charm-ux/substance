@@ -103,9 +103,10 @@ export class ButtonPage extends DocsPage {
         'Buttons',
         html`
           <p>
-            Buttons help people initiate actions, from sending an email, to sharing a document, to liking a post. There are
-            five types of common buttons: elevated, filled, filled tonal, outlined, and text.
+            <a href="https://m3.material.io/components/buttons">Buttons</a> help people initiate actions, from sending an
+            email, to sharing a document, to liking a post.
           </p>
+          <p>There are five types of common buttons: elevated, filled, filled tonal, outlined, and text.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}

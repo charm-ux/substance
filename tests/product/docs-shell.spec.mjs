@@ -57,6 +57,9 @@ async function open(page, url, width = 1280, height = 900) {
 
 // In a document: a system colour as its root computes it.
 const rootColor = name => getComputedStyle(document.documentElement).getPropertyValue(`--md-sys-color-${name}`).trim();
+// In a frame (by its locator): a system colour as its root computes it.
+const frameColor = (frame, name) => frame.contentFrame().locator('html')
+  .evaluate((root, n) => getComputedStyle(root).getPropertyValue(`--md-sys-color-${n}`).trim(), name);
 const firstFrame = page => page.frames().find(f => f.parentFrame() === page.mainFrame() && !f.isDetached());
 
 test('the drawer is persistent from 1501px wide, with the current page selected, and every page is listed', async ({ context }) => {
@@ -96,6 +99,14 @@ test('below 1501px the drawer is modal: the menu button opens it, focus moves to
     await page.keyboard.press('Escape');
     await expect(host.locator('aside')).toBeHidden();
     await expect(host.locator('.content-pane')).not.toHaveAttribute('inert', '');
+    await expect(button).toBeFocused();
+    // Escape also closes it from the app bar, which stays available while the drawer is open.
+    await button.click();
+    await expect(host.locator('aside')).toBeVisible();
+    await host.locator('#theme-button').focus();
+    await page.keyboard.press('Escape');
+    await expect(host.locator('aside')).toBeHidden();
+    await expect(button).toBeFocused();
     await button.click();
     await expect(host.locator('aside')).toBeVisible();
     await host.locator('.scrim').click({ position: { x: width - 10, y: 600 } });
@@ -143,6 +154,20 @@ test('a component page opens with the catalog header: its title, lead and a live
   await expect(header.locator('iframe')).toHaveCount(1);
   await expect(header.locator('iframe').contentFrame().locator('md-switch').first()).toBeVisible();
   expect(await header.locator('img').count()).toBe(0);
+  // Every card is on screen at 1280x900, and each card's example sits in its vertical middle.
+  for (const name of ['button', 'checkbox', 'switch']) {
+    await open(page, `${BASE}components/${name}/`, 1280);
+    const card = page.locator(`page-components-${name} .header-image`);
+    const box = await card.boundingBox();
+    expect(box.y + box.height, `${name}: the card fits the viewport`).toBeLessThanOrEqual(900);
+    const frame = card.locator('iframe').contentFrame();
+    await expect(frame.locator('body > :not(style, script)').first()).toBeVisible();
+    const [top, bottom] = await frame.locator('body').evaluate(body => {
+      const boxes = [...body.children].filter(e => !['STYLE', 'SCRIPT'].includes(e.tagName)).map(e => e.getBoundingClientRect());
+      return [Math.min(...boxes.map(b => b.top)), innerHeight - Math.max(...boxes.map(b => b.bottom))];
+    });
+    expect(Math.abs(top - bottom), `${name}: centred (${top} above, ${bottom} below)`).toBeLessThanOrEqual(2);
+  }
 });
 
 test('the default scheme follows the system: light and dark, on the page and in its example frames', async ({ browser }) => {
@@ -204,8 +229,18 @@ test('the theme controls: a mode and a source colour apply to the page and its f
   await expect.poll(() => firstFrame(page).evaluate(rootColor, 'primary')).toBe(primary);
   expect(Number(await changer.locator('#hue-slider').inputValue())).toBeGreaterThan(200);
 
-  // Persisted: after a reload the head script applies it before the page renders, frames included.
-  await page.reload();
+  // In a frame the choice is a default, not an override: a theming example keeps the system colour it demonstrates.
+  await open(page, `${BASE}components/radio/`, 1280);
+  const radio = page.locator('page-components-radio');
+  const usage = radio.locator('iframe[title="usage example"]');
+  await usage.scrollIntoViewIfNeeded();
+  await expect.poll(() => frameColor(usage, 'primary')).toBe(primary);
+  const theming = radio.locator('iframe[title="theming example"]');
+  await theming.scrollIntoViewIfNeeded();
+  await expect.poll(() => frameColor(theming, 'primary')).toBe('#006A6A');
+  expect(await frameColor(theming, 'surface')).toBe(declared(saved.dark, 'surface'));
+
+  // Persisted: on a new page load the head script applies it before the page renders, frames included.
   await open(page, `${BASE}components/button/`, 1280);
   expect(await page.evaluate(rootColor, 'primary')).toBe(primary);
   await expect.poll(() => firstFrame(page).evaluate(rootColor, 'primary')).toBe(primary);
@@ -245,7 +280,12 @@ test('the app bar: the site name links home, GitHub links Substance\'s repositor
   const host = page.locator('page-components-menu');
   await expect(host.locator('#home-link')).toHaveText('Substance');
   await expect(host.locator('#home-link')).toHaveAttribute('href', BASE);
-  await expect(host.locator('a[aria-label="GitHub repository"]')).toHaveAttribute('href', 'https://github.com/charm-ux/substance');
+  const github = host.getByRole('link', { name: 'GitHub repository', exact: true });
+  await expect(github).toHaveAttribute('href', 'https://github.com/charm-ux/substance');
+  // GitHub's mark, unmodified: black on the light scheme (tests/site/github-mark.test.mjs pins its bytes).
+  await expect(github.locator('svg path')).toHaveCSS('fill', 'rgb(0, 0, 0)');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(github.locator('svg path')).toHaveCSS('fill', 'rgb(255, 255, 255)');
   const skip = page.locator('.skip-link');
   await expect(skip).toHaveCount(1);
   await expect(skip).toHaveAttribute('href', '#main-content');
@@ -255,4 +295,26 @@ test('the app bar: the site name links home, GitHub links Substance\'s repositor
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => document.querySelector('page-components-menu').shadowRoot.activeElement?.id))
     .toBe('main-content');
+});
+
+test('the home page as material-web.dev\'s: a centred title, code in the description as plain text, the note in primary at the text\'s weight', async ({ context }) => {
+  await serveSite(context);
+  const page = await context.newPage();
+  await open(page, BASE, 1280);
+  const host = page.locator('page-home');
+  await expect(host.locator('h1')).toHaveText('Substance');
+  await expect(host.locator('h1')).toHaveCSS('text-align', 'center');
+  const code = host.locator('.subtitle code').first();
+  await expect(code).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(code).toHaveCSS('padding-top', '0px');
+  const note = host.locator('.note');
+  await expect(note).toHaveCSS('font-weight', '400');
+  expect(await note.evaluate(el => getComputedStyle(el).color)).toBe(await host.locator('h1').evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.color = 'var(--md-sys-color-primary)';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }));
 });

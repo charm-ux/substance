@@ -104,13 +104,13 @@ export class ProgressPage extends DocsPage {
         'Progress indicators',
         html`
           <p>
-            Progress indicators inform users about the status of ongoing processes, such as loading an app or submitting a
-            form.
+            <a href="https://m3.material.io/components/progress-indicators">Progress indicators</a> inform users about the
+            status of ongoing processes, such as loading an app or submitting a form.
           </p>
+          <p>There are two types of progress indicators: linear and circular.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}
-      <p>There are two types of progress indicators: linear and circular.</p>
       <ul>
         <li><a href="https://m3.material.io/components/progress-indicators">Design article</a></li>
         <li><a href="#api">API Documentation</a></li>

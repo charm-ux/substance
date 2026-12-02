@@ -120,7 +120,7 @@ export class ChipPage extends DocsPage {
       ${componentHeader(
         'Chips',
         html`
-          <p>Chips help people enter information, make selections, filter content, or trigger actions.</p>
+          <p><a href="https://m3.material.io/components/chips">Chips</a> help people enter information, make selections, filter content, or trigger actions.</p>
           <p>
             While buttons are expected to appear consistently and with familiar calls to action, chips should appear
             dynamically as a group of multiple interactive elements.

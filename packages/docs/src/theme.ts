@@ -40,14 +40,17 @@ const script = [
   // A fresh query each time: WebKit updates an existing MediaQueryList only when it next notifies its listeners.
   'function sd(){return!!window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches}',
   'function dk(s){var m=s?s.mode:"auto";return m==="dark"||(m==="auto"&&sd())}',
-  // With no saved choice the default stylesheet applies; :root:root wins over it wherever it is loaded.
-  'function css(){var s=g();if(!s)return"";var k=dk(s);',
-  'return":root:root{color-scheme:"+(k?"dark":"light")+";"+(k?s.dark:s.light)+"}"}',
+  // With no saved choice the default stylesheet applies. On the page, :root:root wins over it wherever it is loaded. In
+  // a frame the choice is a default for the example, not an override: a plain :root rule placed after the site
+  // stylesheet (the frame script runs right after it) and before the example's markup, so an example that sets system
+  // colours on :root (the theming examples) keeps them.
+  'function css(f){var s=g();if(!s)return"";var k=dk(s);',
+  'return(f?":root":":root:root")+"{color-scheme:"+(k?"dark":"light")+";"+(k?s.dark:s.light)+"}"}',
   'function put(doc,c){var e=doc.getElementById(K);if(!e){e=doc.createElement("style");e.id=K;',
   '(doc.head||doc.documentElement).appendChild(e)}if(e.textContent!==c)e.textContent=c}',
-  'function a(){var c=css();put(d,c);',
+  'function a(){var c=css(),cf=css(1);put(d,c);',
   // A frame's document drops out once its frame is gone.
-  'docs=docs.filter(function(x){if(!x.defaultView)return false;try{put(x,c);return true}catch(e){return false}});',
+  'docs=docs.filter(function(x){if(!x.defaultView)return false;try{put(x,cf);return true}catch(e){return false}});',
   'try{window.dispatchEvent(new CustomEvent(E))}catch(e){}}',
   'a();',
   'if(window.matchMedia){var m=window.matchMedia("(prefers-color-scheme: dark)");',
@@ -55,7 +58,7 @@ const script = [
   'window.addEventListener("storage",function(e){if(e.key===K||e.key===null){mem=null;a()}});',
   'window.__substanceDocsTheme={get:g,isDark:function(){return dk(g())},',
   'set:function(s){if(!ok(s))return;try{localStorage.setItem(K,JSON.stringify(s));mem=null}catch(e){mem=s}a()},',
-  'attach:function(doc){if(docs.indexOf(doc)<0)docs.push(doc);put(doc,css())}};',
+  'attach:function(doc){if(docs.indexOf(doc)<0)docs.push(doc);put(doc,css(1))}};',
   '})();',
 ].join('');
 

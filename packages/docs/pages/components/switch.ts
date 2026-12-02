@@ -85,7 +85,7 @@ export class SwitchPage extends DocsPage {
       ${componentHeader(
         'Switch',
         html`
-          <p>Switches toggle the state of an item on or off.</p>
+          <p><a href="https://m3.material.io/components/switch">Switches</a> toggle the state of an item on or off.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}

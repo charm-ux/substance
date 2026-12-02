@@ -80,7 +80,7 @@ export class RadioPage extends DocsPage {
       ${componentHeader(
         'Radio button',
         html`
-          <p>Radio buttons let people select one option from a set of options.</p>
+          <p><a href="https://m3.material.io/components/radio-button">Radio buttons</a> let people select one option from a set of options.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}

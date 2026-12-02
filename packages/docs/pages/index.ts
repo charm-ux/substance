@@ -6,8 +6,9 @@
  * The documentation home page.
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the layout of the catalog's home page (catalog/site/index.html and site/css/home-page.css): a centred title, the
- * one-line description and a note in bold primary; Substance's own text, with the in-development note in place of the
- * maintenance note and a note on the site's fonts. The components are listed in the navigation drawer.
+ * one-line description (its code not set as chips) and a note in primary at the text's weight; Substance's own text,
+ * with the in-development note in place of the maintenance note and a note on the site's fonts. The components are
+ * listed in the navigation drawer.
  */
 import { css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
@@ -40,8 +41,10 @@ export class HomePage extends DocsPage {
         text-shadow: none;
       }
 
+      /* As material-web.dev renders its note: primary, at the text's own weight. */
       .note {
         color: var(--md-sys-color-primary);
+        font-weight: 400;
       }
 
       #fonts {

@@ -81,7 +81,12 @@ export class CheckboxPage extends DocsPage {
         'Checkbox',
         html`
           <p>
-            Checkboxes let users select one or more items from a list, or turn an item on or off.
+            <a href="https://m3.material.io/components/checkbox">Checkboxes</a> allow users to select one or more items
+            from a set. Checkboxes can turn an option on or off.
+          </p>
+          <p>
+            There's one type of checkbox in Material. Use this selection control when the user needs to select one or more
+            options from a list.
           </p>
         `,
         exampleFor(byName.get('usage')!, true),

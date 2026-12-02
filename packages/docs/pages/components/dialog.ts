@@ -79,7 +79,7 @@ export class DialogPage extends DocsPage {
       ${componentHeader(
         'Dialogs',
         html`
-          <p>Dialogs provide important prompts in a user flow.</p>
+          <p><a href="https://m3.material.io/components/dialogs">Dialogs</a> provide important prompts in a user flow.</p>
         `,
         exampleFor(byName.get('usage')!, true),
       )}

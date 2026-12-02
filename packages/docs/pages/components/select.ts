@@ -177,8 +177,8 @@ export class SelectPage extends DocsPage {
         'Select',
         html`
           <p>
-            Select menus display a list of choices on temporary surfaces and display the currently selected menu item above
-            the menu.
+            <a href="https://m3.material.io/components/menus/overview#b1704de4-94b7-4177-9e96-b677ae767cb4">Select menus</a>
+            display a list of choices on temporary surfaces and display the currently selected menu item above the menu.
           </p>
         `,
         exampleFor(byName.get('usage')!, true),
