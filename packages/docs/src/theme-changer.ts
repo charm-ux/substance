@@ -96,6 +96,10 @@ export class ThemeChanger extends LitElement {
     </section>`;
   }
 
+  // Each radio has an explicit tabindex so that a click focuses it, as on material-web.dev, whose segmented buttons are
+  // <button tabindex="0">: WebKit focuses a radio or a button on click only when its tabindex is set. Without it, a
+  // click falls back to this element's delegated focus and moves focus to the hex field, which scrolls the menu's list
+  // while the menu opens, so the click can miss its radio. 0 is a radio's default, so the keyboard order is unchanged.
   private renderColorModePicker() {
     return html`<div class="segmented" role="radiogroup" aria-label="Color mode">
       ${MODES.map(
@@ -105,6 +109,7 @@ export class ThemeChanger extends LitElement {
             name="color-mode"
             value=${mode}
             aria-label="${mode} color scheme"
+            tabindex="0"
             .checked=${live(this.selectedColorMode === mode)}
             @change=${this.onColorModeSelection} />
           <md-ripple></md-ripple>
