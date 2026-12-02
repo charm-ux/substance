@@ -2,7 +2,7 @@
 // Substance in the same engine and run, and expects the same, stated result from both. The registration checks at the end
 // cover the Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { both as entriesOfBoth, entries } from './fab.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entriesOfBoth.material, candidate: entriesOfBoth.substance };
 const FABS = [['md-fab', 'MdFab', 'fab'], ['md-branded-fab', 'MdBrandedFab', 'branded-fab']];
@@ -292,10 +292,10 @@ test('Substance: importing a FAB module when its tag is already defined keeps th
 
 test('Substance: fab/class.js exports the two classes and defines no FAB', async ({ openPair }) => {
   const pages = await openPair({ reference: entriesOfBoth.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/fab/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(), defined: ['md-fab', 'md-branded-fab'].filter(t => customElements.get(t)),
       named: Object.entries(module).map(([k, v]) => k === v.name) };
-  });
+  }, substanceUrl('fab/class'));
   expect(result).toEqual({ exports: ['MdBrandedFab', 'MdFab'], defined: [], named: [true, true] });
 });

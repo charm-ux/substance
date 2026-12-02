@@ -4,7 +4,7 @@
 //
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/fab.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 import { probeFor, tokensFromInventory } from './support/token-diff.mjs';
 
 export const PAGE = 'fab';
@@ -12,9 +12,9 @@ export const PAGE = 'fab';
 export const VARIANTS = ['fab', 'branded-fab'];
 
 export const entries = {
-  fab: { material: `${MATERIAL}fab/fab.js`, substance: `${SUBSTANCE}fab/fab.js` },
-  'branded-fab': { material: `${MATERIAL}fab/branded-fab.js`, substance: `${SUBSTANCE}fab/branded-fab.js` },
-  icon: { material: `${MATERIAL}icon/icon.js`, substance: `${SUBSTANCE}icon/icon.js` },
+  fab: { material: `${MATERIAL}fab/fab.js`, substance: substanceUrl('fab/fab') },
+  'branded-fab': { material: `${MATERIAL}fab/branded-fab.js`, substance: substanceUrl('fab/branded-fab') },
+  icon: { material: `${MATERIAL}icon/icon.js`, substance: substanceUrl('icon/icon') },
 };
 
 // Both FABs and md-icon (the docs examples' icons), for the visual differential and the API checks.
