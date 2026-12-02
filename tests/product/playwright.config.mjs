@@ -29,6 +29,7 @@ export default defineConfig({
   workers: process.env.CI ? 3 : undefined,
   timeout: 45000,
   globalTimeout: 28 * 60 * 1000,
+  globalTeardown: './support/probe-teardown.mjs',
   reporter: 'list',
   use: { trace: 'off', viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 },
   projects: [
