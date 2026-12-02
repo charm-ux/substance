@@ -1,3 +1,6 @@
+// This spec tests the token harness (support/token-diff.mjs); md-divider is only its fixture. It is mapped to divider
+// in tests/product/components.json for selection, and a change to the harness still runs every spec.
+//
 // The token differential's interaction check (support/token-diff.mjs, readInPage), in real Playwright tests: for each
 // read, the state's interaction must hold on the page being read (:hover or :active on the host, :focus-visible on the
 // deepest focused element), or the diff fails, naming the state, the page and the read, instead of comparing a snapshot
@@ -5,8 +8,6 @@
 //
 // md-divider made unreachable (pointer-events: none) and not focusable can never be hovered, pressed or focused, so every
 // interaction state of it must fail on the first page read; the same md-divider without an interaction passes.
-// It belongs to the divider in tests/product/components.json because it loads only md-divider; a change to the harness
-// (tests/product/support/) runs every spec, this one included.
 import { component as divider, entries } from './divider.diff.mjs';
 import { expect, test } from './support/fixtures.mjs';
 import { tokenDiff } from './support/token-diff.mjs';
