@@ -96,10 +96,13 @@ export class ThemeChanger extends LitElement {
     </section>`;
   }
 
-  // Each radio has an explicit tabindex so that a click focuses it, as on material-web.dev, whose segmented buttons are
-  // <button tabindex="0">: WebKit focuses a radio or a button on click only when its tabindex is set. Without it, a
-  // click falls back to this element's delegated focus and moves focus to the hex field, which scrolls the menu's list
-  // while the menu opens, so the click can miss its radio. 0 is a radio's default, so the keyboard order is unchanged.
+  // A roving tabindex: the checked radio has 0 and the others -1, so the group stays one Tab stop in every engine (a
+  // negative tabindex is focusable but not reached by sequential navigation; an explicit 0 on every radio makes Firefox
+  // stop at each). The tabindex is set on all of them so that a click focuses its radio, as on material-web.dev, whose
+  // segmented buttons are <button tabindex="0">: WebKit focuses a radio or a button on click only when its tabindex is
+  // set. Without it, a click falls back to this element's delegated focus and moves focus to the hex field, which
+  // scrolls the menu's list while the menu opens, so the click can miss its radio. The arrow keys move the selection
+  // within the group whatever the tabindex, and the change re-renders the tabindex.
   private renderColorModePicker() {
     return html`<div class="segmented" role="radiogroup" aria-label="Color mode">
       ${MODES.map(
@@ -109,7 +112,7 @@ export class ThemeChanger extends LitElement {
             name="color-mode"
             value=${mode}
             aria-label="${mode} color scheme"
-            tabindex="0"
+            tabindex=${this.selectedColorMode === mode ? '0' : '-1'}
             .checked=${live(this.selectedColorMode === mode)}
             @change=${this.onColorModeSelection} />
           <md-ripple></md-ripple>

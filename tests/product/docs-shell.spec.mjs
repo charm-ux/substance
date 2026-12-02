@@ -256,9 +256,9 @@ test('the theme controls: a mode and a source colour apply to the page and its f
   expect(outside).toEqual([]);
 });
 
-// The mode radios carry an explicit tabindex so that a click focuses them in WebKit, as material-web.dev's segmented
-// buttons; it must not change the keyboard: Tab reaches the group once, at its checked mode, and the arrow keys move the
-// selection, which applies like a click.
+// The mode radios carry a roving tabindex (the checked one 0, the others -1) so that a click focuses them in WebKit, as
+// material-web.dev's segmented buttons; it must not change the keyboard: Tab reaches the group once, at its checked mode,
+// and the arrow keys move the selection, which applies like a click.
 test('the theme controls\' mode group is one Tab stop, and the arrow keys move its selection', async ({ context }) => {
   const outside = await serveSite(context);
   const page = await context.newPage();
