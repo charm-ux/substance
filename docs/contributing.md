@@ -877,7 +877,8 @@ but never lets it land.
   the check must name that request, or the run fails. `tests/ci/runtime-loads.test.mjs` tests the checker and the fresh contexts.
 - `scripts/ci/product-matrix.mjs` sizes the matrix from Playwright's test list and the measured durations: per engine,
   no shard is longer than the full run's average for the engine, at most the full run's count run, none has fewer tests
-  than `verify:product`'s minimum, and at least one runs, so the matrix is never empty. The job names keep their form (`browser (<engine>, shard <i> of <n>)`), and `required` checks the `product` job
+  than `verify:product`'s minimum (the count is lowered until every shard of the assignment has it, and a plan with an
+  empty shard or one below the minimum fails the step), and at least one runs, so the matrix is never empty. The job names keep their form (`browser (<engine>, shard <i> of <n>)`), and `required` checks the `product` job
   as before. `verify:product --specs` passes the list to Playwright and fails a shard whose report holds a test from
   any other file. The build job's log prints each changed path's effect and the selection.
 
@@ -892,8 +893,8 @@ path is a prefix of another (`scripts/ci/shard-plan.mjs` fails otherwise).
   SHA-256 of its id. A test it does not hold, such as a new one, counts as its engine's median.
 - `scripts/ci/product-matrix.mjs` (the build job) splits the twenty jobs between the engines: one each, then each next
   one to the engine whose shards are longest, which makes the longest shard as short as twenty jobs allow. It assigns
-  each engine's tests longest first, each to the shard with the least time so far (the lowest-numbered of equals), and
-  prints each engine's projected slowest shard (its summed durations over the three workers). Above eighteen minutes it
+  each engine's tests longest first, each to the shard with the least time so far (of equals, the one with fewer tests,
+  then the lowest-numbered, so no shard is empty), and prints each engine's projected slowest shard (its summed durations over the three workers). Above eighteen minutes it
   also prints a notice annotation (regenerate the durations); above twenty, a warning annotation instead (resize next:
   add jobs or cut test time). It never changes the job count by itself.
 - It also prints, per engine, the share of the run's tests the file has no duration for (each counted as the median),

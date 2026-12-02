@@ -13,7 +13,8 @@
 // Playwright's 28-minute global timeout. So is an engine whose run has more than 15% of
 // its tests without a measured duration (each counted as the median): the durations are stale. A pull request's selection runs fewer
 // shards per engine, none longer than the full run's average for the engine, and none with fewer tests than
-// verify:product's minimum; at least one shard per engine, so the matrix is never empty. Each leg carries the digest of
+// verify:product's minimum (the count is lowered until the assignment's smallest shard has it); at least one shard per
+// engine, so the matrix is never empty. A plan with an empty shard, or one below the minimum, fails the step. Each leg carries the digest of
 // its engine's whole assignment, which its browser job recomputes and must match. The specs list is empty for every spec,
 // otherwise the selected spec file names, comma-separated (verify:product --specs). The list or durations failing, or a
 // test --test-list cannot name, fails the step.
@@ -21,7 +22,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { ALWAYS } from './select-specs.mjs';
 import { DURATIONS, JOBS, NOTICE_MINUTES, STALE_SHARE, WARN_MINUTES, WORKERS, assign, digestOf, idsOf, keyOf, listTests, minutes, parseDurations, selectionShards, split,
   unitsOf } from './shard-plan.mjs';
-import { ENGINES, PRODUCT_TESTS, SPEC_NAME } from '../verify-product.mjs';
+import { ENGINES, MIN_TESTS, PRODUCT_TESTS, SPEC_NAME } from '../verify-product.mjs';
 
 // The matrix legs: every engine, shards 1..n of its n, each with its engine's assignment digest.
 export const legs = (shards, plans) => ({ include: ENGINES.flatMap(engine => Array.from({ length: shards[engine] },
@@ -58,8 +59,9 @@ export function plan(specs, report, table, jobs = JOBS) {
     const chosen = {};
     for (const e of ENGINES) {
       const units = full[e].units.filter(u => specs.includes(fileOf(u.id)));
-      const k = selectionShards({ ms: units.reduce((a, u) => a + u.ms, 0), tests: units.length }, { ms: full[e].ms, n: n[e] });
+      let k = selectionShards({ ms: units.reduce((a, u) => a + u.ms, 0), tests: units.length }, { ms: full[e].ms, n: n[e] });
       if (k === null) { use = null; break; }
+      while (k > 1 && assign(units, k).shards.some(x => x.length < MIN_TESTS)) k -= 1;
       chosen[e] = { units, n: k };
     }
     if (use !== null) { use = chosen; selected = specs.join(','); } else use = Object.fromEntries(ENGINES.map(e => [e, { units: full[e].units, n: n[e] }]));
@@ -69,6 +71,8 @@ export function plan(specs, report, table, jobs = JOBS) {
   const unmeasured = {};
   for (const e of ENGINES) {
     const { shards, loads } = assign(use[e].units, use[e].n);
+    if (shards.some(x => x.length === 0)) throw new Error(`${e} has an empty shard`);
+    if (shards.some(x => x.length < MIN_TESTS)) throw new Error(`${e} has a shard with fewer than ${MIN_TESTS} tests`);
     plans[e] = digestOf(shards);
     slowest[e] = minutes(Math.max(...loads));
     const i = ENGINES.indexOf(e);

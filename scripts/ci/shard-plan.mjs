@@ -106,9 +106,10 @@ export function unitsOf(ids, table, engine) {
   return ids.map(id => ({ id, ms: table[keyOf(id)]?.[e] ?? fallback }));
 }
 
-// Greedy longest-first: tests by duration (longest first, then id), each to the shard with the least load so far (the
-// lowest-numbered of equals). Deterministic for a set of units in any order; every unit in exactly one shard; each shard's
-// ids sorted. Throws for a shard count that is not 1..units.
+// Greedy longest-first: tests by duration (longest first, then id), each to the shard with the least load so far (of
+// equal loads, the one with fewer tests, then the lowest-numbered). Deterministic for a set of units in any order; every
+// unit in exactly one shard; no shard empty, even with tests of zero duration (an empty shard has the least load and the
+// fewest tests); each shard's ids sorted. Throws for a shard count that is not 1..units.
 export function assign(units, n) {
   if (!Number.isInteger(n) || n < 1 || n > units.length) fail('shard count');
   const order = [...units].sort((a, b) => b.ms - a.ms || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -116,7 +117,7 @@ export function assign(units, n) {
   const loads = Array(n).fill(0);
   for (const u of order) {
     let k = 0;
-    for (let i = 1; i < n; i++) if (loads[i] < loads[k]) k = i;
+    for (let i = 1; i < n; i++) if (loads[i] < loads[k] || (loads[i] === loads[k] && shards[i].length < shards[k].length)) k = i;
     shards[k].push(u.id);
     loads[k] += u.ms;
   }
@@ -141,8 +142,9 @@ export function split(totals, jobs = JOBS) {
 }
 
 // Shards for a selection of one engine: no shard longer than the full run's average for the engine, at most the full
-// run's count, at least one, and none below verify:product's minimum test count. Null when the selection has fewer
-// tests than one shard's minimum.
+// run's count, at least one, and on average no fewer tests than verify:product's minimum (plan() then lowers the count
+// until every shard of the assignment has that minimum). Null when the selection has fewer tests than one shard's
+// minimum.
 export function selectionShards({ ms, tests }, full) {
   if (tests < MIN_TESTS) return null;
   const n = full.ms > 0 ? Math.ceil((ms * full.n) / full.ms) : full.n;
@@ -189,6 +191,7 @@ function main(argv) {
     const ids = idsOf(listTests([a.engine], a.specs), a.engine);
     const { shards, loads } = assign(unitsOf(ids, parseDurations(readFileSync(DURATIONS, 'utf8')), a.engine), a.of);
     if (digestOf(shards) !== a.plan) fail('the assignment differs from the build job\'s');
+    if (shards[a.shard - 1].length === 0) fail('an empty shard');
     writeFileSync(a.out, `${shards[a.shard - 1].join('\n')}\n`);
     process.stdout.write(`shard-plan: ${a.engine} shard ${a.shard} of ${a.of}: ${shards[a.shard - 1].length} tests, ${minutes(loads[a.shard - 1]).toFixed(1)} min projected (slowest of the engine ${minutes(Math.max(...loads)).toFixed(1)})\n`);
   } catch (e) {

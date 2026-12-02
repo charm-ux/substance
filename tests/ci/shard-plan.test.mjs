@@ -112,6 +112,18 @@ test('the assignment is deterministic for any input order and puts every test in
   assert.deepEqual(assign([{ id: 'c', ms: 1 }, { id: 'a', ms: 1 }, { id: 'b', ms: 1 }, { id: 'd', ms: 1 }], 3).shards, [['a', 'd'], ['b'], ['c']]);
   assert.deepEqual(assign([{ id: 'a', ms: 1 }, { id: 'b', ms: 5 }, { id: 'c', ms: 3 }, { id: 'd', ms: 3 }], 2), { shards: [['a', 'b'], ['c', 'd']], loads: [6, 6] });
   for (const n of [0, -1, 1.5, 5, NaN]) assert.throws(() => assign(units(4, rng(1)), n), /shard count/, String(n));
+  // Tests of zero duration: of equal loads, the shard with fewer tests, so no shard is left empty, also with fewer tests of
+  // any duration than shards.
+  assert.deepEqual(assign([{ id: 'a', ms: 0 }, { id: 'b', ms: 0 }], 2), { shards: [['a'], ['b']], loads: [0, 0] });
+  assert.deepEqual(assign([{ id: 'x', ms: 100 }, { id: 'a', ms: 0 }, { id: 'b', ms: 0 }, { id: 'c', ms: 0 }], 3).shards, [['x'], ['a', 'c'], ['b']]);
+  const zr = rng(11);
+  for (const [count, n] of [[5, 5], [12, 9], [40, 20]]) {
+    const us = units(count, zr).map((u, i) => (i % 3 === 0 ? u : { ...u, ms: 0 }));
+    const a = assign(us, n);
+    assert.ok(a.shards.every(x => x.length > 0), `${count} in ${n}: no empty shard`);
+    assert.equal(a.shards.flat().length, count);
+    assert.deepEqual(assign(shuffle(us, zr), n), a);
+  }
   // A different assignment has a different digest.
   assert.notEqual(digestOf([['a'], ['b']]), digestOf([['b'], ['a']]));
 });

@@ -683,6 +683,17 @@ test('product matrix: a selection runs no shard longer than a full run\'s averag
   const few = listOf(['a.spec.mjs', 'b.spec.mjs'], 20);
   const heavy = tableOf({ 'a.spec.mjs': { chromium: 900000, firefox: 900000, webkit: 900000 }, 'b.spec.mjs': { chromium: 1, firefox: 1, webkit: 1 } }, 20);
   assert.deepEqual(ENGINES3.map(e => plan(['a.spec.mjs'], few, heavy).matrix.include.filter(l => l.engine === e).length), [2, 2, 2]);
+  // Every shard of the assignment, not only the average: one long test among nineteen would leave a shard of one in two
+  // shards, so the selection runs in one shard per engine.
+  const skewList = { suites: [...listOf(['a.spec.mjs'], 19).suites, ...listOf(['b.spec.mjs'], 981).suites] };
+  const skew = Object.fromEntries([...Array.from({ length: 19 }, (_, i) => `a.spec.mjs › t${i}`), ...Array.from({ length: 981 }, (_, i) => `b.spec.mjs › t${i}`)]
+    .map(id => [keyOf(id), ENGINES3.map(() => (id === 'a.spec.mjs › t0' ? 45000 : 1))]));
+  const skewed = plan(['a.spec.mjs'], skewList, skew);
+  assert.deepEqual(skewed.matrix.include.map(l => `${l.engine} ${l.shard}/${l.of}`), ['chromium 1/1', 'firefox 1/1', 'webkit 1/1']);
+  const skewIds = Array.from({ length: 19 }, (_, i) => `a.spec.mjs › t${i}`);
+  assert.deepEqual(assign(unitsOf(skewIds, skew, 'chromium'), 2).shards.map(x => x.length), [1, 18], 'two shards would leave one test in one');
+  // A full plan with a shard below the minimum fails instead of publishing a job that must fail.
+  assert.throws(() => plan(null, listOf(['a.spec.mjs'], 40), tableOf({ 'a.spec.mjs': even }, 40)), /fewer than 8 tests/);
   // Too few tests for one shard: every spec, in the full matrix.
   const seven = { suites: [...listOf(['b.spec.mjs'], 400).suites, { title: 'a.spec.mjs', specs: Array.from({ length: 7 }, (_, i) => ({ file: 'a.spec.mjs', title: `t${i}`, tests: ENGINES3.map(projectName => ({ projectName })) })) }] };
   const full = plan(null, seven, table);
