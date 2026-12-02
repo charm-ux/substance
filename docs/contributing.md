@@ -99,10 +99,14 @@ workflow and its coverage gate are documented here as the remaining gates land.
   - Negative controls are permanent tests on fixtures (`tests/product/fixtures/`, plain browser modules that register a
     deliberately wrong subclass of the class-only entry), never edits to the component.
   - Add the component to `tests/product/components.json`: its name (the spec files' prefix and the docs page's name)
-    and the Substance sources its spec and diff files load, each a source directory or one module path without `.js`
-    (for example `"list": ["list", "divider/divider", "icon/icon", "labs/item/item"]`). A pull request's CI run uses it to
+    and the Substance sources its specs load in the page (from its spec and diff files, the product modules they import,
+    also another component's, and the fixtures they name), each a source directory or one module path without `.js`
+    (for example `"list": ["list", "divider/divider", "icon/icon", "labs/item"]`). A pull request's CI run uses it to
     run only the affected specs (see "Affected-only product runs"), and `tests/ci/select-specs.test.mjs` requires the
-    entries to be exactly what the specs load.
+    entries to be exactly what the specs load. Load Substance modules by a literal URL (`'/lib/substance/<dir>/<module>.js'`
+    or `` `${SUBSTANCE}<dir>/<module>.js` ``), or by a template whose variable part maps over a literal array of strings
+    (`` VARIANTS.map(v => `${SUBSTANCE}button/${v}-button.js`) ``), and name each fixture by a string literal (its file
+    name): a load the selector cannot resolve, or a fixture no spec names, makes every pull request run every spec.
 - Document what the component's Material docs page documents (`inventory/docs-contract.json`, see "Docs contract"):
   in the class JSDoc, `@fires {<type>} <name> - <description>` for every event with the page's type text exactly,
   `@slot - <description>` for the default slot and `@slot <name> - ...` for each named slot, `@csspart <name> - ...`
@@ -815,32 +819,41 @@ but never lets it land.
   and maps each one. It runs from the base commit's copy (the build job checks the base out separately), so a pull request
   cannot change the rules that select its own specs; a base without the script runs every spec.
 - The component map, `tests/product/components.json`, is data in the head (a new component adds its entry). It must be
-  closed and exact: every product spec belongs to one component or to the always-run set, and each component's entries
-  are exactly the Substance sources its spec and diff files load (`tests/ci/select-specs.test.mjs`; the selector checks
-  it again and runs every spec when it fails).
+  closed and exact: every product spec belongs to one component or to the always-run set, each component's entries cover
+  exactly the Substance modules its specs load (from its spec and diff files, the product modules they import and the
+  fixtures they name), each of those loads resolves to a module, and every fixture is named by a spec
+  (`tests/ci/select-specs.test.mjs`; the selector checks it again and runs every spec when it fails).
 - Because a pull request edits the map it is selected by, the head's map may only add entries to the merge base's. Every
   spec runs if an entry the base has is changed, reordered or removed, if the base's keys change order, or if the base has
   no readable map. A component new to the map may claim only what the change adds: added files (its specs, its docs page,
-  added sources its specs reach) and its own new map and tolerance entries. A file or entry the base already has, claimed
-  by a new component, runs every spec. So a pull request that changes what an existing component loads (and so its
+  added sources its specs reach) and its own new map and tolerance entries. Every module its specs load, and every file
+  under a directory entry, must be added by the change; a new entry naming a source the base has runs every spec, also
+  when that source is unchanged. A file or entry the base already has, claimed by a new component, runs every spec. So a pull request that changes what an existing component loads (and so its
   entry) runs every spec.
-- A component claims its spec, diff and fixture files, its docs page and examples, its tolerance entry in
-  `tests/product/visual-diff.config.json` and its map entry, and every source file its specs reach through their loads
-  and the TypeScript import graph. A path claimed by exactly one component selects that component's specs.
+- Ownership follows what a component's specs actually load, never directory membership. A component claims its spec and
+  diff files, every product module its specs import (another component's too), the fixtures they name, its docs page
+  and the examples they import, its tolerance entry in `tests/product/visual-diff.config.json`, its map entry, and every
+  Substance module those load by URL together with everything that module imports. A path claimed by exactly one
+  component selects that component's specs, so a product module or fixture that two components' specs load, and a
+  source both reach, runs every spec.
 - Every spec runs for a path claimed by no component or by more than one (for example `field/`, which the field, text
   field, select and chip specs all reach), for a deleted file, for `internal/`, `labs/` and `testing/` sources, `inventory/`,
   `tests/product/support/`, the Playwright config, and for any path the selector does not know (package manifests, the
   lockfile, configs, `.github/`, `scripts/`, the docs shell). An added source file is the exception, also under a shared
   directory: a new file can change only the modules that import it, so it is claimed through the import graph like any
-  source file, and one reached by no component or by more than one still runs every spec.
+  source file, and one reached by no component (an orphan, also inside a component's directory) or by more than one still
+  runs every spec.
 - Selected by nothing (the always-run specs still run): `.changeset/*.md` (not `config.json`), `tests/api/`,
   `tests/upstream/`, `tests/product/events.json` and `provenance.json`, which no product spec reads; the registration files
   `src/all.ts`, `src/common.ts` and the docs navigation (`packages/docs/pages/index.ts`), because product pages load each
   component module by its own path, unbundled (`/lib/substance/<dir>/<module>.js`, `support/serve.mjs`), never through
   these; and the custom elements manifest configuration, only while it writes nothing but `custom-elements.json`, which
   no product spec reads. A test proves that no product spec, source or docs module names any of these files in an import
-  or string literal, and runs the analyzer to prove the configuration's only output; a configuration with another output
-  (a React-wrapper plugin writing `dist/react`, an output directory, a file write) runs every spec. The docs site reads
+  or string literal, and runs the analyzer to prove the configuration's only output. The configuration counts as
+  registration only while its imports are exactly today's, its default export is an object literal of today's options,
+  no key in it is computed or spread, no name or string in it is an output option, and it calls no file, process or
+  reflection API; anything else (a React-wrapper plugin writing `dist/react`, an output directory, also as a computed
+  key, a file write) runs every spec. The docs site reads
   neither the manifest nor these files; whatever it renders is checked by `docs-site.spec.mjs`.
 - `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
 - `scripts/ci/product-matrix.mjs` sizes the matrix from Playwright's test list: per engine, no shard runs more tests than

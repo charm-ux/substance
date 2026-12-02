@@ -19,11 +19,13 @@ const SRC = 'packages/substance/src/';
 const PRODUCT = 'tests/product/';
 const NAME = /^[a-z][a-z0-9-]*$/;
 
-// The component map: component (spec prefix and docs name) -> the Substance sources its spec and diff files load,
-// directly or through the docs examples they render: a source directory (every module in it), or one module path
-// without `.js`. It is data in the head commit, so a pull request adding a component adds its entry; it is closed
-// (every product spec belongs to exactly one component or to ALWAYS) and exact (the entries are what the component's
-// spec files load), which tests/ci/select-specs.test.mjs checks and this script checks again before it narrows anything.
+// The component map: component (spec prefix and docs name) -> the Substance sources its specs load in the page (from its
+// spec and diff files, the product modules they import and the fixtures they name): a source directory, or one module
+// path without `.js`. It is data in the head commit, so a pull request adding a component adds its entry; it is closed
+// (every product spec belongs to exactly one component or to ALWAYS) and exact (the entries cover exactly the modules
+// the component's specs load), which tests/ci/select-specs.test.mjs checks and this script checks again before it
+// narrows anything. Ownership itself comes from what is loaded and imported (walkFrom), never from a directory; the map
+// makes each component's loads visible and reviewable, and lets a new entry's sources be checked against the base.
 export const MAP_FILE = `${PRODUCT}components.json`;
 
 // Run in every selection: the built docs site (every component's page and the registration files are in it), the icon
@@ -53,7 +55,8 @@ export const REGISTRATION = Object.freeze([
 
 // The Custom Elements Manifest configuration is a registration file only while it writes nothing but
 // custom-elements.json (at the package root, outside the dist tree the specs load), which no product spec reads: its
-// imports must be exactly these plugins, used without output options, and it may not write files or start processes.
+// imports must be exactly these plugins, used without output options; its default export is an object literal of the
+// options in CEM_OPTIONS; no key anywhere is computed or spread; and it may not write files or start processes.
 // tests/ci/select-specs.test.mjs runs the analyzer with it and requires custom-elements.json to be its only output.
 // Anything else (a React-wrapper plugin writing dist/react, an output directory, a file write) makes it ALL.
 export const CEM_CONFIG = 'packages/substance/custom-elements-manifest.config.mjs';
@@ -62,7 +65,10 @@ const CEM_OUTPUT_KEYS = new Set(['outdir', 'outDir', 'outFile', 'fileName', 'out
 const CEM_FORBIDDEN = new Set(['writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'mkdir', 'mkdirSync', 'mkdtemp',
   'mkdtempSync', 'createWriteStream', 'copyFile', 'copyFileSync', 'cp', 'cpSync', 'rename', 'renameSync', 'symlink',
   'symlinkSync', 'link', 'linkSync', 'spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork',
-  'process', 'eval', 'Function', 'globalThis', 'Deno', 'Bun']);
+  'process', 'eval', 'Function', 'globalThis', 'Deno', 'Bun', 'assign', 'defineProperty', 'defineProperties', 'Reflect',
+  'setPrototypeOf', '__proto__', 'Proxy', 'exports']);
+// The configuration's own options: the default export is an object literal with exactly these keys.
+export const CEM_OPTIONS = Object.freeze(['globs', 'exclude', 'litelement', 'packagejson', 'plugins']);
 
 // Shared by every component: always every spec, except an added source file (see select).
 export const SHARED = Object.freeze([
@@ -93,8 +99,12 @@ export function componentOf(file, map) {
 }
 
 const productFilesOf = (root, map, component) => readdirSync(path.join(root, PRODUCT)).filter(f => componentOf(f, map) === component);
+const FIXTURES = `${PRODUCT}fixtures/`;
+const fixtureNames = root => (existsSync(path.join(root, FIXTURES)) ? readdirSync(path.join(root, FIXTURES)).filter(f => f.endsWith('.js')) : []);
+const srcDirs = root => new Set(readdirSync(path.join(root, SRC)).filter(d => statSync(path.join(root, SRC + d)).isDirectory()));
+const MODULE = /^[a-z][a-z0-9-]*(?:\/[a-z0-9][a-z0-9.-]*)*\.js$/;
 
-// Relative imports of a source or spec file, resolved to repository paths (`.js` specifiers name the `.ts` source).
+// Relative imports of a source or product module, resolved to repository paths (`.js` specifiers name the `.ts` source).
 function importsOf(root, file) {
   const { importedFiles } = ts.preProcessFile(readFileSync(path.join(root, file), 'utf8'), true, true);
   const out = [];
@@ -107,58 +117,159 @@ function importsOf(root, file) {
   return out;
 }
 
-const walk = (root, dir) => readdirSync(path.join(root, dir)).flatMap(name => {
-  const rel = `${dir}/${name}`;
-  return statSync(path.join(root, rel)).isDirectory() ? walk(root, rel) : [rel];
-});
+// What a product module (a spec, diff, helper or fixture module under tests/product/, not support/) loads in the page:
+// the Substance modules it names by URL (`'/lib/substance/<dir>/<module>.js'`, `${SUBSTANCE}<dir>/<module>.js`, or a
+// template on another base, `${lib}list/list.js`, which may be either library, but not `${MATERIAL}...`) and the
+// fixtures it names (`'<name>.js'` or `'/fixtures/<name>.js'`). The base alone (`'/lib/substance/'`) is a value passed on
+// to such a template. A template part after the base must be the parameter of a
+// `.map` over a literal array of strings, or a const array of them in the same file, so every module is known. A load
+// that cannot be resolved to existing modules, and any other use of SUBSTANCE than a template base, an import or a call
+// argument, is a problem, which makes the map unusable (every spec runs).
+function scanProduct(root, file) {
+  const dirs = srcDirs(root);
+  const fixtures = new Set(fixtureNames(root));
+  const sf = ts.createSourceFile(file, readFileSync(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const loads = new Set();
+  const named = new Set();
+  const problems = [];
+  const arrays = new Map();
+  const strings = node => (node && ts.isArrayLiteralExpression(node) && node.elements.every(e => ts.isStringLiteralLike(e)) ? node.elements.map(e => e.text) : null);
+  const collect = node => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && (node.parent.flags & ts.NodeFlags.Const) && strings(node.initializer)) {
+      arrays.set(node.name.text, strings(node.initializer));
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(sf);
+  // The values of `${v}`: v is the parameter of `<array>.map(v => ...)` around the template.
+  const valuesOf = (expr, at) => {
+    if (!ts.isIdentifier(expr)) return null;
+    for (let n = at.parent; n; n = n.parent) {
+      if (!(ts.isArrowFunction(n) || ts.isFunctionExpression(n))) continue;
+      if (!n.parameters.some(p => ts.isIdentifier(p.name) && p.name.text === expr.text)) continue;
+      const call = n.parent;
+      if (n.parameters.length !== 1 || !ts.isCallExpression(call) || call.arguments[0] !== n || !ts.isPropertyAccessExpression(call.expression)
+        || call.expression.name.text !== 'map') return null;
+      const receiver = call.expression.expression;
+      return strings(receiver) ?? (ts.isIdentifier(receiver) ? arrays.get(receiver.text) ?? null : null);
+    }
+    return null;
+  };
+  const load = (module, node) => {
+    const m = MODULE.exec(module) && module.slice(0, -3);
+    if (m && dirs.has(m.split('/')[0]) && existsSync(path.join(root, `${SRC}${m}.ts`))) loads.add(m);
+    else problems.push(`${file}: loads ${module.slice(0, 80)}, which is no Substance module (line ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1})`);
+  };
+  const BASE = '/lib/substance/';
+  const visit = node => {
+    if (ts.isStringLiteralLike(node)) {
+      const t = node.text;
+      // The base alone is a value later templated (`${lib}radio/radio.js`, seen there), unless it is concatenated.
+      if (t === BASE) {
+        if (ts.isBinaryExpression(node.parent)) problems.push(`${file}: concatenates ${BASE}`);
+      } else if (t.includes(BASE)) {
+        if (t.startsWith(BASE)) load(t.slice(BASE.length), node);
+        else problems.push(`${file}: names ${t.slice(0, 80)}`);
+      }
+      const f = t.startsWith('/fixtures/') ? t.slice('/fixtures/'.length) : t;
+      if (fixtures.has(f)) named.add(f);
+    } else if (ts.isTemplateExpression(node)) {
+      const pieces = [node.head.text, ...node.templateSpans.flatMap(span => [span.expression, span.literal.text])];
+      let rest = null;
+      if (pieces[0].includes(BASE)) rest = pieces[0].startsWith(BASE) ? [pieces[0].slice(BASE.length), ...pieces.slice(1)] : 'bad';
+      else if (pieces[0] === '' && !(ts.isIdentifier(pieces[1]) && pieces[1].text === 'MATERIAL')
+        && ((ts.isIdentifier(pieces[1]) && pieces[1].text === 'SUBSTANCE') || dirs.has(pieces[2].split('/')[0]) && pieces[2].includes('/'))) {
+        rest = pieces.slice(2);
+      }
+      if (rest === 'bad') problems.push(`${file}: names ${pieces[0].slice(0, 80)}`);
+      else if (rest) {
+        let modules = [''];
+        for (const piece of rest) {
+          const values = typeof piece === 'string' ? [piece] : valuesOf(piece, node);
+          if (!values) { modules = null; break; }
+          modules = modules.flatMap(m => values.map(v => m + v));
+        }
+        if (!modules) problems.push(`${file}: a Substance load it cannot resolve (line ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1})`);
+        else for (const m of modules) load(m, node);
+      }
+    } else if (ts.isIdentifier(node) && node.text === 'SUBSTANCE') {
+      const parent = node.parent;
+      const ok = ts.isImportSpecifier(parent) || (ts.isTemplateSpan(parent) && parent.parent.head.text === '' && parent.parent.templateSpans[0] === parent)
+        || (ts.isCallExpression(parent) && parent.arguments.includes(node));
+      if (!ok) problems.push(`${file}: uses SUBSTANCE other than as a template base, an import or a call argument`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return { loads, named, problems };
+}
 
-// Every file a component's specs can load: its spec and diff files, what they import (the docs examples, the support
-// files), and the Substance sources of its map entries with everything they import.
-export function closureOf(root, map, component) {
-  const seen = new Set();
-  const queue = productFilesOf(root, map, component).map(f => PRODUCT + f);
-  for (const entry of map[component]) {
-    if (entry.includes('/')) queue.push(`${SRC}${entry}.ts`);
-    else if (existsSync(path.join(root, SRC + entry))) queue.push(...walk(root, SRC + entry).filter(f => f.endsWith('.ts')));
-  }
+// Everything the specs `seeds` (product file names) can load, following what is actually loaded, never a directory:
+// the product modules they import (also another component's), the fixtures those name, the docs examples and other
+// files they import, the Substance modules all of these load by URL, and every module those import.
+function walkFrom(root, seeds) {
+  const files = new Set();
+  const loads = new Set();
+  const problems = [];
+  const queue = seeds.map(f => PRODUCT + f);
   while (queue.length) {
     const file = queue.pop();
-    if (seen.has(file) || !existsSync(path.join(root, file))) continue;
-    seen.add(file);
-    if (/\.(m?js|ts)$/.test(file)) queue.push(...importsOf(root, file));
-  }
-  return seen;
-}
-
-// The Substance sources a component's spec and diff files load: `${SUBSTANCE}chips/...`, '/lib/substance/chips/...' or
-// a template with another base (`${lib}list/list.js`, which may be either library), but not `${MATERIAL}...`. A literal
-// module path gives that module (`list/list`); a path that goes on with a template (`${SUBSTANCE}chips/${m}.js`) gives its
-// directory (`chips`).
-export function loadedSources(root, map, component) {
-  const dirs = new Set(readdirSync(path.join(root, SRC)).filter(d => statSync(path.join(root, SRC + d)).isDirectory()));
-  const found = new Set();
-  for (const f of productFilesOf(root, map, component)) {
-    const text = readFileSync(path.join(root, PRODUCT + f), 'utf8');
-    for (const m of text.matchAll(/(?:\$\{([A-Za-z_][\w.]*)\}|\/lib\/substance\/)([a-z][a-z0-9-]*)\/([^'"`\s]*)/g)) {
-      if (m[1] === 'MATERIAL' || !dirs.has(m[2])) continue;
-      found.add(/^[a-z0-9/-]+\.js$/.test(m[3]) ? `${m[2]}/${m[3].slice(0, -3)}` : m[2]);
+    if (files.has(file) || !existsSync(path.join(root, file))) continue;
+    files.add(file);
+    if (!/\.(m?js|ts)$/.test(file)) continue;
+    queue.push(...importsOf(root, file));
+    if (file.startsWith(PRODUCT) && !file.startsWith(`${PRODUCT}support/`)) {
+      const scan = scanProduct(root, file);
+      problems.push(...scan.problems);
+      for (const m of scan.loads) { loads.add(m); queue.push(`${SRC}${m}.ts`); }
+      for (const f of scan.named) queue.push(FIXTURES + f);
     }
   }
-  return found;
+  return { files, loads, problems };
 }
+
+const statSafe = (root, p) => { try { return statSync(path.join(root, p)); } catch { return null; } };
+const walkDir = (root, dir) => readdirSync(path.join(root, dir)).flatMap(name => {
+  const rel = `${dir}/${name}`;
+  return statSync(path.join(root, rel)).isDirectory() ? walkDir(root, rel) : [rel];
+});
+
+const walks = new WeakMap();
+const walkOf = (root, map, component) => {
+  if (!walks.has(map)) walks.set(map, new Map());
+  const cache = walks.get(map);
+  const key = `${root}\0${component}`;
+  if (!cache.has(key)) cache.set(key, walkFrom(root, productFilesOf(root, map, component)));
+  return cache.get(key);
+};
+
+// Every file a component's specs can load (see walkFrom).
+export const closureOf = (root, map, component) => walkOf(root, map, component).files;
+
+// The Substance modules (`<dir>/<module>`, without `.js`) a component's specs load by URL, from its own product files,
+// the product modules they import and the fixtures they name.
+export const loadedSources = (root, map, component) => walkOf(root, map, component).loads;
 
 // Whether a map entry covers a loaded source (the directory itself, a module in it, or the module).
 export const covers = (entry, source) => entry === source || source.startsWith(`${entry}/`);
 
-// Problems that make the map unusable for this tree: a product spec of no component, a component whose specs load a
-// source its entries do not cover. Empty when the map is closed and covers every load.
+// Problems that make the map unusable for this tree: a product spec of no component, a load that cannot be resolved, a
+// component whose specs load a module its entries do not cover or whose entry covers nothing they load, and a fixture
+// named by no spec (its loads would be seen by no component). Empty when the map is closed and exact.
 export function mapProblems(root, map) {
   const problems = [];
-  for (const f of specFiles(root)) if (!ALWAYS.includes(f) && !componentOf(f, map)) problems.push(`${f}: no component`);
+  const specs = specFiles(root);
+  for (const f of specs) if (!ALWAYS.includes(f) && !componentOf(f, map)) problems.push(`${f}: no component`);
+  const reached = new Set(walkFrom(root, ALWAYS.filter(f => specs.includes(f))).files);
   for (const c of Object.keys(map)) {
-    for (const s of loadedSources(root, map, c)) if (!map[c].some(e => covers(e, s))) problems.push(`${c}: loads ${s}, not in its entries`);
+    const walk = walkOf(root, map, c);
+    problems.push(...walk.problems.map(p => `${c}: ${p}`));
+    for (const f of walk.files) reached.add(f);
+    for (const s of walk.loads) if (!map[c].some(e => covers(e, s))) problems.push(`${c}: loads ${s}, not in its entries`);
+    for (const e of map[c]) if (![...walk.loads].some(s => covers(e, s))) problems.push(`${c}: entry ${e} covers nothing its specs load`);
   }
-  return problems;
+  for (const f of fixtureNames(root)) if (!reached.has(FIXTURES + f)) problems.push(`fixtures/${f}: named by no spec`);
+  return [...new Set(problems)];
 }
 
 // Whether the Custom Elements Manifest configuration writes nothing but custom-elements.json (see CEM_CONFIG).
@@ -168,6 +279,7 @@ export function cemWritesOnlyManifest(text) {
   try { sf = ts.createSourceFile('config.mjs', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS); } catch { return false; }
   if (sf.parseDiagnostics?.length) return false;
   const imports = new Set();
+  let exported = 0;
   const visit = node => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
       if (!ts.isStringLiteral(node.moduleSpecifier)) ok = false;
@@ -195,12 +307,22 @@ export function cemWritesOnlyManifest(text) {
       if (!(ts.isVariableDeclaration(parent) && parent.name === node) && !(ts.isCallExpression(parent) && parent.expression === node)) ok = false;
     }
     if ((ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) && CEM_FORBIDDEN.has(node.text)) ok = false;
-    if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && node.name
-      && (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name)) && CEM_OUTPUT_KEYS.has(node.name.text)) ok = false;
+    // An output option by any name: a property, method, accessor, shorthand or variable name, a property access, or a
+    // string that could name one indirectly (`const k = 'outdir'; options[k] = ...`).
+    if ((ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isStringLiteralLike(node)) && CEM_OUTPUT_KEYS.has(node.text)) ok = false;
+    // Keys that are computed (`['outdir']: ...`) or spread in (`...options`) are not known statically.
+    if (ts.isComputedPropertyName(node) || ts.isSpreadAssignment(node)) ok = false;
+    if (ts.isExportAssignment(node)) {
+      const options = node.expression;
+      const keys = options && ts.isObjectLiteralExpression(options) ? options.properties.map(p => (ts.isPropertyAssignment(p)
+        && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : null)) : [null];
+      if (node.isExportEquals || keys.some(k => k === null || !CEM_OPTIONS.includes(k)) || new Set(keys).size !== keys.length) ok = false;
+      exported++;
+    }
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return ok && [...imports].every(i => CEM_IMPORTS.includes(i));
+  return ok && exported === 1 && [...imports].every(i => CEM_IMPORTS.includes(i));
 }
 
 // The changed paths' effect. `changed` lists { path, status } (git's A, M or D; a rename is a deletion and an addition);
@@ -219,6 +341,15 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
   try { added = mapAdditions(map, readBase(MAP_FILE)); } catch { added = null; }
   if (!added) return everything(`${MAP_FILE} changes, reorders or removes an entry of the base's, or the base has none`);
   const isNew = new Set(added);
+  // A new entry's sources must be new too: every module its specs load, and every file under a directory entry, is
+  // added by this change. A new entry naming a source the base has selects every spec, changed or not.
+  const status = new Map(changed.map(c => [c.path, c.status]));
+  for (const k of added) {
+    const old = [...loadedSources(root, map, k)].map(m => `${SRC}${m}.ts`)
+      .concat(map[k].filter(e => statSafe(root, SRC + e)?.isDirectory()).flatMap(e => walkDir(root, SRC + e)))
+      .filter(f => status.get(f) !== 'A');
+    if (old.length) return everything(`${MAP_FILE}: the new entry ${k} names ${old[0]}, which the base has`);
+  }
   const components = Object.keys(map);
   const closures = new Map(components.map(c => [c, closureOf(root, map, c)]));
   const claimed = new Set();
@@ -229,16 +360,11 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
   // component new to the map may claim only fresh content; anything else it claims is in the base and selects every spec.
   const one = (p, list, why, fresh) => {
     const unique = [...new Set(list)];
-    if (unique.length !== 1) every(p, `${why}: claimed by ${unique.length ? unique.join(', ') : 'no component'}`);
+    if (unique.length !== 1) every(p, `${why}: claimed by ${unique.length ? [...unique].sort().join(', ') : 'no component'}`);
     else if (isNew.has(unique[0]) && !fresh) every(p, `${why}: claimed by ${unique[0]}, new to the map, but in the base`);
     else { claimed.add(unique[0]); reasons.push({ path: p, effect: unique[0], reason: why }); }
   };
   const reaching = p => components.filter(c => closures.get(c).has(p));
-  // The components whose spec or diff files name the fixture file (`/fixtures/<name>`).
-  const fixtureUsers = name => {
-    const named = new RegExp(`(?<![A-Za-z0-9_.-])${name.replaceAll('.', '\\.')}(?![A-Za-z0-9_.-])`);
-    return components.filter(c => productFilesOf(root, map, c).some(f => named.test(readFileSync(path.join(root, PRODUCT + f), 'utf8'))));
-  };
   for (const { path: p, status } of changed) {
     const inProduct = p.startsWith(PRODUCT) && !p.slice(PRODUCT.length).includes('/') ? p.slice(PRODUCT.length) : null;
     const addedSource = status === 'A' && p.startsWith(SRC) && p.endsWith('.ts');
@@ -252,8 +378,11 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
     else if (SHARED.some(r => r.test(p)) && !addedSource) every(p, 'shared by every component');
     else if (status === 'D') every(p, 'deleted');
     else if (inProduct && ALWAYS.includes(inProduct)) none(p, 'an always-run spec');
-    else if (inProduct && componentOf(inProduct, map)) one(p, [componentOf(inProduct, map)], 'the component\'s spec file', status === 'A');
-    else if ((m = /^tests\/product\/fixtures\/([a-z0-9-]+\.js)$/.exec(p))) one(p, fixtureUsers(m[1]), 'a fixture named by spec files', status === 'A');
+    // A product module is claimed by its component and by every component whose specs import it; a fixture by every
+    // component whose specs (or the product modules they import) name it.
+    else if (inProduct && /\.m?js$/.test(inProduct)) {
+      one(p, [componentOf(inProduct, map), ...reaching(p)].filter(Boolean), 'a product module of these components\' specs', status === 'A');
+    } else if (/^tests\/product\/fixtures\/[a-z0-9-]+\.js$/.test(p)) one(p, reaching(p), 'a fixture these components\' specs name', status === 'A');
     else if ((m = /^packages\/docs\/(?:pages\/components|src\/examples)\/([a-z][a-z0-9-]*)\.ts$/.exec(p))) {
       one(p, [...(Object.hasOwn(map, m[1]) ? [m[1]] : []), ...reaching(p)], 'the component\'s docs page or examples', status === 'A');
     } else if (p === `${PRODUCT}visual-diff.config.json`) {

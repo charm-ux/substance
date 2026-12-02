@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { ALWAYS, CEM_CONFIG, CEM_IMPORTS, MAP_FILE, NEUTRAL, REGISTRATION, cemWritesOnlyManifest, componentOf, covers, loadedSources,
+import { ALWAYS, CEM_CONFIG, CEM_IMPORTS, CEM_OPTIONS, MAP_FILE, NEUTRAL, REGISTRATION, cemWritesOnlyManifest, closureOf, componentOf, covers, loadedSources,
   mapAdditions, mapProblems, parseMap, select } from '../../scripts/ci/select-specs.mjs';
 import { FULL, countTests, legs, parseSelection, plan, shardsFor } from '../../scripts/ci/product-matrix.mjs';
 
@@ -37,17 +37,28 @@ test('the component map is closed and exact: every spec has one owner, every ent
     for (const e of entries) {
       assert.ok(loaded.some(s => covers(e, s)), `${c}: ${e} is loaded by its specs`);
       const p = `packages/substance/src/${e}`;
-      assert.ok(e.includes('/') ? existsSync(path.join(root, `${p}.ts`)) : statSync(path.join(root, p)).isDirectory(), `${c}: ${e} exists`);
+      assert.ok(existsSync(path.join(root, `${p}.ts`)) || statSync(path.join(root, p)).isDirectory(), `${c}: ${e} exists`);
     }
   }
-  // The detection sees each kind of load: a template base, the literal library path, a module and a template-built module.
+  // The detection sees each kind of load, as a module: a template on another base (`${lib}labs/item/item.js`), the
+  // literal library path (the fixtures' imports, also `.cssresult` modules), a `${SUBSTANCE}` module, a template over a
+  // const array (`${SUBSTANCE}button/${v}-button.js`) and the library base passed to an evaluated template.
   assert.ok(loadedSources(root, map, 'list').has('labs/item/item'));
+  assert.ok(loadedSources(root, map, 'list').has('labs/item/internal/item-styles.cssresult'));
   assert.ok(loadedSources(root, map, 'chip').has('textfield/outlined-text-field'));
-  assert.ok([...loadedSources(root, map, 'button')].some(s => s.startsWith('button')));
+  assert.deepEqual([...loadedSources(root, map, 'button')].sort(), ['button/class', 'button/elevated-button', 'button/filled-button',
+    'button/filled-tonal-button', 'button/outlined-button', 'button/text-button']);
+  assert.ok(loadedSources(root, map, 'progress').has('progress/harness'));
+  // Reachability follows what is loaded, never a whole directory: the closure holds the fixtures the specs name and the
+  // modules they load, not every file in a mapped directory.
+  assert.ok(closureOf(root, map, 'switch').has('tests/product/fixtures/switch-wrong-hover.js'));
+  assert.ok(closureOf(root, map, 'chip').has('packages/substance/src/chips/internal/chip.ts'));
+  assert.ok(!closureOf(root, map, 'chip').has('packages/substance/src/textfield/filled-text-field.ts'));
   // An entry missing from the map, a spec of no component, or a map that is not the documented shape is a problem.
   assert.ok(mapProblems(root, { ...map, chip: map.chip.filter(e => e !== 'icon/icon') }).some(p => /^chip: loads icon\/icon/.test(p)));
   const { icon: _icon, ...withoutIcon } = map;
   assert.ok(mapProblems(root, withoutIcon).some(p => /^icon\.api\.spec\.mjs: no component/.test(p)));
+  assert.ok(mapProblems(root, { ...map, switch: ['switch', 'divider'] }).includes('switch: entry divider covers nothing its specs load'));
   for (const bad of ['', '[]', 'null', '{"x":[]}', '{"X":["x"]}', '{"x":["../x"]}', '{"x":["x","x"]}', '{"x":"x"}', '{"x":[1]}']) {
     assert.throws(() => parseMap(bad), undefined, bad);
   }
@@ -122,6 +133,13 @@ test('the manifest configuration writes only custom-elements.json; another outpu
   assert.notEqual(writer, config);
   assert.deepEqual(outputs(writer), ['pkg/custom-elements.json', 'pkg/dist', 'pkg/dist/react', 'pkg/dist/react/index.js']);
   assert.equal(cemWritesOnlyManifest(writer), false);
+  // A computed output key: the analyzer honours it (the manifest goes to dist/react), the check rejects it.
+  const computed = config.replace('  litelement: true,', "  ['outdir']: 'dist/react',\n  litelement: true,");
+  assert.notEqual(computed, config);
+  assert.deepEqual(outputs(computed), ['pkg/dist', 'pkg/dist/react', 'pkg/dist/react/custom-elements.json']);
+  assert.equal(cemWritesOnlyManifest(computed), false);
+  const options = /^export default \{\n((?: {2}[a-z]+:.*\n|(?: {2}\/\/.*| {4}.*| {2}\],)\n)*)\};$/m.exec(config);
+  assert.deepEqual([...options[1].matchAll(/^ {2}([a-z]+):/gm)].map(m => m[1]), [...CEM_OPTIONS], 'the allowed options are exactly the configuration\'s');
   for (const [label, text] of [
     ['react wrapper plugin', `import { reactWrapperPlugin } from '@wc-toolkit/react-wrappers';\n${config}`],
     ['output directory', config.replace('cemSorterPlugin({ hideLogs: true })', "cemSorterPlugin({ hideLogs: true, outdir: 'dist/react' })")],
@@ -134,6 +152,17 @@ test('the manifest configuration writes only custom-elements.json; another outpu
     ['process', `${config}\nprocess.stdout.write('');\n`],
     ['global object', `${config}\nglobalThis.x = 1;\n`],
     ['syntax error', `${config}\n}`],
+    ['computed key', computed],
+    ['computed key in a plugin', config.replace('cemSorterPlugin({ hideLogs: true })', "cemSorterPlugin({ hideLogs: true, ['out' + 'dir']: 'dist/react' })")],
+    ['spread options', config.replace('  litelement: true,', '  ...extra,\n  litelement: true,')],
+    ['spread plugin options', config.replace('cemSorterPlugin({ hideLogs: true })', 'cemSorterPlugin({ hideLogs: true, ...extra })')],
+    ['output key by assignment', `${config}\nconst o = {};\no.outdir = 'dist/react';\n`],
+    ['output key as a string', `${config}\nconst key = 'outdir';\n`],
+    ['output key as an accessor', config.replace('  litelement: true,', "  get outdir() { return 'dist/react'; },\n  litelement: true,")],
+    ['another option', config.replace('  litelement: true,', '  dev: true,\n  litelement: true,')],
+    ['options by name', config.replace('export default {', 'const options = {').replace(/\n\};\n?$/, '\n};\nexport default options;\n')],
+    ['no default export', config.replace('export default {', 'export const options = {')],
+    ['Object.assign', `${config}\nObject.assign({}, {});\n`],
   ]) {
     assert.notEqual(text, config, label);
     assert.equal(cemWritesOnlyManifest(text), false, label);
@@ -238,22 +267,28 @@ test('the map may only grow: an edited, reordered or removed base entry, or a ne
   const config = JSON.parse(read(vd));
   const add = p => ({ path: p, status: 'A' });
   const progressFiles = [...specs.filter(f => f.startsWith('progress.')), 'progress.diff.mjs'].map(f => add(`tests/product/${f}`));
-  const sources = ['packages/substance/src/progress/internal/progress.ts', 'packages/substance/src/progress/circular-progress.ts'].map(add);
+  const files = d => readdirSync(path.join(root, d), { recursive: true }).map(f => `${d}/${f}`).filter(f => statSync(path.join(root, f)).isFile());
+  const sources = files('packages/substance/src/progress').map(add);
+  assert.ok(sources.length > 5);
   const newComponent = [...progressFiles, ...sources, add('packages/docs/pages/components/progress.ts'), add('packages/docs/src/examples/progress.ts'),
     MAP_FILE, vd, 'packages/substance/src/all.ts', 'tests/upstream/pending.json', add('.changeset/substance-progress.md')];
   const withProgressPage = JSON.stringify({ pages: { ...config.pages, progress: { maxDiffPixels: 2, reason: 'r' } } });
   const withoutProgressPage = JSON.stringify({ pages: (({ progress: _q, ...rest }) => rest)(config.pages) });
   assert.deepEqual(effect(newComponent, { base: { ...base, [vd]: withoutProgressPage }, head: { [vd]: withProgressPage } }), specsOf('progress'));
-  assert.deepEqual(effect([MAP_FILE], { base }), specsOf('progress'), 'only the new entry');
-  assert.deepEqual(effect([MAP_FILE, add('packages/substance/src/progress/internal/progress.ts')], { base }), specsOf('progress'));
-  // The new entry claims files the base has: every spec.
-  for (const p of ['packages/substance/src/progress/internal/progress.ts', 'tests/product/progress.api.spec.mjs', 'packages/docs/pages/components/progress.ts']) {
-    assert.equal(effect([MAP_FILE, p], { base }), 'all', p);
-    assert.match(run([MAP_FILE, p], { base }).reasons.at(-1).reason, /claimed by progress, new to the map, but in the base$/);
+  assert.deepEqual(effect([MAP_FILE, ...sources], { base }), specsOf('progress'), 'the new entry and its new sources');
+  // The new entry names sources the base has, changed or not: every spec.
+  for (const changed of [[MAP_FILE], [MAP_FILE, ...sources.slice(1)], [MAP_FILE, ...sources.slice(1), sources[0].path]]) {
+    assert.equal(effect(changed, { base }), 'all');
+    assert.match(run(changed, { base }).reasons.at(-1).reason, new RegExp(`^${MAP_FILE.replaceAll('.', '\\.')}: the new entry progress names packages/substance/src/progress/\\S+, which the base has$`));
   }
-  assert.equal(effect([MAP_FILE, vd], { base: { ...base, [vd]: JSON.stringify({ pages: { ...config.pages, progress: { maxDiffPixels: 1, reason: 'r' } } }) },
+  // The new entry claims product or docs files the base has: every spec.
+  for (const p of ['tests/product/progress.api.spec.mjs', 'packages/docs/pages/components/progress.ts']) {
+    assert.equal(effect([MAP_FILE, ...sources, p], { base }), 'all', p);
+    assert.match(run([MAP_FILE, ...sources, p], { base }).reasons.at(-1).reason, /claimed by progress, new to the map, but in the base$/);
+  }
+  assert.equal(effect([MAP_FILE, ...sources, vd], { base: { ...base, [vd]: JSON.stringify({ pages: { ...config.pages, progress: { maxDiffPixels: 1, reason: 'r' } } }) },
     head: { [vd]: withProgressPage } }), 'all', 'a tolerance page the base has');
-  assert.equal(effect([MAP_FILE, vd], { base, head: { [vd]: '{' } }), 'all');
+  assert.equal(effect([MAP_FILE, ...sources, vd], { base, head: { [vd]: '{' } }), 'all');
   // An existing component's files still select it next to a new one; an existing component never needs fresh files.
   assert.deepEqual(effect([MAP_FILE, ...sources, 'packages/substance/src/switch/internal/switch.ts'], { base }), specsOf('progress', 'switch'));
   // Any change to the base's entries: every spec, whatever else changed.
@@ -279,6 +314,142 @@ test('the map may only grow: an edited, reordered or removed base entry, or a ne
   assert.equal(effect([MAP_FILE], { base: { [MAP_FILE]: JSON.stringify(map, null, 4) } }), 'all');
   // New keys may sit anywhere among the base's.
   assert.deepEqual(mapAdditions({ a: ['a'], ...map, z: ['z'] }, JSON.stringify(map)), ['a', 'z']);
+});
+
+// A scratch copy of the tree the selector reads, with files added or changed in the head; the base is the real tree.
+function scratch(write, changed, { head = {}, base = {} } = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'substance-select-'));
+  try {
+    for (const d of ['tests/product', 'packages/substance/src', 'packages/docs/src', 'packages/docs/pages']) cpSync(path.join(root, d), path.join(dir, d), { recursive: true });
+    for (const [p, text] of Object.entries(write)) {
+      mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
+      writeFileSync(path.join(dir, p), typeof text === 'function' ? text(read(p)) : text);
+    }
+    for (const [p, text] of Object.entries(head)) writeFileSync(path.join(dir, p), text);
+    const scratchMap = parseMap(readFileSync(path.join(dir, MAP_FILE), 'utf8'));
+    const r = select({ root: dir, changed: changed.map(c => (typeof c === 'string' ? { path: c, status: 'M' } : c)),
+      readBase: p => (Object.hasOwn(base, p) ? base[p] : read(p)) });
+    return { ...r, effect: r.all ? 'all' : r.specs, problems: mapProblems(dir, scratchMap) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const withEntries = extra => JSON.stringify(Object.fromEntries(Object.entries(map).map(([k, v]) => [k, [...v, ...(extra[k] ?? [])]])));
+const add = p => ({ path: p, status: 'A' });
+
+// Ownership comes from what the specs actually load and import, never from directory membership; an added file that
+// nothing loads is an orphan, also inside a mapped directory.
+test('an added orphan inside a mapped directory selects every spec; one its component imports selects that component', () => {
+  const orphan = 'packages/substance/src/progress/internal/orphan.ts';
+  const r = scratch({ [orphan]: 'export const orphan = 1;\n' }, [add(orphan)]);
+  assert.equal(r.effect, 'all');
+  assert.equal(r.reasons.at(-1).reason, "added; reached from these components' specs: claimed by no component");
+  assert.equal(effect([add('packages/substance/src/chips/internal/orphan.ts')]), 'all');
+  const progress = 'packages/substance/src/progress/internal/progress.ts';
+  const used = scratch({ [orphan]: 'export const orphan = 1;\n', [progress]: t => `import './orphan.js';\n${t}` }, [add(orphan), progress]);
+  assert.deepEqual(used.problems, []);
+  assert.deepEqual(used.effect, specsOf('progress'));
+});
+
+// A new entry may claim only new sources: one whose specs load a source the base has selects every spec, also when that
+// source is unchanged.
+test('a new entry whose specs load a base source selects every spec; one loading only new sources selects itself', () => {
+  const spec = 'tests/product/probe.api.spec.mjs';
+  const probe = url => `import { test } from './support/fixtures.mjs';\ntest('probe', async ({ page }) => { await page.addScriptTag({ type: 'module', url: '${url}' }); });\n`;
+  const shared = scratch({ [spec]: probe('/lib/substance/labs/behaviors/element-internals.js') }, [MAP_FILE, add(spec)],
+    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['labs/behaviors/element-internals'] }) } });
+  assert.deepEqual(shared.problems, []);
+  assert.equal(shared.effect, 'all');
+  assert.equal(shared.reasons.at(-1).reason, `${MAP_FILE}: the new entry probe names packages/substance/src/labs/behaviors/element-internals.ts, which the base has`);
+  const own = 'packages/substance/src/probe/probe.ts';
+  const fresh = scratch({ [spec]: probe('/lib/substance/probe/probe.js'), [own]: 'export const probe = 1;\n' }, [MAP_FILE, add(spec), add(own)],
+    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['probe'] }) } });
+  assert.deepEqual(fresh.problems, []);
+  assert.deepEqual(fresh.effect, ['probe.api.spec.mjs', ...specsOf()].sort());
+  // A new directory entry claims every file in it: one holding base files is not new, even if only new files load.
+  const inBaseDir = 'packages/substance/src/progress/probe.ts';
+  const dirEntry = scratch({ [spec]: probe('/lib/substance/progress/probe.js'), [inBaseDir]: 'export const probe = 1;\n' }, [MAP_FILE, add(spec), add(inBaseDir)],
+    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['progress'] }) } });
+  assert.deepEqual(dirEntry.problems, []);
+  assert.equal(dirEntry.effect, 'all');
+  assert.match(dirEntry.reasons.at(-1).reason, /the new entry probe names packages\/substance\/src\/progress\/\S+, which the base has$/);
+  // The same new spec loading a base component's module: every spec.
+  const base = scratch({ [spec]: probe('/lib/substance/switch/switch.js') }, [MAP_FILE, add(spec)],
+    { head: { [MAP_FILE]: JSON.stringify({ ...map, probe: ['switch/switch'] }) } });
+  assert.equal(base.effect, 'all');
+});
+
+// A product module imported by another component's specs, and a fixture loading another component's module, are seen:
+// the map must cover those loads, and a change reached by both components selects every spec, never one.
+test('product modules and fixtures shared across components are claimed by every component that loads them', () => {
+  const menuSpec = 'tests/product/menu.api.spec.mjs';
+  const importsSelect = { [menuSpec]: t => `import './select.diff.mjs';\n${t}` };
+  // Without a map entry for the loads, the map is not exact: every spec.
+  const unmapped = scratch(importsSelect, ['tests/product/select.diff.mjs']);
+  assert.ok(unmapped.problems.some(p => /^menu: loads select\//.test(p)), unmapped.problems.join('; '));
+  assert.equal(unmapped.effect, 'all');
+  assert.match(unmapped.reasons.at(-1).reason, /^the component map does not match the specs/);
+  // With the entry (in the base too), the module and the select sources are reached by both: every spec.
+  const mapped = withEntries({ menu: ['select'] });
+  for (const p of ['tests/product/select.diff.mjs', 'packages/substance/src/select/filled-select.ts', 'packages/substance/src/select/internal/select.ts']) {
+    const r = scratch(importsSelect, [p], { head: { [MAP_FILE]: mapped }, base: { [MAP_FILE]: mapped } });
+    assert.deepEqual(r.problems, []);
+    assert.equal(r.effect, 'all', p);
+    assert.match(r.reasons.at(-1).reason, /claimed by menu, select$/, p);
+  }
+  // Only what menu's specs load is shared: select's class entry, which only select's fixtures load, stays select's.
+  assert.deepEqual(scratch(importsSelect, ['packages/substance/src/select/class.ts'], { head: { [MAP_FILE]: mapped }, base: { [MAP_FILE]: mapped } }).effect,
+    specsOf('select'));
+  // A fixture that also loads another component's module.
+  const fixture = 'tests/product/fixtures/switch-wrong-hover.js';
+  const loadsRadio = { [fixture]: t => `import '/lib/substance/radio/class.js';\n${t}` };
+  const fixtureUnmapped = scratch(loadsRadio, ['packages/substance/src/radio/class.ts']);
+  assert.ok(fixtureUnmapped.problems.includes('switch: loads radio/class, not in its entries'), fixtureUnmapped.problems.join('; '));
+  assert.equal(fixtureUnmapped.effect, 'all');
+  const switchMap = withEntries({ switch: ['radio/class'] });
+  const both = scratch(loadsRadio, ['packages/substance/src/radio/class.ts'], { head: { [MAP_FILE]: switchMap }, base: { [MAP_FILE]: switchMap } });
+  assert.deepEqual(both.problems, []);
+  assert.equal(both.effect, 'all');
+  assert.match(both.reasons.at(-1).reason, /claimed by radio, switch$/);
+  // The fixture itself is claimed by the component naming it; a fixture named by two components' specs, by both.
+  assert.deepEqual(scratch(loadsRadio, [fixture], { head: { [MAP_FILE]: switchMap }, base: { [MAP_FILE]: switchMap } }).effect, specsOf('switch'));
+  const radioSpec = 'tests/product/radio.api.spec.mjs';
+  const borrows = { [radioSpec]: t => `${t}\nexport const borrowed = 'switch-wrong-hover.js';\n` };
+  assert.ok(scratch(borrows, [fixture]).problems.includes('radio: loads switch/class, not in its entries'));
+  const radioMap = withEntries({ radio: ['switch/class'] });
+  const twice = scratch(borrows, [fixture], { head: { [MAP_FILE]: radioMap }, base: { [MAP_FILE]: radioMap } });
+  assert.deepEqual(twice.problems, []);
+  assert.equal(twice.effect, 'all');
+  assert.match(twice.reasons.at(-1).reason, /claimed by radio, switch$/);
+  // A product module of no component, imported by one: that component; by none: every spec.
+  const helper = 'tests/product/switch-helper.mjs';
+  const switchSpec = 'tests/product/switch.api.spec.mjs';
+  assert.deepEqual(scratch({ [helper]: 'export const x = 1;\n', [switchSpec]: t => `import './switch-helper.mjs';\n${t}` }, [add(helper)]).effect, specsOf('switch'));
+  assert.equal(scratch({ [helper]: 'export const x = 1;\n' }, [add(helper)]).effect, 'all');
+});
+
+test('a load the selector cannot resolve, or a fixture no spec names, makes the map unusable: every spec', () => {
+  const spec = 'tests/product/switch.api.spec.mjs';
+  for (const [label, line] of [
+    ['a computed directory', "const dir = 'radio';\nexport const u = `${SUBSTANCE}${dir}/radio.js`;"],
+    ['a template part of no literal array', "export const u = name => `${SUBSTANCE}radio/${name}.js`;"],
+    ['concatenation', "export const u = SUBSTANCE + 'radio/radio.js';"],
+    ['a concatenated base literal', "export const u = '/lib/substance/' + 'radio/radio.js';"],
+    ['a module with no source', "export const u = '/lib/substance/switch/missing.js';"],
+    ['a library path inside a string', "export const u = 'x/lib/substance/radio/radio.js';"],
+  ]) {
+    const r = scratch({ [spec]: t => `${t}\n${line}\n` }, ['packages/substance/src/switch/internal/switch.ts']);
+    assert.ok(r.problems.length > 0, label);
+    assert.equal(r.effect, 'all', label);
+    assert.match(r.reasons.at(-1).reason, /^the component map does not match the specs/, label);
+  }
+  // A template over a const array resolves (each module must exist).
+  const ok = scratch({ [spec]: t => `${t}\nconst KINDS = ['switch'];\nexport const u = KINDS.map(k => \`\${SUBSTANCE}switch/\${k}.js\`);\n` },
+    ['packages/substance/src/switch/internal/switch.ts']);
+  assert.deepEqual(ok.problems, []);
+  assert.deepEqual(ok.effect, specsOf('switch'));
+  const orphanFixture = 'tests/product/fixtures/nobody-wrong.js';
+  const r = scratch({ [orphanFixture]: "import '/lib/substance/radio/class.js';\n" }, ['packages/substance/src/switch/internal/switch.ts']);
+  assert.ok(r.problems.includes('fixtures/nobody-wrong.js: named by no spec'));
+  assert.equal(r.effect, 'all');
 });
 
 // The command line in a scratch repository holding the files the selection reads: a change to one component selects it;
