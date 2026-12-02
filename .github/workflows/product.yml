@@ -79,6 +79,8 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: node scripts/ci/scan-build-output.mjs --expect-digest "$DIGEST"
+      # Kept for one day, or for seven in a merge group: Pages deploys a merge group run's output once its commit is on
+      # main, and a manual redeploy can use it for that long (pages.yml).
       - name: Share the scanned build output with the later jobs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -86,7 +88,7 @@ jobs:
           path: .airig/ci/product-build
           if-no-files-found: error
           include-hidden-files: true
-          retention-days: 1
+          retention-days: ${{ github.event_name == 'merge_group' && 7 || 1 }}
 
   browser:
     name: browser (${{ matrix.engine }}, shard ${{ matrix.shard }} of ${{ matrix.engine == 'firefox' && 8 || 6 }})

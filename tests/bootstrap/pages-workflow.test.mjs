@@ -137,14 +137,14 @@ test('the CI run\'s tested output is checked, scanned and prepared, and uploaded
   assert.doesNotMatch(code, /continue-on-error|\|\| true|--no-verify/);
 });
 
-test('main CI checks site preparation on every PR, and shares only the build digest, on a push to main', () => {
+test('main CI checks site preparation on every PR, and shares only the build digest, in a merge group', () => {
   const site = /\n  site:\n([\s\S]*?)\n  required:/.exec(ci)?.[1] ?? '';
   assert.ok(site.includes(`scripts/site/prepare.mjs --base /substance --out ${AIRIG}/site/run --expect-sha "$SOURCE_SHA"`));
   assert.doesNotMatch(site, /build:prefixed|--stage build/, 'no rebuild between the browser checks and preparation');
   assert.ok(site.indexOf('pnpm verify:product --stage evidence') < site.indexOf('scripts/site/prepare.mjs'));
   assert.doesNotMatch(ci, /upload-pages|deploy-pages|pages: write|id-token/);
   assert.equal([...ci.matchAll(/upload-artifact@/g)].length, 1);
-  assert.match(site, /- name: Share the build digest with Pages\n {8}if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' \}\}\n {8}uses: actions\/upload-artifact@[a-f0-9]{40}\n {8}with:\n {10}name: pages-build-digest\n/);
+  assert.match(site, /- name: Share the build digest with Pages\n {8}if: \$\{\{ github\.event_name == 'merge_group' \}\}\n {8}uses: actions\/upload-artifact@[a-f0-9]{40}\n {8}with:\n {10}name: pages-build-digest\n/);
   assert.match(ci, /needs: \[verify, product, site, security\]/);
 });
 
@@ -177,7 +177,7 @@ const run = (script, env, files = {}) => {
       '#!/bin/bash',
       '[ "$1" = api ] && [ "$3" = --jq ] || exit 2',
       'case "$2" in',
-      '  repos/o/r/actions/workflows/ci.yml/runs\\?*) f=fixtures/list.json ;;',
+      `  'repos/o/r/actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha='${'a'.repeat(40)}'&per_page=100') f=fixtures/list.json ;;`,
       '  repos/o/r/actions/runs/*) f="fixtures/run-${2##*/}.json" ;;',
       '  *) exit 2 ;;',
       'esac',
@@ -194,43 +194,61 @@ const run = (script, env, files = {}) => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 };
 
-test('the source step resolves only a successful CI push run on main of this repository, for that commit', () => {
+test('the source step resolves the successful merge group run that tested the commit a successful CI push run put on main', () => {
   const script = stepRun(source, 'Resolve the tested CI run and its commit');
   assert.ok(script);
   const sha = 'a'.repeat(40);
   const other = 'b'.repeat(40);
-  const ciRun = (id, extra = {}) => ({ id, run_number: id, path: '.github/workflows/ci.yml', event: 'push', head_branch: 'main', head_sha: sha,
-    head_repository: { full_name: 'o/r' }, status: 'completed', conclusion: 'success', ...extra });
-  const fixtures = (runs, list = runs) => Object.fromEntries([['fixtures/list.json', JSON.stringify({ workflow_runs: list })],
-    ...runs.map(r => [`fixtures/run-${r.id}.json`, JSON.stringify(r)])]);
+  const pushRun = (extra = {}) => ({ id: 41, run_number: 41, path: '.github/workflows/ci.yml', event: 'push', head_branch: 'main',
+    head_sha: sha, head_repository: { full_name: 'o/r' }, status: 'completed', conclusion: 'success', ...extra });
+  const groupRun = (id, extra = {}) => ({ id, run_number: id, path: '.github/workflows/ci.yml', event: 'merge_group',
+    head_branch: `gh-readonly-queue/main/pr-29-${other}`, head_sha: sha, head_repository: { full_name: 'o/r' }, status: 'completed',
+    conclusion: 'success', ...extra });
+  // `runs` can be read one by one; `list` is the merge group listing for the commit.
+  const fixtures = (runs, list = runs.filter(r => r.event === 'merge_group')) => Object.fromEntries([
+    ['fixtures/list.json', JSON.stringify({ workflow_runs: list })], ...runs.map(r => [`fixtures/run-${r.id}.json`, JSON.stringify(r)])]);
   const completed = { REPO: 'o/r', EVENT_NAME: 'workflow_run', RUN_ID: '41', RUN_SHA: sha };
   const dispatch = { REPO: 'o/r', EVENT_NAME: 'workflow_dispatch', DISPATCH_SHA: sha };
   const ok = (r, id) => {
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(r.output, `run=${id}\nsha=${sha}\n`);
+    assert.equal(r.stdout, `source: merge group CI run ${id}, commit ${sha}\n`);
   };
-  ok(run(script, completed, fixtures([ciRun(41)])), 41);
-  // A dispatch takes the newest successful CI push run for main's head.
-  ok(run(script, dispatch, fixtures([ciRun(40), ciRun(43)], [ciRun(40), ciRun(43), ciRun(44, { conclusion: 'failure' }),
-    ciRun(45, { head_sha: other }), ciRun(46, { event: 'pull_request' }), ciRun(47, { path: '.github/workflows/pages.yml' })])), 43);
-  // The run is read again whatever the event said: anything but CI's successful push to main of this repository, for that
-  // commit, blocks.
-  const bad = [{ conclusion: 'failure' }, { status: 'in_progress' }, { event: 'pull_request' }, { event: 'merge_group' },
-    { head_branch: 'dev' }, { head_sha: other }, { head_repository: { full_name: 'fork/r' } }, { path: '.github/workflows/pages.yml' }];
-  for (const extra of bad) {
-    const r = run(script, completed, fixtures([ciRun(41, extra)]));
-    assert.notEqual(r.status, 0, JSON.stringify(extra));
-    assert.equal(r.output, '', JSON.stringify(extra));
+  const blocked = (r, label) => {
+    assert.notEqual(r.status, 0, label);
+    assert.equal(r.output, '', label);
+    assert.match(r.stdout, /^source: blocked/m, label);
+  };
+  ok(run(script, completed, fixtures([pushRun(), groupRun(50)])), 50);
+  // The newest successful merge group run of this repository's queue into main for the commit; anything else is never
+  // picked, on either event.
+  const noise = [groupRun(54, { conclusion: 'failure' }), groupRun(55, { head_sha: other }), groupRun(56, { event: 'pull_request' }),
+    groupRun(57, { path: '.github/workflows/pages.yml' }), groupRun(58, { head_branch: `gh-readonly-queue/release/pr-29-${other}` }),
+    groupRun(59, { head_branch: 'main' }), groupRun(60, { head_branch: null }), groupRun(61, { head_repository: { full_name: 'fork/r' } })];
+  for (const env of [completed, dispatch]) {
+    ok(run(script, env, fixtures([pushRun(), groupRun(50), groupRun(53), ...noise])), 53);
+    for (const n of noise) blocked(run(script, env, fixtures([pushRun(), n])), JSON.stringify(n));
+  }
+  // The picked run is read again: a run that is not CI's successful, completed merge group run of this repository's
+  // queue into main for that commit blocks, whatever the listing said.
+  for (const extra of [{ conclusion: 'failure' }, { status: 'in_progress' }, { event: 'push' }, { head_branch: 'main' },
+    { head_branch: 'gh-readonly-queue/dev/pr-1-x' }, { head_sha: other }, { head_repository: { full_name: 'fork/r' } },
+    { path: '.github/workflows/pages.yml' }]) {
+    blocked(run(script, completed, { ...fixtures([pushRun(), groupRun(50, extra)], [groupRun(50)]) }), JSON.stringify(extra));
+  }
+  blocked(run(script, completed, fixtures([pushRun()], [groupRun(50)])), 'an unreadable run');
+  // No merge group run for the commit (say, a direct push to main) blocks: nothing untested is deployed.
+  for (const env of [completed, dispatch]) blocked(run(script, env, fixtures([pushRun()])), `${env.EVENT_NAME}: none`);
+  // The completed push run is read again whatever the event said: anything but CI's successful push to main of this
+  // repository, for that commit, blocks before any merge group run is looked up.
+  for (const extra of [{ conclusion: 'failure' }, { status: 'in_progress' }, { event: 'pull_request' }, { event: 'merge_group' },
+    { head_branch: 'dev' }, { head_sha: other }, { head_repository: { full_name: 'fork/r' } }, { path: '.github/workflows/pages.yml' }]) {
+    blocked(run(script, completed, fixtures([pushRun(extra), groupRun(50)])), JSON.stringify(extra));
   }
   for (const env of [{ ...completed, RUN_ID: '' }, { ...completed, RUN_ID: '41; x' }, { ...completed, RUN_SHA: sha.toUpperCase() },
-    { ...completed, RUN_SHA: '' }, { ...completed, RUN_ID: '42' }, { ...dispatch, DISPATCH_SHA: `${sha}\n` }]) {
-    assert.notEqual(run(script, env, fixtures([ciRun(41)])).status, 0, JSON.stringify(env));
-  }
-  // A dispatch with no successful CI push run for main's head blocks.
-  for (const list of [[], [ciRun(40, { conclusion: 'failure' })], [ciRun(40, { head_sha: other })]]) {
-    const r = run(script, dispatch, fixtures(list.filter(r => r.conclusion === 'success'), list));
-    assert.notEqual(r.status, 0, JSON.stringify(list));
-    assert.match(r.stdout, /^source: blocked/m);
+    { ...completed, RUN_SHA: '' }, { ...completed, RUN_ID: '42' }, { ...completed, RUN_ID: '50' }, { ...dispatch, DISPATCH_SHA: `${sha}\n` },
+    { ...dispatch, DISPATCH_SHA: '' }]) {
+    blocked(run(script, env, fixtures([pushRun(), groupRun(50)])), JSON.stringify(env));
   }
 });
 
