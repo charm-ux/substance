@@ -5,7 +5,7 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/icon-button.md (Apache-2.0,
 // Copyright Google LLC), in page order, verbatim; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'icon-button';
 
@@ -14,13 +14,13 @@ export const VARIANTS = ['icon-button', 'filled-icon-button', 'filled-tonal-icon
 
 export const entries = {
   material: VARIANTS.map(v => `${MATERIAL}iconbutton/${v}.js`),
-  substance: VARIANTS.map(v => `${SUBSTANCE}iconbutton/${v}.js`),
+  substance: substanceUrl(['iconbutton/icon-button', 'iconbutton/filled-icon-button', 'iconbutton/filled-tonal-icon-button', 'iconbutton/outlined-icon-button']),
 };
 
 // The examples also use <md-icon>, which both libraries have: each page loads its own library's.
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}icon/icon.js`],
-  substance: [...entries.substance, `${SUBSTANCE}icon/icon.js`],
+  substance: [...entries.substance, substanceUrl('icon/icon')],
 };
 
 // The icon (default slot) and the selected icon (selected slot). Any element works; the docs use <md-icon>.

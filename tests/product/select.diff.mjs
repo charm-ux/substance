@@ -5,7 +5,7 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/select.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same modules.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'select';
 
@@ -14,8 +14,8 @@ export const VARIANTS = ['filled', 'outlined'];
 // The filled select, the outlined select and the option, in that order.
 export const entries = {
   material: [`${MATERIAL}select/filled-select.js`, `${MATERIAL}select/outlined-select.js`, `${MATERIAL}select/select-option.js`],
-  substance: [`${SUBSTANCE}select/filled-select.js`, `${SUBSTANCE}select/outlined-select.js`,
-    `${SUBSTANCE}select/select-option.js`],
+  substance: [substanceUrl('select/filled-select'), substanceUrl('select/outlined-select'),
+    substanceUrl('select/select-option')],
 };
 
 // A leading icon (any element works; the docs page uses <md-icon>).

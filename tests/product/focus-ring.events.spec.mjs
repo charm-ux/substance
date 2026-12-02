@@ -2,9 +2,9 @@
 // the same engine and run, and expects the same, stated result from both. The titles below back the event's entry in
 // tests/product/events.json (the manifest gate requires a product test for every event Substance's manifest lists).
 import { expect, test } from './support/fixtures.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
-const pair = { reference: [`${MATERIAL}focus/md-focus-ring.js`], candidate: [`${SUBSTANCE}focus/md-focus-ring.js`] };
+const pair = { reference: [`${MATERIAL}focus/md-focus-ring.js`], candidate: [substanceUrl('focus/md-focus-ring')] };
 
 // Runs `fn(stage)` in a fresh stage in both pages; expects `expected` from @material/web and the same from Substance.
 async function same(openPair, fn, expected) {

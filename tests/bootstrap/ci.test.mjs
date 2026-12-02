@@ -25,7 +25,8 @@ const inlineAggregate = /node --input-type=module -e '([\s\S]*?)'/.exec(workflow
 // Runs the workflow's inline aggregate and the local oracle with the same environment; they must agree.
 const aggregate = (value, extra = {}) => {
   const env = { ...process.env, SUBSTANCE_CI_NEEDS: JSON.stringify(value), ...extra };
-  for (const key of ['SUBSTANCE_CI_CARRY', 'SUBSTANCE_CI_SOURCE_ONLY', 'SUBSTANCE_CI_PRIOR', 'SUBSTANCE_CI_HEAD', 'SUBSTANCE_CI_PR', 'SUBSTANCE_CI_BASE', 'SUBSTANCE_CI_RUN']) if (!(key in extra)) delete env[key];
+  for (const key of ['SUBSTANCE_CI_CARRY', 'SUBSTANCE_CI_SOURCE_ONLY', 'SUBSTANCE_CI_PRIOR', 'SUBSTANCE_CI_HEAD', 'SUBSTANCE_CI_PR', 'SUBSTANCE_CI_BASE', 'SUBSTANCE_CI_RUN',
+    'SUBSTANCE_CI_SHA', 'SUBSTANCE_CI_REPO', 'SUBSTANCE_CI_QUEUE']) if (!(key in extra)) delete env[key];
   const options = { env, encoding: 'utf8' };
   const script = spawnSync(process.execPath, [gate.pathname], options).status;
   const actual = spawnSync(process.execPath, ['--input-type=module', '-e', inlineAggregate], options).status;
@@ -57,29 +58,64 @@ test('aggregate requires every named job and only successful results', () => {
   assert.equal(run({ ...good, product: { result: 'skipped' }, site: { result: 'skipped' } }), 1);
 });
 
-// A push to main runs the source checks only: verify and security must succeed, product and site must have been skipped.
-// Anything else blocks, including a full set of successes (the mode never accepts jobs that should not have run).
-test('push-to-main aggregate requires the source checks to succeed and the product jobs to be skipped', () => {
-  const run = value => aggregate(value, { SUBSTANCE_CI_SOURCE_ONLY: 'true' });
-  const light = { verify: { result: 'success' }, product: { result: 'skipped' }, site: { result: 'skipped' }, security: { result: 'success' } };
-  assert.equal(run(light), 0);
-  for (const job of ['verify', 'security']) {
-    for (const result of ['failure', 'cancelled', 'skipped', 'pending', '', null, undefined]) assert.equal(run({ ...light, [job]: { result } }), 1, `${job} ${result}`);
-  }
-  for (const job of ['product', 'site']) {
-    for (const result of ['success', 'failure', 'cancelled', 'pending', '', null, undefined]) assert.equal(run({ ...light, [job]: { result } }), 1, `${job} ${result}`);
-  }
-  for (const job of ['verify', 'product', 'site', 'security']) {
-    const { [job]: _omitted, ...missing } = light;
-    assert.equal(run(missing), 1, `missing ${job}`);
-  }
-  assert.equal(run({ ...light, extra: { result: 'skipped' } }), 1);
-  assert.equal(run([light.verify, light.product, light.site, light.security]), 1);
-  assert.equal(run({ verify: { result: 'success' }, product: { result: 'success' }, site: { result: 'success' }, security: { result: 'success' } }), 1);
-  assert.equal(run({ verify: { result: 'skipped' }, product: { result: 'skipped' }, site: { result: 'skipped' }, security: { result: 'skipped' } }), 1);
-  // Only the exact value switches the mode.
-  assert.equal(aggregate(light, { SUBSTANCE_CI_SOURCE_ONLY: '1' }), 1);
-  assert.equal(aggregate(light, { SUBSTANCE_CI_SOURCE_ONLY: '' }), 1);
+// A push to main runs the source checks only: verify and security must succeed, product and site must have been skipped,
+// and this repository's merge queue into main must have a successful CI run for that exact commit. Anything else blocks,
+// including a full set of successes (the mode never accepts jobs that should not have run).
+test('push-to-main aggregate requires the source checks, skipped product jobs and a successful merge queue run for the commit', () => {
+  const sha = 'c'.repeat(40);
+  const repo = 'fixture-org/fixture';
+  const queued = (overrides = {}) => ({ id: 31, run_number: 9, path: '.github/workflows/ci.yml', event: 'merge_group', head_sha: sha,
+    head_branch: `gh-readonly-queue/main/pr-36-${'b'.repeat(40)}`, repository: { full_name: repo }, head_repository: { full_name: repo },
+    status: 'completed', conclusion: 'success', ...overrides });
+  const list = (...runs) => ({ total_count: runs.length, workflow_runs: runs });
+  const dir = mkdtempSync(path.join(tmpdir(), 'substance-queue-'));
+  try {
+    let n = 0;
+    const aggregateWith = (value, listing, extra = {}) => {
+      const file = path.join(dir, `queue-${n++}.json`);
+      writeFileSync(file, typeof listing === 'string' ? listing : JSON.stringify(listing));
+      return aggregate(value, { SUBSTANCE_CI_SOURCE_ONLY: 'true', SUBSTANCE_CI_QUEUE: file, SUBSTANCE_CI_SHA: sha, SUBSTANCE_CI_REPO: repo, ...extra });
+    };
+    const run = value => aggregateWith(value, list(queued()));
+    const light = { verify: { result: 'success' }, product: { result: 'skipped' }, site: { result: 'skipped' }, security: { result: 'success' } };
+    assert.equal(run(light), 0);
+    for (const job of ['verify', 'security']) {
+      for (const result of ['failure', 'cancelled', 'skipped', 'pending', '', null, undefined]) assert.equal(run({ ...light, [job]: { result } }), 1, `${job} ${result}`);
+    }
+    for (const job of ['product', 'site']) {
+      for (const result of ['success', 'failure', 'cancelled', 'pending', '', null, undefined]) assert.equal(run({ ...light, [job]: { result } }), 1, `${job} ${result}`);
+    }
+    for (const job of ['verify', 'product', 'site', 'security']) {
+      const { [job]: _omitted, ...missing } = light;
+      assert.equal(run(missing), 1, `missing ${job}`);
+    }
+    assert.equal(run({ ...light, extra: { result: 'skipped' } }), 1);
+    assert.equal(run([light.verify, light.product, light.site, light.security]), 1);
+    assert.equal(run({ verify: { result: 'success' }, product: { result: 'success' }, site: { result: 'success' }, security: { result: 'success' } }), 1);
+    assert.equal(run({ verify: { result: 'skipped' }, product: { result: 'skipped' }, site: { result: 'skipped' }, security: { result: 'skipped' } }), 1);
+    // Only the exact value switches the mode.
+    assert.equal(aggregateWith(light, list(queued()), { SUBSTANCE_CI_SOURCE_ONLY: '1' }), 1);
+    assert.equal(aggregateWith(light, list(queued()), { SUBSTANCE_CI_SOURCE_ONLY: '' }), 1);
+    // A commit that did not come through this repository's queue into main, or whose queue run did not succeed, blocks;
+    // such a run beside the real one changes nothing.
+    assert.equal(aggregateWith(light, list()), 1, 'no merge queue run');
+    for (const other of [
+      { path: '.github/workflows/pages.yml' }, { event: 'push' }, { event: 'pull_request' }, { head_sha: 'd'.repeat(40) },
+      { head_branch: `gh-readonly-queue/release/pr-36-${'b'.repeat(40)}` }, { head_branch: 'main' }, { head_branch: null },
+      { repository: { full_name: 'other-org/fixture' } }, { head_repository: { full_name: 'fork-owner/fixture' } }, { head_repository: null },
+      { status: 'in_progress', conclusion: null }, { status: 'queued', conclusion: 'success' }, { conclusion: 'failure' }, { conclusion: 'cancelled' },
+      { conclusion: 'skipped' }, { id: '31' },
+    ]) {
+      assert.equal(aggregateWith(light, list(queued(other))), 1, JSON.stringify(other));
+      assert.equal(aggregateWith(light, list(queued(other), queued({ id: 32 }))), 0, JSON.stringify(other));
+    }
+    // An unreadable listing or malformed inputs block.
+    for (const bad of ['', '{', '{"workflow_runs":null}', JSON.stringify({ check_runs: [queued()] })]) assert.equal(aggregateWith(light, bad), 1, bad);
+    for (const extra of [{ SUBSTANCE_CI_SHA: '' }, { SUBSTANCE_CI_SHA: sha.toUpperCase() }, { SUBSTANCE_CI_SHA: 'd'.repeat(40) }, { SUBSTANCE_CI_REPO: '' },
+      { SUBSTANCE_CI_REPO: 'fixture' }, { SUBSTANCE_CI_REPO: 'other-org/fixture' }]) {
+      assert.equal(aggregateWith(light, list(queued()), extra), 1, JSON.stringify(extra));
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 // A title or body edit: the analysis jobs are skipped and the aggregate repeats the newest full run of ci.yml for the
@@ -171,7 +207,13 @@ test('workflow is pinned, read-only, full-history and has an always-running aggr
   assert.match(text, /needs: \[verify, product, site, security\]/);
   assert.match(text, /--frozen-lockfile/);
   assert.match(text, /registry\.npmjs\.org/);
-  assert.match(jobOf(text, 'product'), /^ {4}uses: \.\/\.github\/workflows\/product\.yml\n {4}with:\n {6}ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}$/m);
+  assert.match(jobOf(text, 'product'), /^ {4}uses: \.\/\.github\/workflows\/product\.yml\n {4}with:\n {6}ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}\n {6}base: \$\{\{ (.*) \}\}$/m);
+  // Only a pull request passes its base (a selection of the product specs); a merge group runs every spec.
+  const base = /^ {6}base: \$\{\{ (.*) \}\}$/m.exec(jobOf(text, 'product'))?.[1] ?? '';
+  assert.equal(evaluate(base, { github: prEvent('synchronize') }), 'b'.repeat(40));
+  assert.equal(evaluate(base, { github: prEvent('edited', { changes: { base: {} } }) }), 'b'.repeat(40));
+  assert.equal(evaluate(base, { github: mergeGroupEvent }), '');
+  assert.equal(evaluate(base, { github: pushEvent }), '');
   // Only the aggregate may read anything beyond contents, and only check runs; nothing may write.
   assert.doesNotMatch(text, /: write|write-all|read-all/);
   assert.deepEqual([...text.matchAll(/^ {4}permissions:\n((?: {6}.*\n)+)/gm)].map(m => m[1]), ['      actions: read\n']);
@@ -258,33 +300,22 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
     assert.match(body, /--expect-digest "\$DIGEST"/);
     assert.doesNotMatch(body, /--stage build|run build|build:prefixed|scan-build-output/, `${name} never rebuilds`);
   }
-  // The matrix covers each engine once and, for each engine, exactly shards 1..N of the N its shard argument uses: the exclude
-  // list may only drop the shards past an engine's own count, and the job name and the shard argument use the same count.
-  const matrix = /strategy:\n {6}fail-fast: false\n(?: {6}#.*\n)* {6}matrix:\n {8}engine: \[([^\]]*)\]\n {8}shard: \[([^\]]*)\]\n((?: {8}exclude:\n(?: {10}- engine: [a-z]+\n {12}shard: \d+\n)+)?) {4}steps:\n/.exec(browser);
-  assert.ok(matrix, 'fail-fast off, exactly the engine and shard axes and at most an exclude list');
-  const engines = matrix[1].split(', ');
-  assert.deepEqual(engines, ['chromium', 'firefox', 'webkit']);
-  const axis = matrix[2].split(', ').map(Number);
-  assert.deepEqual(axis, Array.from({ length: axis.length }, (_, i) => i + 1));
-  const excluded = [...matrix[3].matchAll(/- engine: ([a-z]+)\n {12}shard: (\d+)\n/g)].map(m => `${m[1]} ${m[2]}`);
-  assert.equal(new Set(excluded).size, excluded.length, 'no repeated exclusion');
-  const countExpr = "\\$\\{\\{ matrix\\.engine == '([a-z]+)' && (\\d+) \\|\\| (\\d+) \\}\\}";
-  const shardArg = new RegExp(`SHARD: \\$\\{\\{ matrix\\.shard \\}\\}/${countExpr}\\n`).exec(browser);
-  assert.ok(shardArg, 'the shard argument is the shard over its engine\'s count');
-  const [, special, specialCount, otherCount] = shardArg;
-  assert.match(browser, new RegExp(`name: browser \\(\\$\\{\\{ matrix\\.engine \\}\\}, shard \\$\\{\\{ matrix\\.shard \\}\\} of \\$\\{\\{ matrix\\.engine == '${special}' && ${specialCount} \\|\\| ${otherCount} \\}\\}\\)\n`));
-  const count = engine => Number(engine === special ? specialCount : otherCount);
-  // Firefox, the slowest engine, in eight shards; Chromium and WebKit in six: twenty jobs, one wave of runners (see product.yml).
-  assert.deepEqual(Object.fromEntries(engines.map(e => [e, count(e)])), { chromium: 6, firefox: 8, webkit: 6 });
-  assert.equal(axis.length, Math.max(...engines.map(count)));
-  const legs = engines.flatMap(e => axis.map(s => `${e} ${s}`)).filter(leg => !excluded.includes(leg));
-  for (const leg of excluded) assert.ok(engines.flatMap(e => axis.map(s => `${e} ${s}`)).includes(leg), `${leg} is a matrix leg`);
-  for (const engine of engines) {
-    assert.deepEqual(legs.filter(l => l.startsWith(`${engine} `)).map(l => Number(l.split(' ')[1])),
-      Array.from({ length: count(engine) }, (_, i) => i + 1), `${engine}: shards 1..${count(engine)}, each once`);
-  }
-  assert.doesNotMatch(browser, /include:/);
-  assert.match(browser, /pnpm verify:product --stage browser --engine "\$ENGINE" --shard "\$SHARD" --expect-digest "\$DIGEST"/);
+  // The browser matrix is the build job's: every engine in shards 1..n of its n (scripts/ci/product-matrix.mjs, whose
+  // tests check the legs); the job name and the shard argument use the leg's own count.
+  assert.match(browser, /strategy:\n {6}fail-fast: false\n(?: {6}#.*\n)* {6}matrix: \$\{\{ fromJSON\(needs\.build\.outputs\.matrix\) \}\}\n {4}steps:\n/);
+  assert.match(text, /\n {2}browser:\n {4}name: browser \(\$\{\{ matrix\.engine \}\}, shard \$\{\{ matrix\.shard \}\} of \$\{\{ matrix\.of \}\}\)\n/);
+  assert.match(browser, /SHARD: \$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.of \}\}\n/);
+  assert.match(browser, /SPECS: \$\{\{ needs\.build\.outputs\.specs \}\}\n/);
+  assert.match(build, /outputs:\n {6}digest: \$\{\{ steps\.build\.outputs\.digest \}\}\n {6}matrix: \$\{\{ steps\.select\.outputs\.matrix \}\}\n {6}specs: \$\{\{ steps\.select\.outputs\.specs \}\}\n/);
+  assert.match(text, /\n {6}base:\n {8}description: [^\n]+\n {8}type: string\n {8}required: false\n {8}default: ''\n/);
+  // The selection rules come from the base commit's checkout; the head is checked out with full history for the diff.
+  assert.match(build, /- uses: actions\/checkout@[a-f0-9]{40}\n {8}with:\n {10}ref: \$\{\{ inputs\.ref \}\}\n {10}persist-credentials: false\n {10}fetch-depth: 0\n/);
+  assert.match(build, /- name: Check out the base's spec selection rules\n {8}if: \$\{\{ inputs\.base != '' \}\}\n {8}uses: actions\/checkout@[a-f0-9]{40}\n {8}with:\n {10}ref: \$\{\{ inputs\.base \}\}\n {10}path: \.airig\/select-base\n {10}persist-credentials: false\n/);
+  const select = stepRun(build, 'Select the product specs and size the browser matrix');
+  assert.ok(select, 'the selection step must be testable');
+  assert.match(select, /node \.airig\/select-base\/scripts\/ci\/select-specs\.mjs --base "\$BASE_SHA" --head "\$HEAD_SHA" --out \.airig\/ci\/selection\.json/);
+  assert.ok(at('Select the product specs') > at('Public frozen dependency install') && at('Select the product specs') < at('pnpm verify:product --stage build'));
+  assert.match(browser, /pnpm verify:product --stage browser --engine "\$ENGINE" --shard "\$SHARD" --expect-digest "\$DIGEST" \$\{SPECS:\+--specs "\$SPECS"\}/);
   assert.match(browser, /ENGINE: \$\{\{ matrix\.engine \}\}/);
   assert.match(upstream, /pnpm verify:product --stage upstream --expect-digest "\$DIGEST"/);
   // The upstream baseline runs @material/web's own tests against @material/web itself, in every engine, and compares the
@@ -548,6 +579,73 @@ for (const [label, body, name, prefix, log, published] of stepCases) {
   });
 }
 
+// The selection step: no base, a base without the selection rules, a selector that fails or writes nothing usable all run
+// every spec in the full matrix; a base's selection runs those specs in fewer shards. The real product-matrix script runs
+// against the real specs, with a fake selector (the base's copy) and a fake pnpm for Playwright's list.
+test('the selection step runs every spec unless the base selector selected some, then sizes the shards', () => {
+  const script = stepRun(jobOf(product, 'build'), 'Select the product specs and size the browser matrix');
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const specs = readdirSync(path.join(repo, 'tests/product')).filter(f => f.endsWith('.spec.mjs'));
+  const sha = n => n.repeat(40);
+  const run = ({ base = sha('b'), selector, listing = 'none' } = {}) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'substance-select-'));
+    try {
+      for (const d of ['scripts', 'tests', 'node_modules']) symlinkSync(path.join(repo, d), path.join(dir, d));
+      mkdirSync(path.join(dir, 'bin'));
+      // Playwright's JSON list: ten tests per spec file and engine.
+      const report = { suites: specs.map(file => ({ file, specs: Array.from({ length: 10 }, () => ({ file,
+        tests: ['chromium', 'firefox', 'webkit'].map(projectName => ({ projectName })) })) })) };
+      writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
+      writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\necho "$*" >> "${dir}/pnpm.log"\n${listing === 'fails' ? 'exit 1' : `cat "${dir}/report.json"`}\n`, { mode: 0o755 });
+      if (selector !== undefined) {
+        mkdirSync(path.join(dir, '.airig/select-base/scripts/ci'), { recursive: true });
+        writeFileSync(path.join(dir, '.airig/select-base/scripts/ci/select-specs.mjs'), selector);
+      }
+      writeFileSync(path.join(dir, 'out.txt'), '');
+      const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, BASE_SHA: base, HEAD_SHA: sha('c'),
+        GITHUB_OUTPUT: path.join(dir, 'out.txt'), PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
+      assert.equal(r.status, 0, r.stderr);
+      const out = Object.fromEntries(readFileSync(path.join(dir, 'out.txt'), 'utf8').trim().split('\n').map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+      const listed = existsSync(path.join(dir, 'pnpm.log'));
+      const shards = Object.fromEntries(['chromium', 'firefox', 'webkit'].map(e => [e, JSON.parse(out.matrix).include.filter(l => l.engine === e).length]));
+      return { shards, specs: out.specs, listed };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const full = { chromium: 6, firefox: 8, webkit: 6 };
+  const writes = text => `import { writeFileSync } from 'node:fs';\nconst a = process.argv;\nwriteFileSync(a[a.indexOf('--out') + 1], ${JSON.stringify(text)});\n`;
+  const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
+  assert.deepEqual(run({ base: '', selector: writes(partial) }), { shards: full, specs: '', listed: false });
+  assert.deepEqual(run({}), { shards: full, specs: '', listed: false });
+  // 40 of the selected specs' tests per engine of 10 per spec file: no more than a full-run shard's share, one shard.
+  assert.deepEqual(run({ selector: writes(partial) }), { shards: { chromium: 1, firefox: 1, webkit: 1 },
+    specs: 'button.api.spec.mjs,docs-site.spec.mjs,icon-font.spec.mjs,token-budget.spec.mjs', listed: true });
+  assert.deepEqual(run({ selector: writes(partial), listing: 'fails' }), { shards: full, specs: '', listed: true });
+  // A selector that fails after writing a selection: its output is discarded.
+  for (const selector of [writes(JSON.stringify({ all: true })), writes(''), writes('{'), 'process.exit(3);\n', `${writes(partial)}process.exit(3);\n`,
+    writes(JSON.stringify({ all: false, specs: ['button.api.spec.mjs'] })),
+    writes(JSON.stringify({ all: false, specs: ['missing.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] })),
+    writes(JSON.stringify({ all: false, specs: ['../x.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] }))]) {
+    assert.deepEqual(run({ selector }).shards, full, selector);
+    assert.equal(run({ selector }).specs, '', selector);
+  }
+});
+
+// The browser step passes the selection only when there is one.
+test('the browser step passes --specs only for a selection', () => {
+  const script = stepRun(jobOf(product, 'browser'), 'Product verification (one engine, one shard)');
+  for (const [specs, args] of [['', ''], ['a.spec.mjs,b.spec.mjs', ' --specs a.spec.mjs,b.spec.mjs']]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'substance-specs-'));
+    try {
+      mkdirSync(path.join(dir, 'bin'));
+      writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\necho "$*" >> "${dir}/pnpm.log"\n`, { mode: 0o755 });
+      const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, ENGINE: 'webkit', SHARD: '1/2', DIGEST: 'a'.repeat(64), SPECS: specs,
+        PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
+      assert.equal(r.status, 0);
+      assert.equal(readFileSync(path.join(dir, 'pnpm.log'), 'utf8'), `verify:product --stage browser --engine webkit --shard 1/2 --expect-digest ${'a'.repeat(64)}${args}\n`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
 // The upstream baseline step prints only the runner's fixed `test:upstream:` lines (totals; on a mismatch the differing
 // specs, bounded) and its own status line; the raw output stays private, and a failure blocks.
 test('upstream baseline step keeps raw output private, prints only fixed lines and blocks on failure', () => {
@@ -690,6 +788,11 @@ test('a title or body edit skips every analysis job and only then switches the a
   const carries = github => evaluate(carry, { github });
   const sourceOnly = /SUBSTANCE_CI_SOURCE_ONLY: \$\{\{ (.*) \}\}/.exec(jobOf(workflow, 'required'))?.[1] ?? '';
   assert.equal(sourceOnly, "github.event_name == 'push' && 'true' || ''");
+  // In that mode it looks up the merge queue run for the pushed commit.
+  const pushed = /SUBSTANCE_CI_SHA: \$\{\{ (.*) \}\}/.exec(jobOf(workflow, 'required'))?.[1] ?? '';
+  assert.equal(evaluate(pushed, { github: pushEvent }), head);
+  for (const github of [mergeGroupEvent, prEvent('synchronize')]) assert.equal(evaluate(pushed, { github }), '');
+  assert.match(jobOf(workflow, 'required'), /SUBSTANCE_CI_REPO: \$\{\{ github\.repository \}\}\n/);
   const cases = [
     [pushEvent, true], [mergeGroupEvent, true],
     ...['opened', 'synchronize', 'reopened', 'labeled'].map(action => [prEvent(action), true]),
@@ -748,15 +851,20 @@ test('the aggregate reads the earlier result only in carry mode and fails closed
   const good = { verify: { result: 'success' }, product: { result: 'success' }, site: { result: 'success' }, security: { result: 'success' } };
   const listing = { total_count: 1, workflow_runs: [{ id: 17, run_number: 5, path: '.github/workflows/ci.yml', event: 'pull_request',
     head_sha: head, display_title: 'CI pr 7 into main (full)', status: 'completed', conclusion: 'success' }] };
+  const queue = { total_count: 1, workflow_runs: [{ id: 31, run_number: 9, path: '.github/workflows/ci.yml', event: 'merge_group', head_sha: head,
+    head_branch: `gh-readonly-queue/main/pr-36-${'b'.repeat(40)}`, repository: { full_name: 'fixture-org/fixture' },
+    head_repository: { full_name: 'fixture-org/fixture' }, status: 'completed', conclusion: 'success' }] };
   const run = (carry, needs, ghCode, sourceOnly = '') => {
     const dir = mkdtempSync(path.join(tmpdir(), 'substance-required-'));
     try {
       mkdirSync(path.join(dir, 'bin'));
       writeFileSync(path.join(dir, 'listing.json'), JSON.stringify(listing));
-      writeFileSync(path.join(dir, 'bin/gh'), `#!/bin/sh\necho "$*" >> "${dir}/gh.log"\ncat "${dir}/listing.json"\nexit ${ghCode}\n`, { mode: 0o755 });
+      writeFileSync(path.join(dir, 'queue.json'), JSON.stringify(queue));
+      writeFileSync(path.join(dir, 'bin/gh'), `#!/bin/sh\necho "$*" >> "${dir}/gh.log"\ncase "$*" in *event=merge_group*) cat "${dir}/queue.json" ;; *) cat "${dir}/listing.json" ;; esac\nexit ${ghCode}\n`, { mode: 0o755 });
       const r = spawnSync('sh', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: dir,
         SUBSTANCE_CI_NEEDS: JSON.stringify(needs), SUBSTANCE_CI_CARRY: carry, SUBSTANCE_CI_SOURCE_ONLY: sourceOnly, SUBSTANCE_CI_HEAD: head, SUBSTANCE_CI_PR: '7', SUBSTANCE_CI_BASE: 'main',
-        SUBSTANCE_CI_RUN: '4242', REPO: 'fixture-org/fixture', PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
+        SUBSTANCE_CI_RUN: '4242', SUBSTANCE_CI_SHA: sourceOnly ? head : '', SUBSTANCE_CI_REPO: 'fixture-org/fixture', REPO: 'fixture-org/fixture',
+        PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
       const calls = (() => { try { return readFileSync(path.join(dir, 'gh.log'), 'utf8').trim().split('\n'); } catch { return []; } })();
       return { status: r.status, out: `${r.stdout}${r.stderr}`.trim(), calls };
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -764,8 +872,11 @@ test('the aggregate reads the earlier result only in carry mode and fails closed
   assert.deepEqual(run('', good, 0), { status: 0, out: 'required: passed', calls: [] });
   assert.deepEqual(run('', skipped, 0), { status: 1, out: 'required: blocked', calls: [] });
   const light = { ...good, product: { result: 'skipped' }, site: { result: 'skipped' } };
-  assert.deepEqual(run('', light, 0, 'true'), { status: 0, out: 'required: passed', calls: [] });
-  assert.deepEqual(run('', good, 0, 'true'), { status: 1, out: 'required: blocked', calls: [] });
+  // A push to main looks up the merge queue run for its commit (and only then), and names it.
+  const queueCall = [`api repos/fixture-org/fixture/actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha=${head}&per_page=100`];
+  assert.deepEqual(run('', light, 0, 'true'), { status: 0, out: 'required: merge queue run 31\nrequired: passed', calls: queueCall });
+  assert.deepEqual(run('', good, 0, 'true'), { status: 1, out: 'required: merge queue run 31\nrequired: blocked', calls: queueCall });
+  assert.deepEqual(run('', light, 1, 'true'), { status: 1, out: 'required: blocked', calls: queueCall });
   assert.deepEqual(run('', light, 0), { status: 1, out: 'required: blocked', calls: [] });
   const call = [`api repos/fixture-org/fixture/actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=100`];
   // The repeated result names the run it came from.

@@ -2,7 +2,7 @@
 // the same engine and run, and expects the same, stated result from both. The registration checks at the end cover the
 // Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './checkbox.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -439,9 +439,9 @@ test('Substance: importing checkbox/checkbox.js when md-checkbox is already defi
 
 test('Substance: checkbox/class.js exports MdCheckbox and defines no checkbox', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/checkbox/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module), defined: Boolean(customElements.get('md-checkbox')), named: module.MdCheckbox.name };
-  });
+  }, substanceUrl('checkbox/class'));
   expect(result).toEqual({ exports: ['MdCheckbox'], defined: false, named: 'MdCheckbox' });
 });
