@@ -9,9 +9,24 @@ const outputDir = process.env.SUBSTANCE_PRODUCT_OUT
 // everything. The differential specs serve @material/web and Substance's built output themselves: Playwright routes a
 // reserved origin to support/serve.mjs, so no server listens and no port is used. The docs-site spec (docs-site.spec.mjs)
 // serves the built prefixed site the same way, from its files on another reserved origin.
+function specs() {
+  const list = process.env.SUBSTANCE_PRODUCT_SPECS;
+  // The runtime load check's canary alone (verify:product, scripts/ci/runtime-loads.mjs), never with the specs.
+  if (process.env.SUBSTANCE_PRODUCT_CANARY === '1') {
+    if (list) throw new Error('SUBSTANCE_PRODUCT_CANARY runs the canary alone');
+    return /[\\/]support[\\/]switch\.canary\.mjs$/;
+  }
+  if (!list) return '*.spec.mjs';
+  const names = list.split(',');
+  if (!names.every(n => /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.spec\.mjs$/.test(n))) throw new Error('SUBSTANCE_PRODUCT_SPECS: spec file names only');
+  return names;
+}
+
 export default defineConfig({
   testDir: fileURLToPath(new URL('.', import.meta.url)),
-  testMatch: '*.spec.mjs',
+  // Every spec, or a pull request's selection of spec files (scripts/ci/select-specs.mjs), which verify:product --specs
+  // passes as a comma-separated list of exact file names.
+  testMatch: specs(),
   outputDir,
   forbidOnly: true,
   // Tests, not files, are the unit of scheduling: CI's shards (`--shard`, one engine each; see .github/workflows/product.yml)

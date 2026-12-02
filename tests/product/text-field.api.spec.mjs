@@ -3,7 +3,7 @@
 // result from both. The registration checks at the end cover the Substance rules (idempotent registration, the
 // class-only entry), which differ from @material/web on purpose.
 import { entries, VARIANTS } from './text-field.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const CLASSES = { filled: 'MdFilledTextField', outlined: 'MdOutlinedTextField' };
@@ -907,12 +907,12 @@ test('Substance: importing a text field module when its tag is already defined k
 
 test('Substance: textfield/class.js exports the two classes and defines no text field, only the fields they render', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async tags => {
-    const module = await import('/lib/substance/textfield/class.js');
+  const result = await pages.candidate.evaluate(async ({ url, tags }) => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(), defined: tags.filter(t => customElements.get(t)),
       fields: ['md-filled-field', 'md-outlined-field'].filter(t => customElements.get(t)),
       named: Object.entries(module).map(([k, v]) => k === v.name) };
-  }, TAGS);
+  }, { url: substanceUrl('textfield/class'), tags: TAGS });
   expect(result).toEqual({ exports: Object.values(CLASSES).sort(), defined: [], fields: ['md-filled-field', 'md-outlined-field'],
     named: VARIANTS.map(() => true) });
 });

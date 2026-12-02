@@ -5,13 +5,13 @@
 // Google LLC), in page order, verbatim (the "Lorem ipsum..." text is as the Material page shortens it); the docs page
 // renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'divider';
 
 export const entries = {
   material: [`${MATERIAL}divider/divider.js`],
-  substance: [`${SUBSTANCE}divider/divider.js`],
+  substance: [substanceUrl('divider/divider')],
 };
 
 export const component = {

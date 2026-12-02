@@ -3,7 +3,7 @@
 // the same, stated result from both. The registration checks at the end cover the Substance rules (idempotent
 // registration, the class-only entry), which differ from @material/web on purpose.
 import { entries, MODULES } from './chip.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 const CLASSES = { 'assist-chip': 'MdAssistChip', 'chip-set': 'MdChipSet', 'filter-chip': 'MdFilterChip',
@@ -825,11 +825,11 @@ test('Substance: importing a chip module when its tag is already defined keeps t
 
 test('Substance: chips/class.js exports the five chip classes and defines no chip', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async modules => {
-    const module = await import('/lib/substance/chips/class.js');
+  const result = await pages.candidate.evaluate(async ({ url, modules }) => {
+    const module = await import(url);
     return { exports: Object.keys(module).sort(), defined: modules.filter(m => customElements.get(`md-${m}`)),
       named: Object.values(module).map(c => c.name).sort() };
-  }, MODULES);
+  }, { url: substanceUrl('chips/class'), modules: MODULES });
   const names = Object.values(CLASSES).sort();
   expect(result).toEqual({ exports: names, defined: [], named: names });
 });

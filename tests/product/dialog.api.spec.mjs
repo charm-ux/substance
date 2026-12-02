@@ -2,7 +2,7 @@
 // same engine and run, and expects the same, stated result from both. The registration checks at the end cover the
 // Substance rules (idempotent registration, the class-only entry), which differ from @material/web on purpose.
 import { entries } from './dialog.diff.mjs';
-import { expect, test } from './support/fixtures.mjs';
+import { expect, substanceUrl, test } from './support/fixtures.mjs';
 
 const pair = { reference: entries.material, candidate: entries.substance };
 
@@ -651,7 +651,7 @@ test('negative control: a dialog that returns for quick before canceling the old
 test('DialogHarness: the interactive element is the child with autocomplete, else the dialog', async ({ openPair }) => {
   const pages = await openPair(pair);
   const out = [];
-  for (const [page, url] of [[pages.reference, '/lib/material/dialog/harness.js'], [pages.candidate, '/lib/substance/dialog/harness.js']]) {
+  for (const [page, url] of [[pages.reference, '/lib/material/dialog/harness.js'], [pages.candidate, substanceUrl('dialog/harness')]]) {
     out.push(await page.evaluate(async url => {
       const { DialogHarness } = await import(url);
       const stage = document.createElement('div');
@@ -694,9 +694,9 @@ test('Substance: importing dialog/dialog.js when md-dialog is already defined ke
 
 test('Substance: dialog/class.js exports MdDialog and defines no dialog', async ({ openPair }) => {
   const pages = await openPair({ reference: entries.material, candidate: ['/fixtures/empty.js'] });
-  const result = await pages.candidate.evaluate(async () => {
-    const module = await import('/lib/substance/dialog/class.js');
+  const result = await pages.candidate.evaluate(async url => {
+    const module = await import(url);
     return { exports: Object.keys(module), defined: Boolean(customElements.get('md-dialog')), named: module.MdDialog.name };
-  });
+  }, substanceUrl('dialog/class'));
   expect(result).toEqual({ exports: ['MdDialog'], defined: false, named: 'MdDialog' });
 });

@@ -4,13 +4,13 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/checkbox.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'checkbox';
 
 export const entries = {
   material: [`${MATERIAL}checkbox/checkbox.js`],
-  substance: [`${SUBSTANCE}checkbox/checkbox.js`],
+  substance: [substanceUrl('checkbox/checkbox')],
 };
 
 // Each checkbox sits 48px from the stage's corner: its native input is 48px square and centred on the 18px box, so at the

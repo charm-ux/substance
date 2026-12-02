@@ -5,13 +5,13 @@
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/menu.md (Apache-2.0, Copyright
 // Google LLC), in page order, verbatim; the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'menu';
 
 export const entries = {
   material: [`${MATERIAL}menu/menu.js`, `${MATERIAL}menu/menu-item.js`, `${MATERIAL}menu/sub-menu.js`],
-  substance: [`${SUBSTANCE}menu/menu.js`, `${SUBSTANCE}menu/menu-item.js`, `${SUBSTANCE}menu/sub-menu.js`],
+  substance: [substanceUrl('menu/menu'), substanceUrl('menu/menu-item'), substanceUrl('menu/sub-menu')],
 };
 
 // The examples also use <md-filled-button>, <md-divider> and <md-icon>, which both libraries have (each page loads its
@@ -21,8 +21,8 @@ export const entries = {
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}button/filled-button.js`, `${MATERIAL}divider/divider.js`,
     `${MATERIAL}icon/icon.js`, `${MATERIAL}textfield/filled-text-field.js`],
-  substance: [...entries.substance, `${SUBSTANCE}button/filled-button.js`, `${SUBSTANCE}divider/divider.js`,
-    `${SUBSTANCE}icon/icon.js`, `${MATERIAL}textfield/filled-text-field.js`],
+  substance: [...entries.substance, substanceUrl('button/filled-button'), substanceUrl('divider/divider'),
+    substanceUrl('icon/icon'), `${MATERIAL}textfield/filled-text-field.js`],
 };
 
 // An icon for the start and end slots.
