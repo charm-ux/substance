@@ -14,8 +14,8 @@ const BASE = '/substance/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2',
   '.md': 'text/markdown; charset=utf-8' };
 const KEY = 'substance-docs-theme';
-const COMPONENTS = ['button', 'checkbox', 'chip', 'dialog', 'field', 'icon', 'list', 'menu', 'progress', 'radio', 'select',
-  'switch', 'text-field'];
+const COMPONENTS = ['button', 'checkbox', 'chip', 'dialog', 'divider', 'field', 'icon', 'icon-button', 'list', 'menu',
+  'progress', 'radio', 'select', 'switch', 'text-field'];
 
 // The default scheme, read from the site's own stylesheet (tests/site/docs-scheme.test.mjs pins its source file to a
 // fresh generation from the colour library): the light block, then the dark block under prefers-color-scheme.
