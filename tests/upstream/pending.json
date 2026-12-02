@@ -3,7 +3,6 @@
   "files": [
     "dialog/dialog_test.ts",
     "fab/fab_test.ts",
-    "icon/icon_test.ts",
     "iconbutton/filled-icon-button_test.ts",
     "iconbutton/filled-tonal-icon-button_test.ts",
     "iconbutton/icon-button_test.ts",

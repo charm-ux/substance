@@ -14,15 +14,15 @@ export const entries = {
   substance: [`${SUBSTANCE}menu/menu.js`, `${SUBSTANCE}menu/menu-item.js`, `${SUBSTANCE}menu/sub-menu.js`],
 };
 
-// The examples also use <md-filled-button> and <md-divider>, which both libraries have, and <md-icon> and
-// <md-filled-text-field>, which Substance does not have yet: the visual diff loads @material/web's md-icon and
-// md-filled-text-field in both pages, so they render the same and only the menu differs. (Substance's field modules are
+// The examples also use <md-filled-button>, <md-divider> and <md-icon>, which both libraries have (each page loads its
+// own library's), and <md-filled-text-field>, which Substance does not have yet: the visual diff loads @material/web's
+// md-filled-text-field in both pages, so it renders the same and only the menu differs. (Substance's field modules are
 // not loaded, so @material/web's text field defines its own md-filled-field in both pages.)
 export const exampleEntries = {
   material: [...entries.material, `${MATERIAL}button/filled-button.js`, `${MATERIAL}divider/divider.js`,
     `${MATERIAL}icon/icon.js`, `${MATERIAL}textfield/filled-text-field.js`],
   substance: [...entries.substance, `${SUBSTANCE}button/filled-button.js`, `${SUBSTANCE}divider/divider.js`,
-    `${MATERIAL}icon/icon.js`, `${MATERIAL}textfield/filled-text-field.js`],
+    `${SUBSTANCE}icon/icon.js`, `${MATERIAL}textfield/filled-text-field.js`],
 };
 
 // An icon for the start and end slots.

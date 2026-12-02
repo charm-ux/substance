@@ -5,6 +5,7 @@
     "chip": { "maxDiffPixels": 0 },
     "divider": { "maxDiffPixels": 0 },
     "field": { "maxDiffPixels": 0 },
+    "icon": { "maxDiffPixels": 0 },
     "list": { "maxDiffPixels": 0 },
     "menu": { "maxDiffPixels": 0 },
     "progress": { "maxDiffPixels": 0 },

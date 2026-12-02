@@ -216,8 +216,9 @@ export async function requireIconFont(page) {
 }
 
 // In the page: renders `markup` in a fresh stage, waits until it is settled (settleStage), and returns a PNG of it. The
-// capture fails closed unless the icon font is loaded (requireIconFont); that is required before settling, so any layout
-// change from the glyphs' metrics has settled before the screenshot.
+// stage's own stylesheets (an example's font links) have loaded or failed first, so every font face they declare is in
+// place; then the capture fails closed unless the icon font is loaded (requireIconFont); that is required before settling,
+// so any layout change from the glyphs' metrics has settled before the screenshot.
 export async function captureStage(page, markup) {
   await page.evaluate(async markup => {
     await window.harnessReady;
@@ -226,8 +227,14 @@ export async function captureStage(page, markup) {
     // A fixed-width, opaque, margin-containing box, so both captures have the same size and background.
     stage.style.cssText = 'display:flow-root;box-sizing:border-box;width:480px;padding:8px;background:#fff;color:#000';
     stage.innerHTML = markup;
+    // Listened for in the task that inserts the links, so no load or error event can be missed.
+    const sheets = [...stage.querySelectorAll('link[rel~="stylesheet"]')].map(link => new Promise(resolve => {
+      link.addEventListener('load', resolve, { once: true });
+      link.addEventListener('error', resolve, { once: true });
+    }));
     document.body.style.margin = '0';
     document.body.replaceChildren(stage);
+    await Promise.all(sheets);
   }, markup);
   await requireIconFont(page);
   await page.evaluate(settleStage);
