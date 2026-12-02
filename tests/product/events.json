@@ -17,6 +17,28 @@
         "test": "md-checkbox dispatches input and change when the user toggles it"
       }
     },
+    "md-dialog": {
+      "cancel": {
+        "spec": "tests/product/dialog.api.spec.mjs",
+        "test": "Escape cancels the dialog: cancel, then close and closed, with returnValue unchanged; canceling cancel keeps it open"
+      },
+      "close": {
+        "spec": "tests/product/dialog.api.spec.mjs",
+        "test": "md-dialog dispatches open and opened when shown, close and closed when closed"
+      },
+      "closed": {
+        "spec": "tests/product/dialog.api.spec.mjs",
+        "test": "md-dialog dispatches open and opened when shown, close and closed when closed"
+      },
+      "open": {
+        "spec": "tests/product/dialog.api.spec.mjs",
+        "test": "md-dialog dispatches open and opened when shown, close and closed when closed"
+      },
+      "opened": {
+        "spec": "tests/product/dialog.api.spec.mjs",
+        "test": "md-dialog dispatches open and opened when shown, close and closed when closed"
+      }
+    },
     "md-filled-select": {
       "change": {
         "spec": "tests/product/select.api.spec.mjs",
