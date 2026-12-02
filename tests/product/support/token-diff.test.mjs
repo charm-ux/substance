@@ -213,22 +213,37 @@ test('tokenDiff charges the running test before touching a page, and refuses to 
 });
 
 // readInPage on a fake page: a host whose pseudo-class state a script controls, with one part. `log` records every
-// interaction check, frame and style read in order, so the tests can see what ran between the check and the reads.
-async function withFakePage(holdsFor, run) {
+// interaction check, frame, finished animation and style read in order, so the tests can see what ran between the check
+// and the reads. With `transition`, the state starts a finite transition the first time settling looks while it holds
+// (as fab's :hover elevation does); the part reads 'red' only once that transition is finished, 'start' before.
+async function withFakePage(holdsFor, run, { transition = false } = {}) {
   const log = [];
+  let started = false;
+  let finished = false;
+  const animation = {
+    get playState() { return finished ? 'finished' : 'running'; },
+    effect: { getComputedTiming: () => ({ endTime: 280 }) },
+    finish() { finished = true; log.push('finish'); },
+  };
   const host = {
     style: { setProperty() {} },
     shadowRoot: null,
-    getAnimations: () => [],
+    getAnimations() {
+      if (transition && !started && holdsFor(null, log)) started = true;
+      return started ? [animation] : [];
+    },
     matches(selector) { const held = holdsFor(selector, log); log.push(`check ${selector} ${held}`); return held; },
     contains: () => false,
   };
+  const color = () => (started && !finished ? 'start' : 'red');
   const saved = Object.fromEntries(['document', 'requestAnimationFrame', 'getComputedStyle'].map(k => [k, globalThis[k]]));
   globalThis.document = { querySelector: () => host, activeElement: host };
   globalThis.requestAnimationFrame = resolve => { log.push('frame'); setTimeout(resolve, 1); };
-  globalThis.getComputedStyle = () => { log.push('read'); return Object.assign(['color'], { getPropertyValue: () => 'red' }); };
+  globalThis.getComputedStyle = () => { log.push('read'); return Object.assign(['color'], { getPropertyValue: color }); };
   try { return await run(log); } finally { Object.assign(globalThis, saved); }
 }
+// Held from the third frame on: a late hold, after the first settling and check.
+const lateHold = (selector, log) => log.filter(entry => entry === 'frame').length >= 3;
 const fakeRead = interaction => ({
   tag: 'md-x', parts: { host: {} }, token: null, value: null, interaction, waitMs: 40,
 });
@@ -242,15 +257,27 @@ test('readInPage reads with no interaction check when the state has no interacti
 
 test('readInPage waits for the interaction, then checks, reads and checks again in one synchronous turn', async () => {
   for (const [interaction, pseudo] of [['hover', ':hover'], ['press', ':active'], ['focus', ':focus-visible']]) {
-    let checks = 0;
-    await withFakePage(() => ++checks > 3, async log => {
+    await withFakePage(lateHold, async log => {
       assert.deepEqual(await readInPage(fakeRead(interaction)), { parts: { host: { color: 'red' } } });
-      // Not held for three checks (a frame after each), then held: the reads follow that check with no frame between
-      // them, and the post-read check closes the turn.
+      // Not held at first (a frame and settling after each check), then held: the reads follow that check with no
+      // frame between them, and the post-read check closes the turn.
+      assert.ok(log.includes(`check ${pseudo} false`), interaction);
       const tail = log.slice(log.lastIndexOf('frame') + 1);
       assert.deepEqual(tail, [`check ${pseudo} true`, 'read', `check ${pseudo} true`], interaction);
     });
   }
+});
+
+test('readInPage settles a state that starts to hold late before the read, so its transitions are read at their end', async () => {
+  await withFakePage(lateHold, async log => {
+    assert.deepEqual(await readInPage(fakeRead('hover')), { parts: { host: { color: 'red' } } });
+    // The check that failed came first; the transition the late hold started was finished after it, and the check that
+    // passed, the read and the post-read check came after that, with no frame between them.
+    const failed = log.indexOf('check :hover false');
+    const finish = log.indexOf('finish');
+    assert.ok(failed >= 0 && finish > failed, log.join(', '));
+    assert.deepEqual(log.slice(log.lastIndexOf('frame') + 1), ['check :hover true', 'read', 'check :hover true']);
+  }, { transition: true });
 });
 
 test('readInPage fails with "wait" when the interaction never holds, without reading or repeating input', async () => {

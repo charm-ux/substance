@@ -202,8 +202,10 @@ export function stateChunks(component, budget = PART_READS_PER_TEST) {
 
 // The interactions a state may hold, performed with Playwright's real input on the component's host after it renders
 // (synthetic events would not match :hover, :focus-visible or :active): `hover` moves the pointer over its centre,
-// `focus` presses a key and then focuses the host (keyboard focus, so :focus-visible matches), `press` holds the
-// primary button down over its centre until both snapshots are taken.
+// `focus` gives a temporary input focus by script and then moves focus with Tab to a second one before focusing the host
+// (keyboard focus, so :focus-visible matches even after a press), `press` holds the primary button down over its centre
+// until the snapshot is read. Each snapshot of an interaction state has its own render, with the interaction performed
+// after the token is set (see snapshot).
 export const INTERACTIONS = Object.freeze(['hover', 'focus', 'press']);
 
 // In the page: renders `markup` in a fresh stage and waits until the first `tag` element has rendered.
@@ -230,11 +232,14 @@ async function render(page, { tag, markup, dir }) {
 // With `token`, sets it inline on the host first. A part's `shadow` is a selector in the host's shadow root, or a list of
 // selectors each looked up in the shadow root of the element before it; `light` is a selector in the host's light DOM.
 //
-// With an `interaction`, the check and the read are one atomic step in the page: once settled, it waits (one check per
-// frame, at most `waitMs`) until the interaction holds (INTERACTION_CHECK), reads every part in that same synchronous
-// turn, and checks again after the reads. Nothing can run between the check and the reads (no engine timer, such as WebKit's
-// :hover update after a layout change, fires inside a synchronous turn), and the second check fails the read if the
-// state was lost anyway. It never repeats the input. Returns `{ parts }`, or `{ failure: 'wait' | 'lost' }`.
+// With an `interaction`, the check and the read are one atomic step in the page: it settles and checks the interaction
+// (INTERACTION_CHECK), and until the interaction holds, waits a frame and settles and checks again (at most `waitMs`).
+// Settling before every check means a pseudo-class that starts to hold late has its transitions (fab's 280 ms :hover
+// elevation, say) finished before the read, not read at their start. The settling ends synchronously, so the check that
+// passes, the reads of every part and a second check after the reads are one synchronous turn: nothing can run between
+// them (no engine timer, such as WebKit's :hover update after a layout change, fires inside a synchronous turn), and the
+// second check fails the read if the state was lost anyway. It never repeats the input. Returns `{ parts }`, or
+// `{ failure: 'wait' | 'lost' }`.
 // Self-contained (no closure), because Playwright serialises it into the page; token-diff.test.mjs drives it on a fake page.
 export async function readInPage({ tag, parts, token, value, interaction = null, waitMs = 0 }) {
   const host = document.querySelector(`#stage ${tag}`);
@@ -251,15 +256,19 @@ export async function readInPage({ tag, parts, token, value, interaction = null,
     if (host.shadowRoot) walk(host.shadowRoot);
     return out;
   };
-  for (let round = 0; round < 10; round++) {
-    const updating = [host, ...roots().flatMap(elements)].filter(el => el.updateComplete).map(el => el.updateComplete);
-    await Promise.all(updating);
-    await frame();
-    const animations = new Set([...host.getAnimations({ subtree: true }), ...roots().flatMap(root => root.getAnimations())]);
-    const running = [...animations].filter(a => a.playState !== 'finished' && Number.isFinite(a.effect?.getComputedTiming().endTime));
-    if (!running.length) break;
-    for (const a of running) a.finish();
-  }
+  // Ends synchronously: after its last await it only finishes animations, so a caller's check right after it is in the
+  // same turn as the settled styles.
+  const settle = async () => {
+    for (let round = 0; round < 10; round++) {
+      const updating = [host, ...roots().flatMap(elements)].filter(el => el.updateComplete).map(el => el.updateComplete);
+      await Promise.all(updating);
+      await frame();
+      const animations = new Set([...host.getAnimations({ subtree: true }), ...roots().flatMap(root => root.getAnimations())]);
+      const running = [...animations].filter(a => a.playState !== 'finished' && Number.isFinite(a.effect?.getComputedTiming().endTime));
+      if (!running.length) return;
+      for (const a of running) a.finish();
+    }
+  };
   // The interaction's pseudo-class (keep in step with INTERACTION_CHECK): the host matches :hover or :active, which a
   // shadow descendant under the pointer gives its host; for focus, the deepest focused element, found from the host
   // through open shadow roots, matches :focus-visible.
@@ -272,14 +281,14 @@ export async function readInPage({ tag, parts, token, value, interaction = null,
     while (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
     return el.matches(':focus-visible');
   };
-  if (interaction) {
-    const until = performance.now() + waitMs;
-    while (!holds()) {
-      if (performance.now() >= until) return { failure: 'wait' };
-      await frame();
-    }
+  const until = performance.now() + waitMs;
+  for (;;) {
+    await settle();
+    // From this check (when it passes) to the second check after the reads: one synchronous turn.
+    if (!interaction || holds()) break;
+    if (performance.now() >= until) return { failure: 'wait' };
+    await frame();
   }
-  // From here to the second check: one synchronous turn.
   const find = p => {
     if (p.light) return host.querySelector(p.light);
     if (!p.shadow) return host;

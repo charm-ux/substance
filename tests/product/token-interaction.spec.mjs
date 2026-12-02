@@ -1,5 +1,5 @@
-// The token differential's interaction check (support/token-diff.mjs, awaitInteraction), in real Playwright tests: before
-// each read, the state's interaction must hold on the page being read (:hover or :active on the host, :focus-visible on the
+// The token differential's interaction check (support/token-diff.mjs, readInPage), in real Playwright tests: for each
+// read, the state's interaction must hold on the page being read (:hover or :active on the host, :focus-visible on the
 // deepest focused element), or the diff fails, naming the state, the page and the read, instead of comparing a snapshot
 // taken outside the state it claims to be in. The input is never repeated.
 //
