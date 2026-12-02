@@ -223,8 +223,9 @@ async function render(page, { tag, markup, dir }) {
 // token that starts a transition, and an interaction that starts an animation, are read at their end state at once.
 // With `token`, sets it inline on the host first. A part's `shadow` is a selector in the host's shadow root, or a list of
 // selectors each looked up in the shadow root of the element before it; `light` is a selector in the host's light DOM.
-async function read(page, { tag, parts, token, value }) {
-  return page.evaluate(async ({ tag, parts, token, value }) => {
+// With `settleOnly`, it sets the token, waits until the host has settled and returns null without reading.
+async function read(page, { tag, parts, token, value, settleOnly = false }) {
+  return page.evaluate(async ({ tag, parts, token, value, settleOnly }) => {
     const host = document.querySelector(`#stage ${tag}`);
     if (!host) throw new Error('host not found');
     if (token !== null) host.style.setProperty(token, value);
@@ -248,6 +249,7 @@ async function read(page, { tag, parts, token, value }) {
       if (!running.length) break;
       for (const a of running) a.finish();
     }
+    if (settleOnly) return null;
     const find = p => {
       if (p.light) return host.querySelector(p.light);
       if (!p.shadow) return host;
@@ -270,7 +272,7 @@ async function read(page, { tag, parts, token, value }) {
       out[name] = style;
     }
     return out;
-  }, { tag, parts, token, value });
+  }, { tag, parts, token, value, settleOnly });
 }
 
 // Performs a state's interaction on the host; returns the function that ends it.
@@ -296,13 +298,50 @@ async function interact(page, tag, interaction) {
   return async () => { await page.mouse.up(); await page.mouse.move(0, 0); };
 }
 
+// The pseudo-class each interaction must hold before a snapshot is read, checked in the page: the host matches :hover
+// (hover) or :active (press), which a shadow descendant under the pointer gives its host; for focus, the deepest focused
+// element (through open shadow roots) matches :focus-visible.
+const INTERACTION_CHECK = Object.freeze({ hover: ':hover', press: ':active', focus: ':focus-visible' });
+
+// How long a read waits for its interaction's pseudo-class before the test fails.
+const INTERACTION_WAIT_MS = 5000;
+
+// Waits, bounded and without repeating the input, until the host on `page` still holds the interaction's pseudo-class;
+// fails closed, naming the state, the page and the read, if it does not within INTERACTION_WAIT_MS. An engine that
+// updates :hover or :active late (WebKit re-evaluates :hover after a layout change on a timer) cannot hand the read a
+// snapshot taken outside the state it claims to be in.
+async function awaitInteraction(page, { tag, interaction, state, label, phase }) {
+  if (!interaction) return;
+  try {
+    await page.waitForFunction(({ tag, selector, deep }) => {
+      const host = document.querySelector(`#stage ${tag}`);
+      if (!host) return false;
+      if (!deep) return host.matches(selector);
+      const top = document.activeElement;
+      if (top !== host && !host.contains(top)) return false;
+      let el = top;
+      while (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return el.matches(selector);
+    }, { tag, selector: INTERACTION_CHECK[interaction], deep: interaction === 'focus' }, { timeout: INTERACTION_WAIT_MS, polling: 'raf' });
+  } catch (error) {
+    if (error?.name !== 'TimeoutError') throw error;
+    throw new Error(`state ${state}: the ${label} page's ${tag} did not hold ${INTERACTION_CHECK[interaction]} before the ${phase} read within ${INTERACTION_WAIT_MS} ms`);
+  }
+}
+
 // Renders the state, performs its interaction, and snapshots every part without and (when given) with `token: value`.
-async function snapshot(page, { tag, parts, markup, dir, interaction, token, value }) {
+// Before each read (and, for the token read, after the token is set and has settled) the interaction must still hold.
+async function snapshot(page, { tag, parts, markup, dir, interaction, token, value, state, label }) {
   await render(page, { tag, markup, dir });
   const end = await interact(page, tag, interaction);
   try {
+    await awaitInteraction(page, { tag, interaction, state, label, phase: 'default' });
     const base = await read(page, { tag, parts, token: null, value: null });
     if (token === null) return { base, withToken: null };
+    if (interaction) {
+      await read(page, { tag, parts, token, value, settleOnly: true });
+      await awaitInteraction(page, { tag, interaction, state, label, phase: token });
+    }
     return { base, withToken: await read(page, { tag, parts, token, value }) };
   } finally {
     await end();
@@ -319,8 +358,8 @@ export async function tokenDiff(pages, component, { state, token = null, value =
   // Charged once the call is valid, before any page is touched.
   testMeter.charge(component, currentTestKey());
   const args = { tag: component.tag, parts: component.parts, markup: s.markup, dir: s.dir, interaction: s.interact, token, value };
-  const reference = await snapshot(pages.reference, args);
-  const candidate = await snapshot(pages.candidate, args);
+  const reference = await snapshot(pages.reference, { ...args, state, label: 'reference' });
+  const candidate = await snapshot(pages.candidate, { ...args, state, label: 'candidate' });
   return {
     state, token, value,
     defaults: diffStyles(reference.base, candidate.base),
