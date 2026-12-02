@@ -90,11 +90,11 @@ jobs:
           include-hidden-files: true
           retention-days: ${{ github.event_name == 'merge_group' && 7 || 1 }}
 
-  browser:
-    name: browser (${{ matrix.engine }}, shard ${{ matrix.shard }} of ${{ matrix.engine == 'firefox' && 8 || 6 }})
+  diag-w4:
+    name: diag fab webkit workers 4
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     # The official Playwright image for the lockfile's Playwright version, pinned by digest: the engine builds and their system
     # libraries are in the image, so nothing is installed with apt or downloaded at run time. The tag names the version (the
     # bootstrap tests require it to be the lockfile's) and the digest fixes the bytes; the check step below confirms the
@@ -106,29 +106,6 @@ jobs:
       options: --init --user 1001 --shm-size=2g
     env:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
-    strategy:
-      fail-fast: false
-      # Firefox runs in eight shards, Chromium and WebKit in six: twenty browser jobs, which fit at once under the
-      # organisation's limit of about twenty concurrent jobs, so a run's wall-clock time is one shard's and no job waits for a
-      # runner (more, shorter shards queued and finished later; fewer, longer ones leave less room under the timeouts). With
-      # 29 tags and four Playwright workers per shard (tests/product/playwright.config.mjs) the slowest shard's test step
-      # took about 17 minutes; the shards grow with each tag, so the counts must rise well before a shard nears Playwright's
-      # 28-minute global timeout. Shards are equal runs of tests by count (see
-      # tests/product/playwright.config.mjs), so the token tests are kept close in time (tests/product/support/
-      # token-diff.mjs, stateChunks). The excluded legs are the shards past each engine's count, so every engine still runs
-      # shards 1..N of its own N.
-      matrix:
-        engine: [chromium, firefox, webkit]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-        exclude:
-          - engine: chromium
-            shard: 7
-          - engine: chromium
-            shard: 8
-          - engine: webkit
-            shard: 7
-          - engine: webkit
-            shard: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -158,29 +135,58 @@ jobs:
           echo 'install: passed'
       - name: Check the image against the lockfile's Playwright
         env:
-          ENGINE: ${{ matrix.engine }}
+          ENGINE: webkit
         run: node scripts/ci/playwright-image.mjs "$ENGINE"
       - name: Download the build output
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: product-build
           path: packages
-      - name: Product verification (one engine, one shard)
-        timeout-minutes: 35
-        env:
-          ENGINE: ${{ matrix.engine }}
-          SHARD: ${{ matrix.shard }}/${{ matrix.engine == 'firefox' && 8 || 6 }}
-          DIGEST: ${{ needs.build.outputs.digest }}
+      # THROWAWAY DIAGNOSTIC: WebKit only, the two md-fab token chunks that failed on PR 38, five times each, 4 workers.
+      - name: Diagnose fab token chunks (webkit, workers 4, repeat 5)
+        timeout-minutes: 75
         run: |
-          mkdir -p .airig/ci
-          pnpm verify:product --stage browser --engine "$ENGINE" --shard "$SHARD" --expect-digest "$DIGEST" > .airig/ci/product.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/product.log; echo 'product: blocked; private evidence retained'; exit 1; }
-          echo 'product: passed'
+          mkdir -p .airig/ci/diag
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.airig/ci/diag/report.json" SUBSTANCE_PRODUCT_OUT="$PWD/.airig/ci/diag"
+          set +e
+          pnpm exec playwright test tests/product/fab.tokens.spec.mjs -c tests/product/playwright.config.mjs --project=webkit --workers=4 --repeat-each=5 --retries=0 --global-timeout=4200000 --reporter=json -g 'md-fab: --md-fab-.* has the same effect as in @material/web, in states (focus, press|secondary focus, secondary press)' > .airig/ci/diag/stdout.log 2>&1
+          code=$?
+          echo "playwright exit $code"
+          node -e 'const r=require("./.airig/ci/diag/report.json");console.log(JSON.stringify(r.stats))'
+          exit 0
+      # Only the JSON report leaves the runner, after the privacy rules and the pinned Gitleaks scan pass on it.
+      - name: Cache the pinned Gitleaks archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .airig/tools/gitleaks/8.30.1/archives
+          key: gitleaks-8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      - name: Scan the report
+        run: |
+          mkdir -p diag-out
+          node -e 'const fs=require("fs");const r=JSON.parse(fs.readFileSync(".airig/ci/diag/report.json","utf8"));delete r.config;fs.writeFileSync(process.argv[1],JSON.stringify(r,null,1).split(process.cwd()).join("."))' diag-out/report-w4.json
+          node scripts/security/gitleaks.mjs install
+          node scripts/security/privacy.mjs files diag-out/report-w4.json
+          node scripts/security/gitleaks.mjs dir diag-out
+      - name: Upload the JSON report only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diag-fab-webkit-w4
+          path: diag-out/report-w4.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
 
-  upstream:
+  diag-w2:
+    name: diag fab webkit workers 2
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # The same pinned image and options as the browser jobs (see there).
+    timeout-minutes: 90
+    # The official Playwright image for the lockfile's Playwright version, pinned by digest: the engine builds and their system
+    # libraries are in the image, so nothing is installed with apt or downloaded at run time. The tag names the version (the
+    # bootstrap tests require it to be the lockfile's) and the digest fixes the bytes; the check step below confirms the
+    # image records that version and holds the builds it expects. A non-root user (the hosted runner's uid, which owns the mounted
+    # workspace and home; Firefox refuses to run as root there), an init process to reap engine child processes, and a
+    # larger shared-memory size than Docker's 64 MB default instead of sharing the host's IPC namespace.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --init --user 1001 --shm-size=2g
@@ -213,72 +219,45 @@ jobs:
           mkdir -p .airig/ci
           pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
           echo 'install: passed'
-      # The upstream library's own tests run in Chromium, Firefox and WebKit.
       - name: Check the image against the lockfile's Playwright
         env:
-          ENGINES: chromium firefox webkit
-        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done
+          ENGINE: webkit
+        run: node scripts/ci/playwright-image.mjs "$ENGINE"
       - name: Download the build output
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: product-build
           path: packages
-      - name: Upstream conformance (the upstream library's own tests against the built library)
-        timeout-minutes: 15
-        env:
-          DIGEST: ${{ needs.build.outputs.digest }}
+      # THROWAWAY DIAGNOSTIC: WebKit only, the two md-fab token chunks that failed on PR 38, five times each, 2 workers.
+      - name: Diagnose fab token chunks (webkit, workers 2, repeat 5)
+        timeout-minutes: 75
         run: |
-          mkdir -p .airig/ci
-          pnpm verify:product --stage upstream --expect-digest "$DIGEST" > .airig/ci/upstream.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/upstream.log; echo 'upstream: blocked; private evidence retained'; exit 1; }
-          echo 'upstream: passed'
-
-  # The upstream baseline: @material/web 2.5.0's own tests against @material/web 2.5.0 itself, in all three engines. The
-  # outcomes must equal tests/upstream/baseline-material-web.json; it needs no build output.
-  upstream-baseline:
-    name: upstream (material baseline)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # The same pinned image and options as the browser jobs (see there).
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-      options: --init --user 1001 --shm-size=2g
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: .nvmrc
-          registry-url: https://registry.npmjs.org
-      - uses: pnpm/action-setup@fe02b34f77f8bc703788d5817da081398fad5dd2
-        with:
-          version: 9.15.9
-          run_install: false
-      - name: Locate the pnpm store
-        id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - name: Cache the pnpm store
+          mkdir -p .airig/ci/diag
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.airig/ci/diag/report.json" SUBSTANCE_PRODUCT_OUT="$PWD/.airig/ci/diag"
+          set +e
+          pnpm exec playwright test tests/product/fab.tokens.spec.mjs -c tests/product/playwright.config.mjs --project=webkit --workers=2 --repeat-each=5 --retries=0 --global-timeout=4200000 --reporter=json -g 'md-fab: --md-fab-.* has the same effect as in @material/web, in states (focus, press|secondary focus, secondary press)' > .airig/ci/diag/stdout.log 2>&1
+          code=$?
+          echo "playwright exit $code"
+          node -e 'const r=require("./.airig/ci/diag/report.json");console.log(JSON.stringify(r.stats))'
+          exit 0
+      # Only the JSON report leaves the runner, after the privacy rules and the pinned Gitleaks scan pass on it.
+      - name: Cache the pinned Gitleaks archive
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-      - name: Public frozen dependency install
+          path: .airig/tools/gitleaks/8.30.1/archives
+          key: gitleaks-8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      - name: Scan the report
         run: |
-          mkdir -p .airig/ci
-          pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
-          echo 'install: passed'
-      - name: Check the image against the lockfile's Playwright
-        env:
-          ENGINES: chromium firefox webkit
-        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done
-      - name: Upstream baseline (the upstream library's own tests against the upstream library)
-        timeout-minutes: 15
-        run: |
-          mkdir -p .airig/ci
-          node scripts/upstream-conformance.mjs --target material > .airig/ci/upstream-baseline.log 2>&1 || { awk '/^test:upstream: / && n++ < 400 { print substr($0, 1, 600) }' .airig/ci/upstream-baseline.log; echo 'upstream baseline: blocked; private evidence retained'; exit 1; }
-          awk '/^test:upstream: / && n++ < 20 { print substr($0, 1, 300) }' .airig/ci/upstream-baseline.log
-          echo 'upstream baseline: passed'
+          mkdir -p diag-out
+          node -e 'const fs=require("fs");const r=JSON.parse(fs.readFileSync(".airig/ci/diag/report.json","utf8"));delete r.config;fs.writeFileSync(process.argv[1],JSON.stringify(r,null,1).split(process.cwd()).join("."))' diag-out/report-w2.json
+          node scripts/security/gitleaks.mjs install
+          node scripts/security/privacy.mjs files diag-out/report-w2.json
+          node scripts/security/gitleaks.mjs dir diag-out
+      - name: Upload the JSON report only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diag-fab-webkit-w2
+          path: diag-out/report-w2.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1

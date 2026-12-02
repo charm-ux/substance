@@ -62,7 +62,16 @@ for (const variant of VARIANTS) {
         const pages = await openPair(pair);
         const problems = [];
         for (const state of chunk.states) {
-          problems.push(...assessTokenDiff(await tokenDiff(pages, component, { state, token, value }), options));
+          const result = await tokenDiff(pages, component, { state, token, value });
+          const found = assessTokenDiff(result, options);
+          problems.push(...found);
+          // DIAG (throwaway): every failing state's pseudo-class/geometry record, both pages, in the JSON report.
+          if (found.length || process.env.DIAG_FORCE) {
+            test.info().annotations.push({ type: 'diag', description: JSON.stringify({
+              state, token, value, problems: found.slice(0, 12), problemCount: found.length,
+              reference: result.diag.reference, candidate: result.diag.candidate,
+            }) });
+          }
         }
         expect(problems).toEqual([]);
       });

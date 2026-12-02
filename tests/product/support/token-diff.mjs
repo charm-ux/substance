@@ -280,6 +280,7 @@ async function interact(page, tag, interaction) {
   const box = await host.boundingBox();
   if (!box) throw new Error('host has no box');
   const centre = [box.x + box.width / 2, box.y + box.height / 2];
+  page.__diagPointer = centre;
   if (interaction === 'hover') {
     await page.mouse.move(...centre);
     return async () => { await page.mouse.move(0, 0); };
@@ -299,11 +300,31 @@ async function interact(page, tag, interaction) {
 // Renders the state, performs its interaction, and snapshots every part without and (when given) with `token: value`.
 async function snapshot(page, { tag, parts, markup, dir, interaction, token, value }) {
   await render(page, { tag, markup, dir });
+  page.__diagPointer = null;
   const end = await interact(page, tag, interaction);
+  // DIAG (throwaway): the interaction's pseudo-class state, host box and pointer at each read.
+  const probeState = async when => ({ when, pointer: page.__diagPointer, ...(await page.evaluate(t => {
+    const h = document.querySelector(`#stage ${t}`);
+    const b = h?.shadowRoot?.querySelector('button');
+    const r = h?.getBoundingClientRect();
+    const br = b?.getBoundingClientRect();
+    return {
+      hostHover: h?.matches(':hover'), buttonHover: b?.matches(':hover'), buttonActive: b?.matches(':active'),
+      buttonFocusVisible: b?.matches(':focus-visible'), hostFocusWithin: h?.matches(':focus-within'),
+      activeElement: document.activeElement?.localName ?? null,
+      host: r && [r.x, r.y, r.width, r.height].map(n => Math.round(n * 100) / 100),
+      button: br && [br.x, br.y, br.width, br.height].map(n => Math.round(n * 100) / 100),
+    };
+  }, tag)) });
+  const diag = [];
   try {
+    diag.push(await probeState('before base read'));
     const base = await read(page, { tag, parts, token: null, value: null });
-    if (token === null) return { base, withToken: null };
-    return { base, withToken: await read(page, { tag, parts, token, value }) };
+    diag.push(await probeState('after base read'));
+    if (token === null) return { base, withToken: null, diag };
+    const withToken = await read(page, { tag, parts, token, value });
+    diag.push(await probeState('after token read (token set)'));
+    return { base, withToken, diag };
   } finally {
     await end();
   }
@@ -326,5 +347,6 @@ export async function tokenDiff(pages, component, { state, token = null, value =
     defaults: diffStyles(reference.base, candidate.base),
     overridden: token === null ? [] : diffStyles(reference.withToken, candidate.withToken),
     effect: token === null ? [] : changedProperties(reference.base, reference.withToken),
+    diag: { reference: reference.diag, candidate: candidate.diag },
   };
 }
