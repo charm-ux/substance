@@ -386,3 +386,119 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Where it is used: the docs build copies it, unmodified, to `fonts/material-symbols-outlined.woff2` in the documentation
   site, so the site serves its own copy; the product tests serve the same bytes to both libraries' pages. No other file
   of the package is served.
+
+## Roboto font (`@fontsource-variable/roboto` 5.3.0, OFL-1.1)
+
+- Source: the published `@fontsource-variable/roboto` 5.3.0 npm package, Fontsource's repackaging of Google Fonts' Roboto
+  (https://github.com/fontsource/font-files, directory `fonts/variable/roboto`; the package's metadata names its source as
+  https://github.com/google/fonts, Google Fonts revision `v51`); it is not published by Google. The file used is a Latin
+  subset that Fontsource cut from Google Fonts' variable Roboto; its own name table reads family `Roboto`,
+  `Version 3.015; 2026`, unique ID `3.015;GOOG;Roboto-Regular`, copyright "Copyright 2011 The Roboto Project Authors
+  (https://github.com/googlefonts/roboto-classic)". The font declares no Reserved Font Name.
+- License: SIL Open Font License 1.1. The package declares `OFL-1.1` and ships the license text reproduced below,
+  verbatim, with the font's copyright notice.
+- File: `files/roboto-latin-wght-normal.woff2` only (upright, variable in weight from 100 to 900, the Latin character
+  range; 43,136 bytes, SHA-256 `1404ca348bd75ef836f4dd8b6f2cc719458642d1237c368296b2fc652dca47dc`, pinned in
+  `scripts/site/pinned-asset.mjs`). It is not copied into this repository: it is a devDependency of the root and the docs
+  workspace, never of `@charm-ux/substance`, and Substance does not ship or load it (as with `@material/web`, whose type
+  tokens name Roboto and leave loading it to the app).
+- Where it is used: the docs build copies it, unmodified, to `fonts/roboto-latin-wght-normal.woff2` in the documentation
+  site, which sets its text and its examples in it. The root declaration lets the repository's tests check the installed
+  file against its pin. No other file of the package is served. This file, with the license text below, is published
+  with the site.
+
+```text
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic) Roboto-Italic[wdth,wght].ttf: Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```

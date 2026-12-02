@@ -1,7 +1,8 @@
 // The built documentation site (packages/docs/dist/static-prefixed, the bytes the site checks and preparation use) makes
 // no third-party font or stylesheet request: every page, with every example frame loaded, fetches fonts and stylesheets
-// from the site itself only. The icon font md-icon uses is the site's own copy (scripts/site/pinned-asset.mjs), found
-// through the relative URL in _litro/substance.css under the /substance/ base. Build the prefixed docs first
+// from the site itself only. The icon font md-icon uses and Roboto, the site's text font, are the site's own copies
+// (scripts/site/pinned-asset.mjs), found through the relative URLs in _litro/substance.css under the /substance/ base.
+// Roboto's licence (SIL OFL 1.1) is published with it: the site's notices carry its text, and the home page links them. Build the prefixed docs first
 // (`pnpm --filter @substance/docs run build:prefixed`, or `pnpm verify:product`).
 //
 // The site is served from its files through a route on a reserved origin, under /substance/ as it is published; every
@@ -12,7 +13,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './support/fixtures.mjs';
 import { ROOT } from './support/serve.mjs';
-import { PINNED_FONT } from '../../scripts/site/pinned-asset.mjs';
+import { createRequire } from 'node:module';
+import { PINNED_FONT, PINNED_ROBOTO } from '../../scripts/site/pinned-asset.mjs';
 
 const SITE = path.join(ROOT, 'packages/docs/dist/static-prefixed');
 const DOCS = 'https://substance-docs.test';
@@ -170,7 +172,7 @@ test('negative control: the gate rejects example frames whose stylesheet imports
   expect(tampered, 'the example frames received the regression').toBeGreaterThan(0);
 });
 
-test('the site serves the pinned icon font under its base, and its stylesheet declares it with a relative URL', async ({ context }) => {
+test('the site serves the pinned fonts under its base, and its stylesheet declares them with relative URLs', async ({ context }) => {
   await serveSite(context);
   const fontRequests = [];
   context.on('request', request => { if (request.resourceType() === 'font') fontRequests.push(new URL(request.url()).pathname); });
@@ -179,16 +181,44 @@ test('the site serves the pinned icon font under its base, and its stylesheet de
   expect(await openSitePage(page, `${BASE}components/list/`), 'example frames').toBeGreaterThan(0);
   const css = readFileSync(path.join(SITE, '_litro/substance.css'), 'utf8');
   expect(css).toMatch(/@font-face\s*\{[^}]*font-family:\s*["']?Material Symbols Outlined["']?[^}]*src:\s*url\(["']?\.\.\/fonts\/material-symbols-outlined\.woff2["']?\)/);
+  expect(css).toMatch(/@font-face\s*\{[^}]*font-family:\s*["']?Roboto["']?;[^}]*src:\s*url\(["']?\.\.\/fonts\/roboto-latin-wght-normal\.woff2["']?\)/);
+  expect(css).toMatch(/:root\s*\{[^}]*font-family:\s*Roboto,/);
   expect(css).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|@import/);
-  // In an example frame's document.
+  // In the page's document and in an example frame's: both faces loaded, and text computed in Roboto.
+  const ready = async family => {
+    await document.fonts.load(`24px "${family}"`);
+    const faces = [...document.fonts].filter(f => f.family.replace(/^["']|["']$/g, '') === family);
+    return { ready: document.fonts.check(`24px "${family}"`) && faces.some(f => f.status === 'loaded'),
+      body: getComputedStyle(document.body).fontFamily };
+  };
   const frame = page.frames().find(f => f !== page.mainFrame() && !f.isDetached());
-  const ready = await frame.evaluate(async () => {
-    await document.fonts.load('24px "Material Symbols Outlined"');
-    const faces = [...document.fonts].filter(f => f.family.replace(/^["']|["']$/g, '') === 'Material Symbols Outlined');
-    return document.fonts.check('24px "Material Symbols Outlined"') && faces.some(f => f.status === 'loaded');
-  });
-  expect(ready).toBe(true);
-  expect([...new Set(fontRequests)]).toEqual([`${BASE}${PINNED_FONT.rel}`]);
-  const served = readFileSync(path.join(SITE, PINNED_FONT.rel));
-  expect(served.length).toBe(PINNED_FONT.size);
+  for (const doc of [page, frame]) {
+    expect((await doc.evaluate(ready, 'Material Symbols Outlined')).ready).toBe(true);
+    const roboto = await doc.evaluate(ready, 'Roboto');
+    expect(roboto.ready).toBe(true);
+    expect(roboto.body).toMatch(/^Roboto,/);
+  }
+  expect([...new Set(fontRequests)].sort()).toEqual([`${BASE}${PINNED_FONT.rel}`, `${BASE}${PINNED_ROBOTO.rel}`]);
+  for (const spec of [PINNED_FONT, PINNED_ROBOTO]) expect(readFileSync(path.join(SITE, spec.rel)).length).toBe(spec.size);
+});
+
+test('the site publishes Roboto\'s licence: its notices carry the OFL text, and the home page\'s font note links them', async ({ context }) => {
+  // The licence text as the package ships it, and the site's notices file.
+  const license = readFileSync(createRequire(path.join(ROOT, 'packages/docs/package.json')).resolve('@fontsource-variable/roboto/LICENSE'), 'utf8');
+  const notices = readFileSync(path.join(SITE, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  expect(notices.includes(license), 'the OFL text, verbatim').toBe(true);
+  expect(notices).toContain('Copyright 2011 The Roboto Project Authors');
+  // The home page discloses the font swap and links the notices, and the link resolves to that file under the base.
+  await serveSite(context);
+  const page = await context.newPage();
+  await openSitePage(page, BASE);
+  const note = page.locator('page-home #fonts');
+  await expect(note).toContainText('Google Sans');
+  await expect(note).toContainText('Roboto');
+  await expect(note).toContainText('SIL Open Font License 1.1');
+  await expect(note).toContainText('monospace');
+  const href = await note.locator('a').getAttribute('href');
+  expect(href).toBe(`${BASE}THIRD_PARTY_NOTICES.md`);
+  const served = await page.evaluate(async url => { const r = await fetch(url); return r.ok ? r.text() : null; }, href);
+  expect(served?.includes(license)).toBe(true);
 });

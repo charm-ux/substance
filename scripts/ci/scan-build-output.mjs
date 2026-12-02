@@ -2,8 +2,9 @@
 // scanned bytes for the upload. In a public repository a signed-in user can download workflow artifacts, so every shared
 // byte gets the same checks site preparation applies to the published site: the privacy content rules over every file, and
 // the secret scan over a private mirror in which each .svg name gets a .txt suffix (Gitleaks' stock path allowlist skips
-// *.svg, and a skipped path blocks). The one binary file, the pinned icon font (scripts/site/pinned-asset.mjs), is checked
-// against its pinned length and hash instead and left out of the mirror: Gitleaks cannot read it, and its hash stands in.
+// *.svg, and a skipped path blocks). The binary files, the pinned fonts (scripts/site/pinned-asset.mjs), are each checked
+// against their own pinned length and hash instead and left out of the mirror: Gitleaks cannot read them, and the hash
+// stands in.
 //
 // The live dist trees are read once. Those in-memory bytes must match the build stage's digest; they are what is scanned;
 // the mirror must still hold exactly them after the secret scan; and the upload is a fresh private staging tree written
@@ -13,7 +14,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertPinnedBytes, isPinnedBuildPath } from '../site/pinned-asset.mjs';
+import { assertPinnedBytes, pinnedAtBuild } from '../site/pinned-asset.mjs';
 import { privacyScan, secretScan } from '../site/prepare.mjs';
 import { BuildOutputError, SHARED, buildDigest, collect, headSha } from './build-output.mjs';
 
@@ -34,11 +35,12 @@ export async function scanBuildOutput(root, { expectDigest, sourceSha = headSha(
   if (!/^[0-9a-f]{64}$/.test(expectDigest ?? '')) fail('no-digest');
   const files = collect(root);
   if (buildDigest(files, sourceSha) !== expectDigest) fail('digest-mismatch');
-  await privacy(files, root, undefined, { pinnedAt: isPinnedBuildPath });
+  await privacy(files, root, undefined, { pinnedAt: pinnedAtBuild });
   const mirror = mkdtempSync(path.join(root, '.airig/ci/build-scan-'));
   const pinned = f => {
-    if (!isPinnedBuildPath(f.rel)) return false;
-    try { assertPinnedBytes(f.bytes); } catch (e) { fail(e?.code ?? 'pinned-asset'); }
+    const spec = pinnedAtBuild(f.rel);
+    if (!spec) return false;
+    try { assertPinnedBytes(f.bytes, spec); } catch (e) { fail(e?.code ?? 'pinned-asset'); }
     return true;
   };
   const mirrored = files.filter(f => !pinned(f)).map(f => ({ ...f, rel: f.rel.endsWith('.svg') ? `${f.rel}.txt` : f.rel }));
