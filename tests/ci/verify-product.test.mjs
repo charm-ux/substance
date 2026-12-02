@@ -87,6 +87,7 @@ esac
     copyFileSync(path.join(realRoot, 'scripts/site/pinned-asset.mjs'), path.join(dir, 'scripts/site/pinned-asset.mjs'));
     mkdirSync(path.join(dir, 'scripts/ci'));
     copyFileSync(path.join(realRoot, 'scripts/ci/build-output.mjs'), path.join(dir, 'scripts/ci/build-output.mjs'));
+    copyFileSync(path.join(realRoot, 'scripts/ci/shard-plan.mjs'), path.join(dir, 'scripts/ci/shard-plan.mjs'));
     // Stand-in for the runtime load check (tests/ci/runtime-loads.test.mjs tests the real one): records its call and
     // passes, unless FAKE_LOADS names the mode that fails.
     writeFileSync(path.join(dir, 'scripts/ci/runtime-loads.mjs'), `import { appendFileSync } from 'node:fs';
@@ -410,16 +411,19 @@ esac
     const d = 'a'.repeat(64);
     assert.deepEqual(parseArgs([]), { stage: 'all' });
     assert.deepEqual(parseArgs(['--stage', 'build']), { stage: 'build' });
-    assert.deepEqual(parseArgs(['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--expect-digest', d]), { stage: 'browser', digest: d, engine: 'webkit', shard: '2/3' });
+    assert.deepEqual(parseArgs(['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--test-list', 'l.txt', '--expect-digest', d]), { stage: 'browser', digest: d, engine: 'webkit', shard: '2/3', testList: 'l.txt' });
     assert.deepEqual(parseArgs(['--stage', 'upstream', '--expect-digest', d]), { stage: 'upstream', digest: d });
     assert.deepEqual(parseArgs(['--stage', 'evidence', '--expect-digest', d]), { stage: 'evidence', digest: d });
     for (const bad of [
       ['--stage'], ['--stage', 'all'], ['--stage', 'build', '--expect-digest', d], ['--stage', 'build', '--engine', 'webkit'],
       ['--stage', 'upstream'], ['--stage', 'evidence', '--expect-digest', 'A'.repeat(64)], ['--stage', 'evidence', '--expect-digest', d.slice(1)],
       ['--stage', 'upstream', '--expect-digest', d, '--engine', 'webkit'], ['--stage', 'evidence', '--expect-digest', d, '--shard', '1/3'],
-      ['--stage', 'browser', '--engine', 'webkit', '--expect-digest', d], ['--stage', 'browser', '--shard', '1/3', '--expect-digest', d],
-      ['--stage', 'browser', '--engine', 'opera', '--shard', '1/3', '--expect-digest', d],
-      ...['0/3', '4/3', '1/0', '1', '1/3/3', 'a/3', '01/3', '1/100'].map(shard => ['--stage', 'browser', '--engine', 'webkit', '--shard', shard, '--expect-digest', d]),
+      ['--stage', 'browser', '--engine', 'webkit', '--test-list', 'l.txt', '--expect-digest', d], ['--stage', 'browser', '--shard', '1/3', '--test-list', 'l.txt', '--expect-digest', d],
+      ['--stage', 'browser', '--engine', 'opera', '--shard', '1/3', '--test-list', 'l.txt', '--expect-digest', d],
+      // A CI shard runs its test list (scripts/ci/shard-plan.mjs), never a count split.
+      ['--stage', 'browser', '--engine', 'webkit', '--shard', '1/3', '--expect-digest', d], ['--stage', 'browser', '--engine', 'webkit', '--shard', '1/3', '--test-list', '', '--expect-digest', d],
+      ['--stage', 'build', '--test-list', 'l.txt'], ['--stage', 'upstream', '--expect-digest', d, '--test-list', 'l.txt'], ['--stage', 'evidence', '--expect-digest', d, '--test-list', 'l.txt'],
+      ...['0/3', '4/3', '1/0', '1', '1/3/3', 'a/3', '01/3', '1/100'].map(shard => ['--stage', 'browser', '--engine', 'webkit', '--shard', shard, '--test-list', 'l.txt', '--expect-digest', d]),
       ['--stage', 'build', '--stage', 'build'], ['--engine', 'webkit'], ['--grep', 'x'], ['build'],
     ]) assert.throws(() => parseArgs(bad), /usage/, bad.join(' '));
   });
@@ -427,9 +431,9 @@ esac
   // A pull request's selection (scripts/ci/select-specs.mjs): browser stage only, distinct spec file names.
   test('stage arguments: --specs is a browser stage\'s list of distinct spec file names', async () => {
     const d = 'a'.repeat(64);
-    const browser = ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--expect-digest', d];
+    const browser = ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--test-list', 'l.txt', '--expect-digest', d];
     assert.deepEqual(parseArgs([...browser, '--specs', 'button.api.spec.mjs,docs-site.spec.mjs']),
-      { stage: 'browser', digest: d, engine: 'webkit', shard: '2/3', specs: ['button.api.spec.mjs', 'docs-site.spec.mjs'] });
+      { stage: 'browser', digest: d, engine: 'webkit', shard: '2/3', testList: 'l.txt', specs: ['button.api.spec.mjs', 'docs-site.spec.mjs'] });
     assert.deepEqual(parseArgs([...browser, '--specs', 'x.spec.mjs']).specs, ['x.spec.mjs']);
     for (const specs of ['', ',', 'a.spec.mjs,', 'a.spec.mjs,a.spec.mjs', '../a.spec.mjs', 'support/a.spec.mjs', 'A.spec.mjs', 'a.spec.js',
       'a.test.mjs', '*.spec.mjs', 'a.spec.mjs b.spec.mjs', '.spec.mjs']) {
@@ -468,13 +472,41 @@ esac
     assert.equal(evaluateReport(skipped, { startedAt, engines: ['webkit'] }).ok, false);
   });
 
-  // Fake Playwright for the stages: records its arguments and reports eight passing tests of each requested project.
+  test('a shard\'s report must hold exactly the tests of its list', async () => {
+    const one = (...tests) => ({ ...mk(0), stats: { ...mk(0).stats, expected: tests.length },
+      suites: [{ title: 'a.spec.mjs', specs: tests.map(title => ({ file: 'a.spec.mjs', title, tests: [{ projectName: 'webkit', status: 'expected', results: [{ status: 'passed' }] }] })),
+        suites: [{ title: 'group', specs: [] }] }] });
+    const names = Array.from({ length: 8 }, (_, i) => `t${i}`);
+    const ids = names.map(n => `a.spec.mjs › ${n}`);
+    const check = (r, list = ids) => evaluateReport(r, { startedAt, engines: ['webkit'], ids: list });
+    assert.equal(check(one(...names)).ok, true);
+    assert.equal(check(one(...[...names].reverse())).ok, true, 'in any order');
+    for (const [name, r, list] of [['one missing', one(...names.slice(1)), ids], ['one extra', one(...names, 't8'), ids],
+      ['one other', one(...names.slice(1), 'x'), ids], ['a list naming a test twice', one(...names), [...ids, ids[0]]]]) {
+      assert.deepEqual([check(r, list).ok, check(r, list).reason], [false, 'tests other than the shard\'s list'], name);
+    }
+    const nested = one(...names.slice(1));
+    nested.suites[0].suites[0].specs.push({ file: 'a.spec.mjs', title: 't0', tests: [{ projectName: 'webkit', status: 'expected', results: [{ status: 'passed' }] }] });
+    nested.stats.expected = 8;
+    assert.equal(check(nested).ok, false, 'a test under a describe has the describe in its id');
+    assert.equal(check(nested, [...ids.slice(1), 'a.spec.mjs › group › t0']).ok, true);
+    assert.equal(evaluateReport(one(...names), { startedAt, ids }).ok, false, 'a list is one engine\'s');
+    const odd = one(...names); odd.suites[0].specs[0].title = 'a › b';
+    assert.deepEqual([check(odd).ok, check(odd).reason], [false, 'malformed report']);
+  });
+
+  // Fake Playwright for the stages: records its arguments and reports eight passing tests of each requested project, or
+  // one of each test of its --test-list.
   const stageShim = orderShim.replace(/ {2}\*"exec playwright"\*\)[\s\S]*?;;\n/, `  *"exec playwright"*) echo "browser\${SUBSTANCE_PRODUCT_CANARY:+ canary} $*" >> calls.log
-    node -e 'const ps=process.argv.slice(1).filter(a=>a.startsWith("--project=")).map(a=>a.slice(10));const t=[];for(let i=0;i<8;i++)for(const p of ps)t.push({projectName:p,status:"expected",results:[{status:"passed"}]});
-      require("fs").writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME,JSON.stringify({errors:[],suites:[{specs:t.map(x=>({tests:[x]}))}],
+    node -e 'const a=process.argv.slice(1);const ps=a.filter(x=>x.startsWith("--project=")).map(x=>x.slice(10));const tl=a.find(x=>x.startsWith("--test-list="));
+      const names=tl?require("fs").readFileSync(tl.slice(12),"utf8").split("\\n").filter(Boolean).map(l=>l.split(" › ")):Array.from({length:8},(_,i)=>["example.spec.mjs","t"+i]);
+      if(process.env.EXTRA_TEST)names.push(["example.spec.mjs","extra"]);
+      const t=[];for(const n of names)for(const p of ps)t.push({n,x:{projectName:p,status:"expected",results:[{status:"passed"}]}});
+      require("fs").writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME,JSON.stringify({errors:[],suites:[{specs:t.map(({n,x})=>({file:n[0],title:n[1],tests:[x]}))}],
       stats:{startTime:new Date().toISOString(),expected:t.length,unexpected:0,flaky:0,skipped:0}}))' -- "$@" ;;
 `);
   const calls = dir => readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n');
+  const LIST = Array.from({ length: 8 }, (_, i) => `example.spec.mjs › test ${i}`);
 
   test('CI stages: build only builds and prints the digest; a shard, upstream and evidence run on that output, nothing else', async () => {
     const dir = await fixture({ prepare: async d => { stubPlaywright(d); await gitInit(d); }, shim: stageShim });
@@ -486,11 +518,21 @@ esac
       assert.throws(() => readFileSync(path.join(dir, EVIDENCE)), /ENOENT/);
 
       rmSync(path.join(dir, 'calls.log'));
-      const shard = await runCli(dir, false, {}, true, ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--expect-digest', digest]);
-      assert.deepEqual(calls(dir).map(l => l.replace(/ --output \S+/, '')), ['browser exec playwright test -c tests/product/playwright.config.mjs --project=webkit --shard=2/3 --reporter=json']);
+      writeFileSync(path.join(dir, '.airig/shard.txt'), `${LIST.join('\n')}\n`);
+      const shard = await runCli(dir, false, {}, true, ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--test-list', '.airig/shard.txt', '--expect-digest', digest]);
+      assert.deepEqual(calls(dir).map(l => l.replace(/ --output \S+/, '').replace(/=\S+\/\.airig\/shard\.txt/, '=<list>')), ['browser exec playwright test -c tests/product/playwright.config.mjs --project=webkit --test-list=<list> --reporter=json']);
       assert.match(shard, /tests 8, passed 8, failed 0, flaky 0, skipped 0\nverify:product: per engine webkit 8\nverify:product: runtime-loads: check passed\nverify:product: passed \(webkit, shard 2\/3\)\n/);
       // Not the first shard: the runtime load check, but not its canary.
       assert.deepEqual(readFileSync(path.join(dir, 'loads.log'), 'utf8').trim().split('\n'), ['check 8']);
+      // A report with a test beyond the list, an empty or repeating list, or no list file blocks the shard.
+      const browser = ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--test-list', '.airig/shard.txt', '--expect-digest', digest];
+      assert.match(await runCli(dir, true, { EXTRA_TEST: '1' }, true, browser), /blocked \(tests other than the shard's list\)/);
+      for (const [text, reason] of [['\n', /blocked \(the shard's test list is empty or repeats a test\)/], [`${LIST[0]}\n${LIST.join('\n')}\n`, /blocked \(the shard's test list is empty or repeats a test\)/]]) {
+        writeFileSync(path.join(dir, '.airig/shard.txt'), text);
+        assert.match(await runCli(dir, true, {}, true, browser), reason);
+      }
+      rmSync(path.join(dir, '.airig/shard.txt'));
+      assert.match(await runCli(dir, true, {}, true, browser), /blocked \(the shard's test list could not be read\)/);
       assert.throws(() => readFileSync(path.join(dir, EVIDENCE)), /ENOENT/);
 
       rmSync(path.join(dir, 'calls.log'));
@@ -508,7 +550,7 @@ esac
 
   test('CI stages: a shard of a selection runs Playwright on exactly the selected spec files, which must exist', async () => {
     const specShim = stageShim.replace('echo "browser${SUBSTANCE_PRODUCT_CANARY:+ canary} $*" >> calls.log', 'echo "browser${SUBSTANCE_PRODUCT_CANARY:+ canary} $* specs=[$SUBSTANCE_PRODUCT_SPECS]" >> calls.log')
-      .replace('t.map(x=>({tests:[x]}))', 't.map(x=>({file:process.env.REPORT_FILE||process.env.SUBSTANCE_PRODUCT_SPECS.split(",")[0],tests:[x]}))');
+      .replace('file:n[0]', 'file:process.env.REPORT_FILE||n[0]');
     assert.notEqual(specShim, stageShim);
     const dir = await fixture({ prepare: async d => {
       stubPlaywright(d);
@@ -517,12 +559,13 @@ esac
     }, shim: specShim });
     try {
       const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
-      const shard = ['--stage', 'browser', '--engine', 'webkit', '--shard', '1/2', '--expect-digest', digest];
+      writeFileSync(path.join(dir, '.airig/shard.txt'), `${LIST.join('\n')}\n`);
+      const shard = ['--stage', 'browser', '--engine', 'webkit', '--shard', '1/2', '--test-list', '.airig/shard.txt', '--expect-digest', digest];
       rmSync(path.join(dir, 'calls.log'));
       assert.match(await runCli(dir, false, {}, true, [...shard, '--specs', 'example.spec.mjs']), /passed \(webkit, shard 1\/2\)/);
       // The first shard also runs the runtime load check's canary, alone (no selection), on its engine.
-      assert.deepEqual(calls(dir).map(l => l.replace(/ --output \S+/, '')),
-        ['browser exec playwright test -c tests/product/playwright.config.mjs --project=webkit --shard=1/2 --reporter=json specs=[example.spec.mjs]',
+      assert.deepEqual(calls(dir).map(l => l.replace(/ --output \S+/, '').replace(/=\S+\/\.airig\/shard\.txt/, '=<list>')),
+        ['browser exec playwright test -c tests/product/playwright.config.mjs --project=webkit --test-list=<list> --reporter=json specs=[example.spec.mjs]',
           'browser canary exec playwright test -c tests/product/playwright.config.mjs --project=webkit --reporter=json specs=[]']);
       // Without --specs the variable is empty, so the config runs every spec, whatever the caller's shell holds.
       rmSync(path.join(dir, 'calls.log'));
@@ -554,7 +597,7 @@ esac
       await spawnAsync('git', ['-C', d, '-c', 'user.name=t', '-c', `user.email=${['t', 'users.noreply.github.com'].join('@')}`, 'commit', '-qam', 'y']);
     },
   };
-  const CONSUMERS = digest => [['--stage', 'browser', '--engine', 'chromium', '--shard', '1/3', '--expect-digest', digest], ['--stage', 'upstream', '--expect-digest', digest], ['--stage', 'evidence', '--expect-digest', digest]];
+  const CONSUMERS = digest => [['--stage', 'browser', '--engine', 'chromium', '--shard', '1/3', '--test-list', '.airig/shard.txt', '--expect-digest', digest], ['--stage', 'upstream', '--expect-digest', digest], ['--stage', 'evidence', '--expect-digest', digest]];
   for (const [name, change] of Object.entries(OUTPUT_CHANGES)) {
     test(`CI stages: build output that differs from the build stage digest blocks before any check (${name})`, async () => {
       const dir = await fixture({ prepare: async d => { stubPlaywright(d); await gitInit(d); }, shim: stageShim });
@@ -574,6 +617,7 @@ esac
     const dir = await fixture({ prepare: async d => { stubPlaywright(d); await gitInit(d); }, shim: stageShim + touch });
     try {
       const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
+      writeFileSync(path.join(dir, '.airig/shard.txt'), `${LIST.join('\n')}\n`);
       const restore = () => writeFileSync(path.join(dir, 'packages/substance/dist/react/index.js'), 'export {}\n');
       restore();
       assert.match(await runCli(dir, true, {}, true, CONSUMERS(digest)[0]), /blocked \(tested site changed during verification\)/);
@@ -704,7 +748,7 @@ esac
     }
   });
   const BUILT = ['library', 'prefixed LITRO_BASE_PATH=[/substance]', 'build LITRO_BASE_PATH=[]', 'typecheck LITRO_BASE_PATH=[]'];
-  const browser = digest => ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/5', '--expect-digest', digest];
+  const browser = digest => ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/5', '--test-list', '.airig/shard.txt', '--expect-digest', digest];
   const upstream = digest => ['--stage', 'upstream', '--expect-digest', digest];
   const evidence = digest => ['--stage', 'evidence', '--expect-digest', digest];
   const builtDigest = async dir => DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
