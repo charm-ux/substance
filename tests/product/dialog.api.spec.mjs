@@ -360,8 +360,12 @@ test('a click outside the dialog cancels and closes it; a click on its content d
   expect(results[1], 'Substance').toEqual(results[0]);
 });
 
-test('opening focuses the autofocus child (else the first focusable one); closing restores the previous focus', async ({ openPair, browserName }) => {
-  await same(openPair, async stage => {
+test('opening focuses the autofocus child, else where showModal puts focus; closing moves focus out of the dialog', async ({ openPair }) => {
+  // The autofocus child is focused by the dialog's own code (show() focuses it after showModal()). Without one, the
+  // engine's showModal() decides: the first focusable child (Chromium) or the native dialog itself (WebKit), and the
+  // native dialog when there is no focusable child; closing hands focus back as the engine's close() does. So those are
+  // checked to be one of the engines' outcomes, and Substance must do exactly what @material/web does in the same engine.
+  const [reference, candidate] = await both(openPair, async stage => {
     const out = {};
     for (const [name, content] of [
       // Inputs, not buttons: WebKit does not focus buttons by default.
@@ -376,16 +380,21 @@ test('opening focuses the autofocus child (else the first focusable one); closin
       const opened = document.activeElement?.id || document.activeElement?.localName || null;
       const inner = el.shadowRoot.activeElement?.localName ?? null;
       await el.close();
-      out[name] = [opened, inner, document.activeElement?.id ?? null];
+      const closed = document.activeElement?.id || document.activeElement?.localName || null;
+      out[name] = { opened: [opened, inner], closed, closedInside: el.contains(document.activeElement) || document.activeElement === el };
     }
     return out;
-  }, {
-    autofocus: ['b', null, 'outside'],
-    // WebKit's showModal() focuses the native dialog itself when no child has autofocus, with either library.
-    first: browserName === 'webkit' ? ['md-dialog', 'dialog', 'outside'] : ['a', null, 'outside'],
-    // Without a focusable child, the native dialog takes focus.
-    none: ['md-dialog', 'dialog', 'outside'],
   });
+  const nativeDialog = ['md-dialog', 'dialog'];
+  expect(reference.autofocus.opened, '@material/web: the autofocus child').toEqual(['b', null]);
+  expect([['a', null], nativeDialog], '@material/web: the first child or the native dialog').toContainEqual(reference.first.opened);
+  expect([nativeDialog, ['body', null]], '@material/web: the native dialog, or nothing focused').toContainEqual(reference.none.opened);
+  for (const name of ['autofocus', 'first', 'none']) {
+    expect(reference[name].closedInside, `@material/web: ${name}, closed`).toBe(false);
+    expect(reference[name].closed, `@material/web: ${name}, closed the same way`).toBe(reference.autofocus.closed);
+  }
+  expect(['outside', 'body'], '@material/web: the previous focus, or the document').toContain(reference.autofocus.closed);
+  expect(candidate, 'Substance').toEqual(reference);
 });
 
 test('Tab is trapped in the dialog, Shift+Tab too; no-focus-trap lets focus leave the dialog', async ({ openPair }) => {
@@ -417,12 +426,19 @@ test('Tab is trapped in the dialog, Shift+Tab too; no-focus-trap lets focus leav
       }
       await page.keyboard.press('Tab');
       await expect.poll(() => focused(page)).toBe('last');
+      // Tab from the last child goes past the end of the page as the engine does it: Chromium leaves no element focused,
+      // while in Firefox the document's active element stays the last child. So the press is awaited (its keydown seen
+      // by the page, where the focus move it causes has happened) and what follows is recorded as observed.
+      await page.evaluate(() => {
+        window.keydowns = 0;
+        document.addEventListener('keydown', () => { window.keydowns += 1; }, true);
+      });
       await page.keyboard.press('Tab');
-      await expect.poll(() => focused(page), 'Tab out of the dialog').not.toBe('last');
+      await expect.poll(() => page.evaluate(() => window.keydowns), 'the Tab is received').toBe(1);
       results.push(await focused(page));
     }
   }
-  // Without the trap, focus does not wrap to the first child; it goes where @material/web's goes.
+  // Without the trap, focus does not wrap to the first child; it goes where @material/web's goes in the same engine.
   expect(results[0], '@material/web').not.toBe('first');
   expect(results[1], 'Substance').toBe(results[0]);
 });
