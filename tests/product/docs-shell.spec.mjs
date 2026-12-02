@@ -273,6 +273,24 @@ test('the theme controls\' mode group is one Tab stop, and the arrow keys move i
     while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     return a?.matches('input[type=radio]') ? `radio:${a.value}` : a?.id || a?.tagName.toLowerCase();
   });
+  // The focused element, deep through shadow roots, for the failure messages: each element of the chain as
+  // tag#id.class[role][tabindex], the last with its scroll extent; and where it is: a mode radio, elsewhere in the theme
+  // controls, elsewhere in the menu (its own shadow tree, such as its scrolling list), or outside the menu.
+  const focus = () => page.evaluate(() => {
+    const chain = [];
+    for (let a = document.activeElement; a; a = a.shadowRoot?.activeElement) chain.push(a);
+    const last = chain.at(-1);
+    const name = e => `${e.localName}${e.id ? `#${e.id}` : ''}${[...e.classList].map(c => `.${c}`).join('')}`
+      + `${e.getAttribute('role') ? `[role=${e.getAttribute('role')}]` : ''}${e.hasAttribute('tabindex') ? `[tabindex=${e.getAttribute('tabindex')}]` : ''}`;
+    const within = tag => {
+      for (let n = last; n; n = n.parentNode ?? n.host) if (n.localName === tag) return true;
+      return false;
+    };
+    const where = last?.matches('input[type=radio]') ? 'a mode radio' : within('docs-theme-changer') ? 'the theme controls'
+      : within('md-menu') ? 'the menu' : 'outside the menu';
+    const text = `${chain.map(name).join(' > ')} (scroll ${last?.scrollHeight}/${last?.clientHeight})`;
+    return { where, text };
+  });
 
   // From the hex field, Tab passes the three sliders, then the mode group once, at its checked mode; the next Tab leaves
   // the group and the menu, which closes, so no other mode is a stop.
@@ -280,12 +298,18 @@ test('the theme controls\' mode group is one Tab stop, and the arrow keys move i
     await changer.locator('#color-input').focus();
     for (const stop of ['hue-slider', 'chroma-slider', 'tone-slider', 'radio:auto']) {
       await page.keyboard.press('Tab');
-      await expect.poll(focused).toBe(stop);
+      await expect.poll(focused, { message: `Tab from the hex field reaches ${stop}` }).toBe(stop);
     }
   };
   await tabToModes();
   await page.keyboard.press('Tab');
-  await expect(changer).toHaveCount(0);
+  // Each place the next Tab could stop instead fails on its own line, which a redacted failure summary still names.
+  await expect.poll(focused, { message: 'the next Tab moves focus off the checked mode' }).not.toBe('radio:auto');
+  const next = await focus();
+  expect(next.where, `the next Tab stops at another mode: ${next.text}`).not.toBe('a mode radio');
+  expect(next.where, `the next Tab stops elsewhere in the theme controls: ${next.text}`).not.toBe('the theme controls');
+  expect(next.where, `the next Tab stops elsewhere in the menu: ${next.text}`).not.toBe('the menu');
+  await expect(changer, `the next Tab leaves the menu, which closes: ${next.text}`).toHaveCount(0);
 
   // Back to the group: the arrow keys move the selection and focus, and the choice is saved and applied.
   await host.locator('#theme-button').click();
