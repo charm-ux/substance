@@ -19,6 +19,13 @@ on:
 permissions:
   contents: read
 
+# A newer full run for a pull request cancels the one still running for it (a later push, a retarget or a label): its
+# result would be superseded anyway. A title or body edit (a repeat run) never cancels and is never cancelled, and every
+# push to main and every merge group run is in a group of its own, so it is never cancelled and cancels nothing.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base) && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base) && true || false }}
+
 jobs:
   verify:
     if: ${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base }}
@@ -204,6 +211,26 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           node scripts/site/prepare.mjs --base /substance --out .airig/site/run --expect-sha "$SOURCE_SHA"
+      # On a push to main only, after the evidence and the site preparation passed: the build digest, which Pages checks
+      # on the product-build output it downloads from this run (pages.yml). Nothing else is recorded or uploaded here.
+      - name: Record the build digest for Pages
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          DIGEST: ${{ needs.product.outputs.digest }}
+        run: |
+          mkdir -p .airig/ci/pages-build-digest
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo 'digest: blocked'; exit 1; }
+          printf '%s\n' "$DIGEST" > .airig/ci/pages-build-digest/build-digest.txt
+          echo 'digest: recorded'
+      - name: Share the build digest with Pages
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pages-build-digest
+          path: .airig/ci/pages-build-digest
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
 
   # Always runs. Ordinarily every expected job must have succeeded. On a title or body edit (the analysis jobs are
   # skipped) it instead repeats the newest full run of this workflow for the same head, PR and base branch, chosen by

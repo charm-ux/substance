@@ -534,8 +534,11 @@ release-archive processor. Build/pack output is local-only, not publication-appr
 No package or test output is uploaded. CI uploads one workflow artifact, `product-build`:
 the library and docs build output that the later CI jobs test, kept for one day. It is
 scanned with the privacy rules and the pinned Gitleaks engine first, and only the
-scanned bytes are uploaded (`scripts/ci/scan-build-output.mjs`). The Pages workflow
-also uploads the prepared site for deployment (`docs/deployment.md`).
+scanned bytes are uploaded (`scripts/ci/scan-build-output.mjs`). On a push to `main`
+only, CI also uploads `pages-build-digest`, the build digest of that output, after the
+tested-bytes evidence and the site preparation passed. The Pages workflow deploys that
+run's `product-build` output, checked against that digest, and uploads the prepared site
+(`docs/deployment.md`).
 
 ## Hooks are explicit and shared
 
@@ -747,6 +750,12 @@ job was not skipped. GitHub counts a skipped required check as passing, so
 `required` itself is never skipped. When the base branch's tip moves, CI does not
 re-run, with or without edits; the merge queue re-tests on the current `main`. Security scans PR objects with engines from the base checkout, not
 candidate-modified engines; a base lacking the guard fails closed.
+
+A newer full run for a PR (a push, a retarget or a label) cancels the one still
+running for the same PR, whose result it supersedes; the cancelled run's `required`
+does not pass, and the newer run's decides. A title or body edit (a repeat run) never
+cancels and is never cancelled, and pushes to `main` and merge-group runs are each in
+a concurrency group of their own, so they are never cancelled.
 
 The pinned Gitleaks archive is cached with `actions/cache` so a GitHub release-CDN
 outage does not fail every job. The cache key is the pinned version, the runners'
