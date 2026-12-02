@@ -37,9 +37,11 @@ export default defineConfig({
   fullyParallel: true,
   // Hangs fail fast: a stuck test fails after 45 s and the whole run stops at 28 min, before scripts/verify-product.mjs
   // kills the browser step at 30 min, so Playwright still writes its JSON report.
-  // Four workers per CI shard: measured against two and three on the same commit and the same shards, four gave the
-  // shortest slowest shard and the fewest job-minutes, with every test passing on two consecutive runs (no retries).
-  workers: process.env.CI ? 4 : undefined,
+  // Three workers per CI shard. Four gave the shortest slowest shard and the fewest job-minutes when measured against two
+  // and three on the same commit and shards, but at four, three CI runs (one pull-request run, two merge-queue runs) had
+  // four load-dependent failures (run 46819609886: fab in WebKit; 46830475529: chip in Chromium; 46841385956: select and
+  // dialog in WebKit). Three was measured green once, at 269 browser job-minutes.
+  workers: process.env.CI ? 3 : undefined,
   timeout: 45000,
   globalTimeout: 28 * 60 * 1000,
   reporter: 'list',

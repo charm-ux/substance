@@ -38,6 +38,7 @@ export class HomePage extends LitElement {
           <li><a href=${withBase('/components/divider')}>Divider</a></li>
           <li><a href=${withBase('/components/field')}>Fields</a></li>
           <li><a href=${withBase('/components/icon')}>Icon</a></li>
+          <li><a href=${withBase('/components/icon-button')}>Icon buttons</a></li>
           <li><a href=${withBase('/components/list')}>Lists</a></li>
           <li><a href=${withBase('/components/menu')}>Menus</a></li>
           <li><a href=${withBase('/components/progress')}>Progress indicators</a></li>
@@ -46,6 +47,15 @@ export class HomePage extends LitElement {
           <li><a href=${withBase('/components/switch')}>Switch</a></li>
           <li><a href=${withBase('/components/text-field')}>Text field</a></li>
         </ul>
+        <h2>Fonts</h2>
+        <p id="fonts">
+          This site sets its text in Roboto, the typeface Material's type tokens name, where material-web.dev uses Google
+          Sans, which is not redistributable; it serves Roboto's Latin character set, and other scripts fall back to your
+          system font. Code is set in your system's monospace font, where material-web.dev uses Google Sans Mono. Icons use
+          Material Symbols Outlined. Both fonts are served by this site. Roboto is licensed under the SIL Open Font
+          License 1.1: its copyright notice and the licence text are in the
+          <a href=${withBase('/THIRD_PARTY_NOTICES.md')}>third-party notices</a>.
+        </p>
       </main>
     `;
   }

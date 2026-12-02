@@ -145,12 +145,13 @@ jobs:
       # Firefox runs in eight shards, Chromium and WebKit in six: twenty browser jobs for every spec, which fit at once under
       # the organisation's limit of about twenty concurrent jobs, so a run's wall-clock time is one shard's and no job waits
       # for a runner (more, shorter shards queued and finished later; fewer, longer ones leave less room under the
-      # timeouts). With 29 tags and four Playwright workers per shard (tests/product/playwright.config.mjs) the slowest
-      # shard's test step took about 17 minutes; the shards grow with each tag, so the counts (FULL in
-      # scripts/ci/product-matrix.mjs) must rise well before a shard nears Playwright's 28-minute global timeout. A pull
-      # request's selection runs fewer shards, never none (scripts/ci/product-matrix.mjs). Every engine runs shards 1..n
-      # of its own n. Shards are equal runs of tests by count (see tests/product/playwright.config.mjs), so the token
-      # tests are kept close in time (tests/product/support/token-diff.mjs, stateChunks).
+      # timeouts). With 29 tags and four Playwright workers per shard the slowest shard's test step took about 17 minutes
+      # (shards now run three workers, tests/product/playwright.config.mjs, which this figure predates); the shards grow
+      # with each tag, so the counts (FULL in scripts/ci/product-matrix.mjs) must rise well before a shard nears
+      # Playwright's 28-minute global timeout. A pull request's selection runs fewer shards, never none
+      # (scripts/ci/product-matrix.mjs). Every engine runs shards 1..n of its own n. Shards are equal runs of tests by count
+      # (see tests/product/playwright.config.mjs), so the token tests are kept close in time
+      # (tests/product/support/token-diff.mjs, stateChunks).
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

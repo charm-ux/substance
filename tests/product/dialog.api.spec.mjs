@@ -16,7 +16,8 @@ const HELPERS = `
   window.native = el => el.shadowRoot.querySelector('dialog');
 `;
 
-// Runs `fn(stage, arg)` in a fresh stage in both pages and returns [reference, candidate].
+// Runs `fn(stage, arg)` in a fresh stage in both pages and returns [reference, candidate]; a page that fails is named in
+// the error.
 async function both(openPair, fn, arg) {
   const pages = await openPair(pair);
   const run = page => page.evaluate(async ({ source, arg, helpers }) => {
@@ -26,7 +27,8 @@ async function both(openPair, fn, arg) {
     document.body.replaceChildren(stage);
     return new Function('stage', 'arg', `return (${source})(stage, arg);`)(stage, arg);
   }, { source: fn.toString(), arg, helpers: HELPERS });
-  return [await run(pages.reference), await run(pages.candidate)];
+  const named = (name, promise) => promise.catch(error => { throw new Error(`${name}: ${error.message}`); });
+  return [await named('@material/web', run(pages.reference)), await named('Substance', run(pages.candidate))];
 }
 
 async function same(openPair, fn, expected, arg) {
@@ -528,38 +530,55 @@ test('the section classes follow the slots, and the dividers show only while the
 
 test('the default animations run unless quick; custom animations replace them', async ({ openPair }) => {
   await same(openPair, async stage => {
-    const out = {};
+    // Every wait below is on the dialog's own events, promises and Animation objects, never on the clock. Each is bounded
+    // by a number of animation frames and past it fails, naming what it waited for.
+    const within = (promise, what) => new Promise((resolve, reject) => {
+      let settled = false;
+      promise.then(value => { settled = true; resolve(value); }, error => { settled = true; reject(error); });
+      let frames = 0;
+      const tick = () => {
+        if (settled) return;
+        if (++frames > 600) reject(new Error(`${typeof what === 'function' ? what() : what}: not reached within 600 animation frames`));
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     // Each running animation as [target, pseudo-element, duration], the target named by its first class (or its tag).
-    const running = el => [...el.shadowRoot.getAnimations()].map(a => [a.effect.target.classList[0] && a.effect.target.localName !== 'dialog'
-      ? a.effect.target.classList[0] : a.effect.target.localName, a.effect.pseudoElement ?? '', a.effect.getTiming().duration])
+    const describe = animations => animations.filter(a => a.playState === 'running').map(a => [a.effect.target.classList[0]
+      && a.effect.target.localName !== 'dialog' ? a.effect.target.classList[0] : a.effect.target.localName,
+    a.effect.pseudoElement ?? '', a.effect.getTiming().duration])
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    // The dialog starts its animations in the same task as its open or close event, so a microtask after the event sees
+    // all of them, before any frame can advance one (the shortest lasts 7ms). Reads them then, runs `act`, and waits for
+    // the animations to finish and for the promise `act` returned.
+    const phase = async (el, type, act, name) => {
+      const begun = new Promise(resolve => el.addEventListener(type, () => queueMicrotask(() =>
+        resolve(el.shadowRoot.getAnimations())), { once: true }));
+      const done = act();
+      const animations = await within(begun, `${name}: the ${type} event`);
+      const described = describe(animations);
+      await within(Promise.all(animations.map(animation => animation.finished.catch(() => {
+        throw new Error(`${name}: a dialog animation was cancelled`);
+      }))), () => `${name}: the dialog animations to finish (play states ${animations.map(a => a.playState)})`);
+      await within(done, `${name}: ${type === 'open' ? 'show()' : 'close()'} to resolve`);
+      return described;
+    };
+    const out = {};
     for (const quick of [false, true]) {
       stage.innerHTML = `<md-dialog${quick ? ' quick' : ''}><div slot="headline">T</div><div slot="content">Text</div></md-dialog>`;
       const el = stage.firstElementChild;
       await el.updateComplete;
-      const shown = el.show();
-      await new Promise(resolve => el.addEventListener('open', resolve, { once: true }));
-      await new Promise(resolve => setTimeout(resolve));
-      const opening = running(el);
-      await shown;
-      const closing = el.close();
-      await new Promise(resolve => setTimeout(resolve));
-      out[quick ? 'quick' : 'default'] = { opening, closing: running(el) };
-      await closing;
+      const name = quick ? 'quick' : 'default';
+      const opening = await phase(el, 'open', () => el.show(), `${name} open`);
+      out[name] = { opening, closing: await phase(el, 'close', () => el.close(), `${name} close`) };
     }
     stage.innerHTML = '<md-dialog><div slot="content">Text</div></md-dialog>';
     const el = stage.firstElementChild;
     el.getOpenAnimation = () => ({ container: [[[{ opacity: 0 }, { opacity: 1 }], { duration: 7 }]] });
     el.getCloseAnimation = () => ({ scrim: [[[{ opacity: 1 }, { opacity: 0 }], { duration: 9 }]] });
     await el.updateComplete;
-    const shown = el.show();
-    await new Promise(resolve => setTimeout(resolve));
-    const opening = running(el);
-    await shown;
-    const closing = el.close();
-    await new Promise(resolve => setTimeout(resolve));
-    out.custom = { opening, closing: running(el) };
-    await closing;
+    const opening = await phase(el, 'open', () => el.show(), 'custom open');
+    out.custom = { opening, closing: await phase(el, 'close', () => el.close(), 'custom close') };
     return out;
   }, {
     // The animations of @material/web's animations.ts: the open ones (500ms) and the close ones (150ms).

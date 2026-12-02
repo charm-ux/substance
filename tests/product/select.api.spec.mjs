@@ -28,10 +28,11 @@ const run = (page, fn, arg) => page.evaluate(async ({ source, arg }) => {
   return new Function('stage', 'arg', `return (${source})(stage, arg);`)(stage, arg);
 }, { source: fn.toString(), arg });
 
-// Runs `fn(stage, arg)` in both pages and returns [reference, candidate].
+// Runs `fn(stage, arg)` in both pages and returns [reference, candidate]; a page that fails is named in the error.
 async function both(openPair, fn, arg) {
   const pages = await openPair(pair);
-  return [await run(pages.reference, fn, arg), await run(pages.candidate, fn, arg)];
+  const named = (name, promise) => promise.catch(error => { throw new Error(`${name}: ${error.message}`); });
+  return [await named('@material/web', run(pages.reference, fn, arg)), await named('Substance', run(pages.candidate, fn, arg))];
 }
 
 async function same(openPair, fn, expected, arg) {
@@ -800,33 +801,74 @@ test('quirk: Tab in the open menu moves focus back to the select\'s field and se
 
 test('quick opens and closes the menu without animating it; without quick the menu animates before opened and closed', async ({ openPair }) => {
   await same(openPair, async (stage, opts) => {
+    // Every wait below is on the menu's own events and Animation objects, never on the clock. Each is bounded by a
+    // number of animation frames (on a loaded machine frames come slower, so the bound only grows in time), and past it
+    // fails, naming what it waited for.
+    const within = (promise, what) => new Promise((resolve, reject) => {
+      let settled = false;
+      promise.then(value => { settled = true; resolve(value); }, error => { settled = true; reject(error); });
+      let frames = 0;
+      const tick = () => {
+        if (settled) return;
+        if (++frames > 600) reject(new Error(`${typeof what === 'function' ? what() : what}: not reached within 600 animation frames`));
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     const out = {};
     for (const quick of [true, false]) {
       stage.innerHTML = `<md-outlined-select${quick ? ' quick' : ''}>${opts}</md-outlined-select>`;
       await window.settle(stage);
       const select = stage.firstElementChild;
       const menu = select.shadowRoot.querySelector('md-menu');
-      const animations = () => menu.shadowRoot.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length > 0;
-      const phase = async (open, done) => {
+      // The menu's scripted animations (element.animate(), not CSS animations or transitions): on its shadow tree
+      // (surface and slot) and on its items, including their shadow trees.
+      const deep = el => [el, ...[...el.shadowRoot?.querySelectorAll('*') ?? []].flatMap(deep)];
+      const animations = () => [...new Set([menu, ...menu.items].flatMap(deep).flatMap(el => el.getAnimations()))]
+        .filter(animation => animation.constructor === Animation);
+      const phase = async (open, start, done) => {
+        const name = `${quick ? 'quick' : 'default'} ${done}`;
+        // The menu starts its animations in the same task as its `start` event (opening or closing), so a microtask
+        // after it sees all of them, before any frame can advance one.
+        let started;
         let finished = false;
-        select.addEventListener(done, () => { finished = true; }, { once: true });
-        const start = performance.now();
+        let ended;
+        const begun = new Promise(resolve => select.addEventListener(start, () => queueMicrotask(() => {
+          started ??= animations();
+          resolve();
+        }), { once: true }));
+        const closed = new Promise(resolve => select.addEventListener(done, () => {
+          // A quick close fires closing and closed in one task, before the microtask above.
+          started ??= animations();
+          finished = true;
+          // The state of each animation the menu started, as `done` fires.
+          ended = [...new Set(started.map(animation => animation.playState))];
+          resolve();
+        }, { once: true }));
         select.open = open;
-        await select.updateComplete;
-        await menu.updateComplete;
+        await within(begun, `${name}: the ${start} event`);
+        const running = started.filter(animation => animation.playState === 'running');
+        // How long the menu animates, read from its Animation objects (0 when it starts none).
+        const duration = Math.round(Math.max(0, ...running.map(animation => animation.effect.getComputedTiming().endTime)));
         // The state one frame in: whether an animation runs and whether the menu already finished.
         await new Promise(resolve => requestAnimationFrame(resolve));
-        const early = { animating: animations(), finished };
-        while (!finished) await new Promise(resolve => setTimeout(resolve, 10));
-        // A normal open or close takes several hundred milliseconds; a quick one finishes at once.
-        return { ...early, slow: performance.now() - start > 150 };
+        const early = { animating: running.length > 0, finished };
+        await within(Promise.all(started.map(animation => animation.finished.catch(() => {
+          throw new Error(`${name}: a menu animation was cancelled`);
+        }))), () => `${name}: the menu animations to finish (play states ${started.map(animation => animation.playState)})`);
+        await within(closed, `${name}: the ${done} event`);
+        return { ...early, duration, ended };
       };
-      out[quick ? 'quick' : 'normal'] = { open: await phase(true, 'opened'), close: await phase(false, 'closed') };
+      out[quick ? 'quick' : 'normal'] = { open: await phase(true, 'opening', 'opened'), close: await phase(false, 'closing', 'closed') };
     }
     return out;
   }, {
-    quick: { open: { animating: false, finished: true, slow: false }, close: { animating: false, finished: true, slow: false } },
-    normal: { open: { animating: true, finished: false, slow: true }, close: { animating: true, finished: false, slow: true } },
+    // A quick menu starts no animation and is open (or closed) within the frame; otherwise it runs the animations of
+    // @material/web's menu.ts (500ms open, 150ms close), and they have all finished when opened or closed fires.
+    quick: { open: { animating: false, finished: true, duration: 0, ended: [] },
+      close: { animating: false, finished: true, duration: 0, ended: [] } },
+    normal: { open: { animating: true, finished: false, duration: 500, ended: ['finished'] },
+      close: { animating: true, finished: false, duration: 150, ended: ['finished'] } },
   }, OPTIONS);
 });
 

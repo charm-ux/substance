@@ -25,7 +25,7 @@ push, schedule, tag or other trigger and no input. A `workflow_run` workflow run
   product job of the run tested, and `pages-build-digest`, the build digest CI's `site` job recorded after the
   tested-bytes evidence and the site preparation passed on that output. The digest binds every file to the commit, so
   the downloaded output must have the recorded digest on this checkout: the build output scan
-  (`scripts/ci/scan-build-output.mjs`: privacy rules, the pinned Gitleaks engine, the pinned icon font) and
+  (`scripts/ci/scan-build-output.mjs`: privacy rules, the pinned Gitleaks engine, the pinned fonts) and
   `verify:product --stage evidence` both check it, and the site preparation then runs on those bytes. Only if that commit
   is still `main`'s head (`git ls-remote`) does it upload the Pages artifact. If `main` has moved on, nothing is uploaded
   or deployed, and the newer commit's run deploys after its own CI succeeds, so a stale site never replaces a newer one.
