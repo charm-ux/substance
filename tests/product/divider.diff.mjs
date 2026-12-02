@@ -2,7 +2,8 @@
 // diff compares, the states it is rendered in, its public tokens, and the examples of its docs page.
 //
 // The examples are the HTML examples of @material/web 2.5.0's docs page docs/components/divider.md (Apache-2.0, Copyright
-// Google LLC), in page order, verbatim apart from the shortened "Lorem ipsum..." text, which the page itself elides.
+// Google LLC), in page order, verbatim (the "Lorem ipsum..." text is as the Material page shortens it); the docs page
+// renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
 import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
@@ -36,56 +37,5 @@ export const tokens = tokensFromInventory('divider');
 // the rendering in every state.
 export const noEffect = {};
 
-export const examples = [
-  {
-    name: 'usage',
-    markup: `<section>
-  <p>Lorem ipsum...</p>
-  <md-divider></md-divider>
-  <p>Lorem ipsum...</p>
-</section>`,
-  },
-  {
-    name: 'inset dividers',
-    markup: `<section>
-  <p>Material 2</p>
-  <md-divider inset></md-divider>
-  <p>Material 3</p>
-</section>`,
-  },
-  {
-    name: 'leading inset divider',
-    markup: `<section>
-  <p>Material 2</p>
-  <md-divider inset-start></md-divider>
-  <p>Material 3</p>
-</section>`,
-  },
-  {
-    name: 'accessibility',
-    markup: `<ul>
-  <li>Item one</li>
-  <md-divider inset></md-divider>
-  <li>Item two</li>
-  <md-divider role="separator"></md-divider>
-  <li>Item three</li>
-  <md-divider inset></md-divider>
-  <li>Item four</li>
-</ul>`,
-  },
-  {
-    name: 'theming',
-    markup: `<style>
-:root {
-  --md-sys-color-outline-variant: #BEC9C8;
-  --md-divider-thickness: 2px;
-}
-</style>
-
-<section>
-  <p>Lorem ipsum...</p>
-  <md-divider></md-divider>
-  <p>Lorem ipsum...</p>
-</section>`,
-  },
-];
+// The examples of the docs page, shared with the page itself (packages/docs/src/examples/divider.ts).
+export { examples } from '../../packages/docs/src/examples/divider.ts';
