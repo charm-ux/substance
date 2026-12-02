@@ -531,7 +531,21 @@ symlinks, submodules, runtime material, tags and broad ref pushes are not certif
 Content is bounded and secret-scanned with numbered text names so stock path
 exclusions cannot hide lockfiles or other source files. This is not a general
 release-archive processor. Build/pack output is local-only, not publication-approved.
-No package or test output is uploaded. CI uploads one workflow artifact, `product-build`:
+No package output is uploaded. A failed CI browser or upstream job uploads its test
+report, for one day, as `product-report-<engine>-<shard>-attempt-<n>` or
+`upstream-report-attempt-<n>`; a passing job uploads nothing. It is not the raw
+report: `scripts/ci/failure-report.mjs` keeps an allowlist of fields (per test its
+file, line, title, engine, statuses, timings and error messages; never Playwright's
+config, captured output, stacks or attachments, so no trace, video, screenshot or
+environment), replaces the checkout root with `<repo>`, any other filesystem path
+with `<path>` and the job's own test server origin with `<local-server>`, and stages
+it only if no runner directory, no value of a credential-named environment variable,
+no common credential prefix and no privacy finding is left, and the pinned Gitleaks
+(installed by the failed job) completes over the exact bytes with no finding;
+otherwise nothing is uploaded and that step fails. Error messages,
+including token names and received values, are kept, unlike the public summary
+(`scripts/product-summary.mjs`), which prints none and shortens long names to
+`<token>`. CI also uploads the workflow artifact `product-build`:
 the library and docs build output that the later CI jobs test, kept for one day (seven
 in a merge group, whose output Pages deploys). It is
 scanned with the privacy rules and the pinned Gitleaks engine first, and only the
