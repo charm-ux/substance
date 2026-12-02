@@ -7,6 +7,7 @@
   "field": ["field"],
   "focus-ring": ["focus"],
   "icon": ["icon"],
+  "icon-button": ["iconbutton", "icon/icon"],
   "list": ["list", "divider/divider", "icon/icon", "labs/item"],
   "menu": ["menu", "button/filled-button", "divider/divider", "icon/icon"],
   "progress": ["progress"],
