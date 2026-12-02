@@ -31,6 +31,7 @@ async function both(openPair, fn, arg) {
 
 async function same(openPair, fn, expected, arg) {
   const [reference, candidate] = await both(openPair, fn, arg);
+  console.log(`DIAG same ${test.info().title.slice(0, 40)} ${JSON.stringify({ reference, candidate })}`);
   expect(reference, '@material/web').toEqual(expected);
   expect(candidate, 'Substance').toEqual(reference);
 }
@@ -425,6 +426,41 @@ test('Tab is trapped in the dialog, Shift+Tab too; no-focus-trap lets focus leav
   // Without the trap, focus does not wrap to the first child; it goes where @material/web's goes.
   expect(results[0], '@material/web').not.toBe('first');
   expect(results[1], 'Substance').toBe(results[0]);
+});
+
+// Throwaway diagnostic (not for merge): records, without asserting, what each library's page does on each key of the
+// focus-trap check, sampling the focus for 30 frames after every key.
+test('DIAG focus trace for the Tab trap, with and without no-focus-trap', async ({ openPair }) => {
+  const pages = await openPair(pair);
+  const sample = page => page.evaluate(async () => {
+    const out = [];
+    for (let i = 0; i < 30; i++) {
+      const el = document.querySelector('md-dialog');
+      const a = document.activeElement;
+      const s = el.shadowRoot.activeElement;
+      const v = `${a?.id || a?.localName || null}/${s ? (s.className || s.localName) : '-'}/${document.hasFocus()}`;
+      if (out.at(-1) !== v) out.push(v);
+      await new Promise(r => requestAnimationFrame(r));
+    }
+    return out.join(' > ');
+  });
+  const trace = {};
+  for (const [name, page] of [['material', pages.reference], ['substance', pages.candidate]]) {
+    for (const attrs of ['', ' no-focus-trap']) {
+      const markup = `<input id="before"><md-dialog quick${attrs}><div slot="content"><input id="first">`
+        + '<input id="last"></div></md-dialog><input id="after">';
+      await prepare(page, markup, 'el.show();');
+      const key = `${name}${attrs || ' trap'}`;
+      trace[key] = [`opened: ${await sample(page)}`];
+      await page.evaluate(() => document.querySelector('#first').focus());
+      trace[key].push(`focus first: ${await sample(page)}`);
+      for (const k of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+        await page.keyboard.press(k);
+        trace[key].push(`${k}: ${await sample(page)}`);
+      }
+    }
+  }
+  console.log(`DIAG trace ${JSON.stringify(trace)}`);
 });
 
 test('ARIA: the headline labels the native dialog, aria-label on the host is forwarded, type="alert" makes it an alertdialog', async ({ openPair }) => {

@@ -30,6 +30,10 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
     { name: 'firefox', use: { browserName: 'firefox' } },
+    // Throwaway diagnostic (not for merge): the whole dialog API spec once, and its two Firefox failures 50 times each.
+    { name: 'diag-once', testMatch: 'dialog.api.spec.mjs', use: { browserName: 'firefox' } },
+    { name: 'diag-repeat', testMatch: 'dialog.api.spec.mjs', repeatEach: 50,
+      grep: /opening focuses the autofocus child|Tab is trapped in the dialog|DIAG focus trace/, use: { browserName: 'firefox' } },
     { name: 'webkit', use: { browserName: 'webkit' } },
   ],
 });

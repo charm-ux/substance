@@ -89,7 +89,7 @@ jobs:
           retention-days: 1
 
   browser:
-    name: browser (${{ matrix.engine }}, shard ${{ matrix.shard }} of ${{ matrix.engine == 'firefox' && 8 || 6 }})
+    name: diagnostic (firefox, dialog API)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -114,18 +114,10 @@ jobs:
       # tests/product/playwright.config.mjs), so the token tests are kept close in time (tests/product/support/
       # token-diff.mjs, stateChunks). The excluded legs are the shards past each engine's count, so every engine still runs
       # shards 1..N of its own N.
+      # Throwaway diagnostic (not for merge): one Firefox job.
       matrix:
-        engine: [chromium, firefox, webkit]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-        exclude:
-          - engine: chromium
-            shard: 7
-          - engine: chromium
-            shard: 8
-          - engine: webkit
-            shard: 7
-          - engine: webkit
-            shard: 8
+        engine: [firefox]
+        shard: [1]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -162,120 +154,24 @@ jobs:
         with:
           name: product-build
           path: packages
-      - name: Product verification (one engine, one shard)
+      # Throwaway diagnostic (not for merge): the diag-once and diag-repeat projects of tests/product/playwright.config.mjs,
+      # with the JSON reporter only (trace off, no screenshots or videos). Only that report is uploaded, for one day. The
+      # upstream jobs are dropped.
+      - name: Dialog API diagnostic (Firefox)
         timeout-minutes: 35
         env:
-          ENGINE: ${{ matrix.engine }}
-          SHARD: ${{ matrix.shard }}/${{ matrix.engine == 'firefox' && 8 || 6 }}
-          DIGEST: ${{ needs.build.outputs.digest }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: .airig/ci/diag/report.json
+          SUBSTANCE_PRODUCT_OUT: .airig/ci/diag/out
         run: |
-          mkdir -p .airig/ci
-          pnpm verify:product --stage browser --engine "$ENGINE" --shard "$SHARD" --expect-digest "$DIGEST" > .airig/ci/product.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/product.log; echo 'product: blocked; private evidence retained'; exit 1; }
-          echo 'product: passed'
-
-  upstream:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # The same pinned image and options as the browser jobs (see there).
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-      options: --init --user 1001 --shm-size=2g
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+          mkdir -p .airig/ci/diag
+          pnpm exec playwright test -c tests/product/playwright.config.mjs --project=diag-once --project=diag-repeat --reporter=json > .airig/ci/diag/run.log 2>&1 || echo 'diagnostic: failures recorded in the report'
+          test -s .airig/ci/diag/report.json
+      - name: Upload the Playwright JSON report only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: .nvmrc
-          registry-url: https://registry.npmjs.org
-      - uses: pnpm/action-setup@fe02b34f77f8bc703788d5817da081398fad5dd2
-        with:
-          version: 9.15.9
-          run_install: false
-      - name: Locate the pnpm store
-        id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - name: Cache the pnpm store
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-      - name: Public frozen dependency install
-        run: |
-          mkdir -p .airig/ci
-          pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
-          echo 'install: passed'
-      # The upstream library's own tests run in Chromium, Firefox and WebKit.
-      - name: Check the image against the lockfile's Playwright
-        env:
-          ENGINES: chromium firefox webkit
-        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done
-      - name: Download the build output
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: product-build
-          path: packages
-      - name: Upstream conformance (the upstream library's own tests against the built library)
-        timeout-minutes: 15
-        env:
-          DIGEST: ${{ needs.build.outputs.digest }}
-        run: |
-          mkdir -p .airig/ci
-          pnpm verify:product --stage upstream --expect-digest "$DIGEST" > .airig/ci/upstream.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/upstream.log; echo 'upstream: blocked; private evidence retained'; exit 1; }
-          echo 'upstream: passed'
-
-  # The upstream baseline: @material/web 2.5.0's own tests against @material/web 2.5.0 itself, in all three engines. The
-  # outcomes must equal tests/upstream/baseline-material-web.json; it needs no build output.
-  upstream-baseline:
-    name: upstream (material baseline)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # The same pinned image and options as the browser jobs (see there).
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-      options: --init --user 1001 --shm-size=2g
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: .nvmrc
-          registry-url: https://registry.npmjs.org
-      - uses: pnpm/action-setup@fe02b34f77f8bc703788d5817da081398fad5dd2
-        with:
-          version: 9.15.9
-          run_install: false
-      - name: Locate the pnpm store
-        id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - name: Cache the pnpm store
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-      - name: Public frozen dependency install
-        run: |
-          mkdir -p .airig/ci
-          pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
-          echo 'install: passed'
-      - name: Check the image against the lockfile's Playwright
-        env:
-          ENGINES: chromium firefox webkit
-        run: for engine in $ENGINES; do node scripts/ci/playwright-image.mjs "$engine" || exit 1; done
-      - name: Upstream baseline (the upstream library's own tests against the upstream library)
-        timeout-minutes: 15
-        run: |
-          mkdir -p .airig/ci
-          node scripts/upstream-conformance.mjs --target material > .airig/ci/upstream-baseline.log 2>&1 || { awk '/^test:upstream: / && n++ < 400 { print substr($0, 1, 600) }' .airig/ci/upstream-baseline.log; echo 'upstream baseline: blocked; private evidence retained'; exit 1; }
-          awk '/^test:upstream: / && n++ < 20 { print substr($0, 1, 300) }' .airig/ci/upstream-baseline.log
-          echo 'upstream baseline: passed'
+          name: dialog-ff-diag-report
+          path: .airig/ci/diag/report.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
