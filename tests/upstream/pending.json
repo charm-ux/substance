@@ -3,7 +3,6 @@
   "files": [
     "fab/fab_test.ts",
     "migrations/v2/query-selector-aria_test.ts",
-    "slider/slider_test.ts",
     "tabs/tabs_test.ts"
   ]
 }
