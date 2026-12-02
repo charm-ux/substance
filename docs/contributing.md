@@ -884,7 +884,7 @@ but never lets it land.
   reflection API; anything else (a React-wrapper plugin writing `dist/react`, an output directory, also as a computed
   key, a file write) runs every spec. The docs site reads
   neither the manifest nor these files; whatever it renders is checked by `docs-site.spec.mjs`.
-- `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
+- `docs-shell.spec.mjs`, `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
 - A runtime backstop checks the map in every browser run, so in every run that tests every spec (every merge queue run):
   `tests/product/support/fixtures.mjs` records the Substance modules each test requests from the harness origin, and
   `verify:product` then runs `scripts/ci/runtime-loads.mjs`, which fails the run (it is not a fallback to every spec)

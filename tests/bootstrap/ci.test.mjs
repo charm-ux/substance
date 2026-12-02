@@ -582,18 +582,18 @@ test('the selection step runs every spec unless the base selector selected some,
   };
   const full = { chromium: 6, firefox: 8, webkit: 6 };
   const writes = text => `import { writeFileSync } from 'node:fs';\nconst a = process.argv;\nwriteFileSync(a[a.indexOf('--out') + 1], ${JSON.stringify(text)});\n`;
-  const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
+  const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
   assert.deepEqual(run({ base: '', selector: writes(partial) }), { shards: full, specs: '', listed: false });
   assert.deepEqual(run({}), { shards: full, specs: '', listed: false });
-  // 40 of the selected specs' tests per engine of 10 per spec file: no more than a full-run shard's share, one shard.
+  // 50 of the selected specs' tests per engine of 10 per spec file: no more than a full-run shard's share, one shard.
   assert.deepEqual(run({ selector: writes(partial) }), { shards: { chromium: 1, firefox: 1, webkit: 1 },
-    specs: 'button.api.spec.mjs,docs-site.spec.mjs,icon-font.spec.mjs,token-budget.spec.mjs', listed: true });
+    specs: 'button.api.spec.mjs,docs-shell.spec.mjs,docs-site.spec.mjs,icon-font.spec.mjs,token-budget.spec.mjs', listed: true });
   assert.deepEqual(run({ selector: writes(partial), listing: 'fails' }), { shards: full, specs: '', listed: true });
   // A selector that fails after writing a selection: its output is discarded.
   for (const selector of [writes(JSON.stringify({ all: true })), writes(''), writes('{'), 'process.exit(3);\n', `${writes(partial)}process.exit(3);\n`,
     writes(JSON.stringify({ all: false, specs: ['button.api.spec.mjs'] })),
-    writes(JSON.stringify({ all: false, specs: ['missing.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] })),
-    writes(JSON.stringify({ all: false, specs: ['../x.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] }))]) {
+    writes(JSON.stringify({ all: false, specs: ['missing.spec.mjs', 'docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] })),
+    writes(JSON.stringify({ all: false, specs: ['../x.spec.mjs', 'docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] }))]) {
     assert.deepEqual(run({ selector }).shards, full, selector);
     assert.equal(run({ selector }).specs, '', selector);
   }

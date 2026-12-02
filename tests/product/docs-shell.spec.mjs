@@ -170,10 +170,12 @@ test('a component page opens with the catalog header: its title, lead and a live
   }
 });
 
-test('the default scheme follows the system: light and dark, on the page and in its example frames', async ({ browser }) => {
-  for (const colorScheme of ['light', 'dark']) {
-    const context = await browser.newContext({ colorScheme });
-    try {
+// Each scheme is the browser context's own (a fresh context per test, as every product spec has; no context of its own).
+for (const colorScheme of ['light', 'dark']) {
+  test.describe(`a ${colorScheme} system`, () => {
+    test.use({ colorScheme });
+
+    test(`the default scheme follows the system: ${colorScheme}, on the page and in its example frames`, async ({ context }) => {
       await serveSite(context);
       const page = await context.newPage();
       await open(page, `${BASE}components/checkbox/`, 1280);
@@ -192,9 +194,9 @@ test('the default scheme follows the system: light and dark, on the page and in 
         return [getComputedStyle(document.documentElement).backgroundColor, value];
       });
       expect(background).toBe(expected);
-    } finally { await context.close(); }
-  }
-});
+    });
+  });
+}
 
 test('the theme controls: a mode and a source colour apply to the page and its frames, persist, and follow the system in auto', async ({ context }) => {
   test.setTimeout(90000);
