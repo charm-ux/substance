@@ -5,7 +5,6 @@
       "FabSize",
       "FabVariant",
       "MdBrandedFab",
-      "MdDialog",
       "MdFab",
       "MdPrimaryTab",
       "MdSecondaryTab",
@@ -13,15 +12,8 @@
       "MdTabs"
     ],
     "common.js": [
-      "MdDialog",
       "MdPrimaryTab",
       "MdTabs"
-    ],
-    "dialog/dialog.js": [
-      "MdDialog"
-    ],
-    "dialog/harness.js": [
-      "DialogHarness"
     ],
     "fab/branded-fab.js": [
       "FabSize",
@@ -64,7 +56,6 @@
   },
   "manifest": [
     "md-branded-fab",
-    "md-dialog",
     "md-fab",
     "md-primary-tab",
     "md-secondary-tab",
@@ -73,7 +64,6 @@
   ],
   "tokens": [
     "md-branded-fab",
-    "md-dialog",
     "md-fab",
     "md-primary-tab",
     "md-secondary-tab",
@@ -83,7 +73,6 @@
   ],
   "docs": [
     "md-branded-fab",
-    "md-dialog",
     "md-fab",
     "md-primary-tab",
     "md-secondary-tab",

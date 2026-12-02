@@ -342,6 +342,33 @@ test('an icon button submits and resets its form, sends its name and value, and 
   ]);
 });
 
+test('an icon button outside its form is associated with form=<id>, and submits and resets it; an unknown id leaves it without one', async ({ openPair }) => {
+  await same(openPair, async stage => {
+    const out = [];
+    for (const [type, id] of [['submit', 'f'], ['reset', 'f'], ['submit', 'nope']]) {
+      stage.innerHTML = `<form id="f"><input name="field" value="v"></form><md-icon-button form="${id}" type="${type}" name="b" value="bv"><i>a</i></md-icon-button>`;
+      const form = stage.querySelector('form');
+      const input = form.querySelector('input');
+      const el = stage.querySelector('md-icon-button');
+      await el.updateComplete;
+      input.value = 'changed';
+      const events = [];
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        events.push(['submit', e.submitter === el, [...new FormData(form)].map(p => p.join('='))]);
+      });
+      form.addEventListener('reset', () => events.push(['reset']));
+      el.click();
+      out.push({ type, id, events, input: input.value, form: el.form === form, none: el.form === null });
+    }
+    return out;
+  }, [
+    { type: 'submit', id: 'f', events: [['submit', true, ['field=changed', 'b=bv']]], input: 'changed', form: true, none: false },
+    { type: 'reset', id: 'f', events: [['reset']], input: 'v', form: true, none: false },
+    { type: 'submit', id: 'nope', events: [], input: 'changed', form: false, none: true },
+  ]);
+});
+
 test('quirk: a toggle button in a form both toggles and submits it, as its type defaults to submit', async ({ openPair }) => {
   await same(openPair, async stage => {
     stage.innerHTML = '<form><md-icon-button toggle name="b" value="bv"><i>a</i></md-icon-button></form>';

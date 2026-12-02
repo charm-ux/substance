@@ -337,6 +337,14 @@ export function importSurfaceGate({ inv, pending, ledger, files, runtime, declar
 //   their types and signatures are compared on the `.d.ts` (above). A class field (not on the prototype) that Material
 //   sets only in a mixin's constructor is not on the chain and so is not required.
 //
+// Material's generator also records an attribute its class does not have: for a property declared
+// `@property({attribute: false})` it writes the lower-cased property name as the member's `attribute` and as an attribute
+// (md-dialog's `returnValue`, `returnvalue`). An attribute Material's manifest records is not compared, as an attribute and
+// as a member's `attribute` field, only when Substance's manifest has no such attribute and Material's class, at run time,
+// neither observes it (`observedAttributes`) nor maps it (the reactive property it names has no attribute, Lit's
+// `attribute: false`). Each one excused is listed in the tag's note. What the elements observe is still compared exactly,
+// on both sides (below), so Substance observing such an attribute fails.
+//
 // Beyond the manifest, each tag is checked at run time against Material's: importing its module defines the tag as the
 // exported class; the class observes exactly the attributes Material's does (Lit's `observedAttributes`); and its reactive
 // properties (Lit's `elementProperties`, without `@state()` internals) have the same names, attributes, reflection,
@@ -472,6 +480,15 @@ export function candidateTags(manifest) {
 export function diffDeclarations(material, candidate, runtime = { chain: [], observed: [] }, onDts = new Set()) {
   const diffs = [];
   const extensions = [];
+  // Material manifest attributes its class neither observes nor maps at run time (see the rule above); `unmapped`: the
+  // ones not compared because of it.
+  const notAttribute = name => {
+    const attr = material.attributes?.find(x => x.name.toLowerCase() === name);
+    const field = attr?.fieldName ?? material.members?.find(m => m.attribute?.toLowerCase() === name)?.name;
+    const prop = field === undefined ? undefined : runtime.properties?.[field];
+    return Array.isArray(runtime.observed) && !runtime.observed.includes(name) && prop !== undefined && prop.attribute === null;
+  };
+  const unmapped = new Set();
   if (material.name !== candidate.name) diffs.push({ item: 'class name', detail: `${candidate.name} != ${material.name}` });
   const a = itemsOf(material);
   const b = itemsOf(candidate);
@@ -484,8 +501,14 @@ export function diffDeclarations(material, candidate, runtime = { chain: [], obs
     for (const [key, want] of a[cat]) {
       const got = b[cat].get(key);
       if (cat === 'member' && isPrivate(want) && (!got || isPrivate(got))) continue;
+      if (cat === 'attribute' && !got && notAttribute(key)) { unmapped.add(key); continue; }
       if (!got) { diffs.push({ item: `${cat} ${key} missing` }); continue; }
       for (const f of FIELDS[cat]) {
+        if (cat === 'member' && f === 'attribute' && want.fields.attribute !== null && got.fields.attribute === null
+          && !b.attribute.has(want.fields.attribute) && notAttribute(want.fields.attribute)) {
+          unmapped.add(want.fields.attribute);
+          continue;
+        }
         if (cat === 'member' && f === 'readonly' && !Object.hasOwn(want.fields, 'readonly')) continue;
         if (cat === 'attribute' && f === 'default' && !Object.hasOwn(want.fields, 'default')) continue;
         if (cat === 'member' && TYPE_TEXT.includes(f) && onDts.has(key)) continue;
@@ -511,7 +534,7 @@ export function diffDeclarations(material, candidate, runtime = { chain: [], obs
       diffs.push({ item: `attribute ${name} default`, detail: 'not a copy of its field default' });
     }
   }
-  return { diffs, extensions, privateExcluded };
+  return { diffs, extensions, privateExcluded, unmapped: [...unmapped].sort(byCodePoint) };
 }
 
 /** Whether a probe result holds a readable run-time shape: observed attributes, reactive properties and the chain. */
@@ -592,13 +615,14 @@ export function manifestGate({ inv, pending, ledger, material, manifest, registr
       unused.delete(id);
     }
     if (found.length !== 1) { list.push({ item: found.length ? 'declared more than once' : 'declaration missing' }); continue; }
-    const { diffs: d, extensions, privateExcluded } = diffDeclarations(flat, found[0], runtime, new Set(Object.keys(checks ?? {})));
+    const { diffs: d, extensions, privateExcluded, unmapped } = diffDeclarations(flat, found[0], runtime, new Set(Object.keys(checks ?? {})));
     list.push(...d);
     if (!waiting.has(t.tag)) {
       out.extensions.push(...extensions.map(e => `${t.tag} ${e}`));
       out.extensions.push(...dtsExtensions.map(k => `${t.tag} .d.ts member ${k} (kept from ${CORE}'s CharmElement)`));
       out.notes.push(`${t.tag}: private members not compared: ${privateExcluded.material} in material, ${privateExcluded.substance} in substance;`
-        + ` ${Object.keys(checks ?? {}).length - dtsExtensions.length} members compared on the .d.ts`);
+        + ` ${Object.keys(checks ?? {}).length - dtsExtensions.length} members compared on the .d.ts`
+        + (unmapped.length ? `; Material's manifest attributes not compared, its class neither observes nor maps them: ${unmapped.join(' ')}` : ''));
     }
   }
   for (const tag of byTag.keys()) {

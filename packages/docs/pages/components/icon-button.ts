@@ -3,8 +3,8 @@
  *
  * Adapted from @material/web 2.5.0 (Apache-2.0, Copyright Google LLC); modified for Substance.
  * Changes: the text of docs/components/icon-button.md, abridged (no images, interactive demo or catalog markup) and
- * written as a Litro page; each HTML example renders live in its own frame with Substance, and the token tables list
- * the defaults Substance's styles (and Material's) actually use.
+ * written as a Litro page; each HTML example renders live in its own frame with Substance. The token tables are
+ * Material's.
  */
 import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';

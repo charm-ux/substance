@@ -37,7 +37,7 @@ const RUNNING = ['button/elevated-button_test.ts', 'button/filled-button_test.ts
   'chips/filter-chip_test.ts', 'chips/input-chip_test.ts', 'chips/internal/assist-chip_test.ts',
   'chips/internal/chip-set_test.ts', 'chips/internal/chip_test.ts', 'chips/internal/filter-chip_test.ts',
   'chips/internal/input-chip_test.ts', 'chips/internal/multi-action-chip_test.ts', 'chips/internal/suggestion-chip_test.ts',
-  'chips/suggestion-chip_test.ts', 'divider/divider_test.ts', 'elevation/elevation_test.ts',
+  'chips/suggestion-chip_test.ts', 'dialog/dialog_test.ts', 'divider/divider_test.ts', 'elevation/elevation_test.ts',
   'field/filled-field_test.ts', 'field/internal/field_test.ts', 'field/outlined-field_test.ts', 'focus/internal/focus-ring_test.ts',
   'focus/md-focus-ring_test.ts', 'icon/icon_test.ts', 'iconbutton/filled-icon-button_test.ts',
   'iconbutton/filled-tonal-icon-button_test.ts', 'iconbutton/icon-button_test.ts', 'iconbutton/outlined-icon-button_test.ts',
