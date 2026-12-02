@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   assessTokenDiff, changedProperties, checkComponent, createPartMeter, diffStyles, innermostFallback, PART_READS_PER_TEST, probeFor,
-  stateChunks, statesPerTest, tokenDiff, tokensFromInventory,
+  readInPage, stateChunks, statesPerTest, tokenDiff, tokensFromInventory,
 } from './token-diff.mjs';
 
 test('tokensFromInventory reads the divider entry of inventory/tokens.json', () => {
@@ -178,4 +178,57 @@ test('tokenDiff charges the running test before touching a page, and refuses to 
   const untouchable = new Proxy({}, { get() { throw new Error('page touched'); } });
   await assert.rejects(tokenDiff({ reference: untouchable, candidate: untouchable }, sized(2, 1), { state: 's1' }),
     /tokenDiff runs only inside a Playwright test/);
+});
+
+// readInPage on a fake page: a host whose pseudo-class state a script controls, with one part. `log` records every
+// interaction check, frame and style read in order, so the tests can see what ran between the check and the reads.
+async function withFakePage(holdsFor, run) {
+  const log = [];
+  const host = {
+    style: { setProperty() {} },
+    shadowRoot: null,
+    getAnimations: () => [],
+    matches(selector) { const held = holdsFor(selector, log); log.push(`check ${selector} ${held}`); return held; },
+    contains: () => false,
+  };
+  const saved = Object.fromEntries(['document', 'requestAnimationFrame', 'getComputedStyle'].map(k => [k, globalThis[k]]));
+  globalThis.document = { querySelector: () => host, activeElement: host };
+  globalThis.requestAnimationFrame = resolve => { log.push('frame'); setTimeout(resolve, 1); };
+  globalThis.getComputedStyle = () => { log.push('read'); return Object.assign(['color'], { getPropertyValue: () => 'red' }); };
+  try { return await run(log); } finally { Object.assign(globalThis, saved); }
+}
+const fakeRead = interaction => ({ tag: 'md-x', parts: { host: {} }, token: null, value: null, interaction, waitMs: 40 });
+
+test('readInPage reads with no interaction check when the state has no interaction', async () => {
+  await withFakePage(() => { throw new Error('checked'); }, async log => {
+    assert.deepEqual(await readInPage(fakeRead(null)), { parts: { host: { color: 'red' } } });
+    assert.ok(!log.some(entry => entry.startsWith('check')));
+  });
+});
+
+test('readInPage waits for the interaction, then checks, reads and checks again in one synchronous turn', async () => {
+  for (const [interaction, pseudo] of [['hover', ':hover'], ['press', ':active'], ['focus', ':focus-visible']]) {
+    let checks = 0;
+    await withFakePage(() => ++checks > 3, async log => {
+      assert.deepEqual(await readInPage(fakeRead(interaction)), { parts: { host: { color: 'red' } } });
+      // Not held for three checks (a frame after each), then held: the reads follow that check with no frame between
+      // them, and the post-read check closes the turn.
+      const tail = log.slice(log.lastIndexOf('frame') + 1);
+      assert.deepEqual(tail, [`check ${pseudo} true`, 'read', `check ${pseudo} true`], interaction);
+    });
+  }
+});
+
+test('readInPage fails with "wait" when the interaction never holds, without reading or repeating any input', async () => {
+  await withFakePage(() => false, async log => {
+    assert.deepEqual(await readInPage(fakeRead('hover')), { failure: 'wait' });
+    assert.ok(!log.includes('read'));
+  });
+});
+
+test('readInPage fails with "lost" when the interaction no longer holds after the reads (the post-read check)', async () => {
+  await withFakePage((selector, log) => !log.includes('read'), async log => {
+    assert.deepEqual(await readInPage(fakeRead('press')), { failure: 'lost' });
+    assert.deepEqual(log.slice(-3), ['check :active true', 'read', 'check :active false']);
+  });
 });

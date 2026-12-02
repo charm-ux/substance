@@ -223,56 +223,101 @@ async function render(page, { tag, markup, dir }) {
 // token that starts a transition, and an interaction that starts an animation, are read at their end state at once.
 // With `token`, sets it inline on the host first. A part's `shadow` is a selector in the host's shadow root, or a list of
 // selectors each looked up in the shadow root of the element before it; `light` is a selector in the host's light DOM.
-// With `settleOnly`, it sets the token, waits until the host has settled and returns null without reading.
-async function read(page, { tag, parts, token, value, settleOnly = false }) {
-  return page.evaluate(async ({ tag, parts, token, value, settleOnly }) => {
-    const host = document.querySelector(`#stage ${tag}`);
-    if (!host) throw new Error('host not found');
-    if (token !== null) host.style.setProperty(token, value);
-    const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
-    const elements = root => [...root.querySelectorAll('*')];
-    const roots = () => {
-      const out = [];
-      const walk = root => {
-        out.push(root);
-        for (const el of elements(root)) if (el.shadowRoot) walk(el.shadowRoot);
-      };
-      if (host.shadowRoot) walk(host.shadowRoot);
-      return out;
+//
+// With an `interaction`, the check and the read are one atomic step in the page: once settled, it waits (one check per
+// frame, at most `waitMs`) until the interaction holds (INTERACTION_CHECK), reads every part in that same synchronous
+// turn, and checks again after the reads. Nothing can run between the check and the reads (no engine timer, such as WebKit's
+// :hover update after a layout change, fires inside a synchronous turn), and the second check fails the read if the
+// state was lost anyway. It never repeats the input. Returns `{ parts }`, or `{ failure: 'wait' | 'lost' }`.
+// Self-contained (no closure), because Playwright serialises it into the page; token-diff.test.mjs drives it on a fake page.
+export async function readInPage({ tag, parts, token, value, interaction = null, waitMs = 0 }) {
+  const host = document.querySelector(`#stage ${tag}`);
+  if (!host) throw new Error('host not found');
+  if (token !== null) host.style.setProperty(token, value);
+  const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+  const elements = root => [...root.querySelectorAll('*')];
+  const roots = () => {
+    const out = [];
+    const walk = root => {
+      out.push(root);
+      for (const el of elements(root)) if (el.shadowRoot) walk(el.shadowRoot);
     };
-    for (let round = 0; round < 10; round++) {
-      const updating = [host, ...roots().flatMap(elements)].filter(el => el.updateComplete).map(el => el.updateComplete);
-      await Promise.all(updating);
-      await frame();
-      const animations = new Set([...host.getAnimations({ subtree: true }), ...roots().flatMap(root => root.getAnimations())]);
-      const running = [...animations].filter(a => a.playState !== 'finished' && Number.isFinite(a.effect?.getComputedTiming().endTime));
-      if (!running.length) break;
-      for (const a of running) a.finish();
-    }
-    if (settleOnly) return null;
-    const find = p => {
-      if (p.light) return host.querySelector(p.light);
-      if (!p.shadow) return host;
-      let el = host;
-      for (const selector of Array.isArray(p.shadow) ? p.shadow : [p.shadow]) {
-        el = el?.shadowRoot?.querySelector(selector) ?? null;
-      }
-      return el;
-    };
-    const out = {};
-    for (const [name, p] of Object.entries(parts)) {
-      const el = find(p);
-      if (!el) { out[name] = null; continue; }
-      const cs = getComputedStyle(el, p.pseudo ?? null);
-      const style = {};
-      for (let i = 0; i < cs.length; i++) {
-        const property = cs[i];
-        if (!property.startsWith('--')) style[property] = cs.getPropertyValue(property);
-      }
-      out[name] = style;
-    }
+    if (host.shadowRoot) walk(host.shadowRoot);
     return out;
-  }, { tag, parts, token, value, settleOnly });
+  };
+  for (let round = 0; round < 10; round++) {
+    const updating = [host, ...roots().flatMap(elements)].filter(el => el.updateComplete).map(el => el.updateComplete);
+    await Promise.all(updating);
+    await frame();
+    const animations = new Set([...host.getAnimations({ subtree: true }), ...roots().flatMap(root => root.getAnimations())]);
+    const running = [...animations].filter(a => a.playState !== 'finished' && Number.isFinite(a.effect?.getComputedTiming().endTime));
+    if (!running.length) break;
+    for (const a of running) a.finish();
+  }
+  // The interaction's pseudo-class (keep in step with INTERACTION_CHECK): the host matches :hover or :active, which a
+  // shadow descendant under the pointer gives its host; for focus, the deepest focused element, found from the host
+  // through open shadow roots, matches :focus-visible.
+  const holds = () => {
+    if (interaction === 'hover') return host.matches(':hover');
+    if (interaction === 'press') return host.matches(':active');
+    const top = document.activeElement;
+    if (!top || (top !== host && !host.contains(top))) return false;
+    let el = top;
+    while (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el.matches(':focus-visible');
+  };
+  if (interaction) {
+    const until = performance.now() + waitMs;
+    while (!holds()) {
+      if (performance.now() >= until) return { failure: 'wait' };
+      await frame();
+    }
+  }
+  // From here to the second check: one synchronous turn.
+  const find = p => {
+    if (p.light) return host.querySelector(p.light);
+    if (!p.shadow) return host;
+    let el = host;
+    for (const selector of Array.isArray(p.shadow) ? p.shadow : [p.shadow]) {
+      el = el?.shadowRoot?.querySelector(selector) ?? null;
+    }
+    return el;
+  };
+  const out = {};
+  for (const [name, p] of Object.entries(parts)) {
+    const el = find(p);
+    if (!el) { out[name] = null; continue; }
+    const cs = getComputedStyle(el, p.pseudo ?? null);
+    const style = {};
+    for (let i = 0; i < cs.length; i++) {
+      const property = cs[i];
+      if (!property.startsWith('--')) style[property] = cs.getPropertyValue(property);
+    }
+    out[name] = style;
+  }
+  if (interaction && !holds()) return { failure: 'lost' };
+  return { parts: out };
+}
+
+// The pseudo-class each interaction must hold while a snapshot is read (readInPage checks it in the page), for messages.
+const INTERACTION_CHECK = Object.freeze({ hover: ':hover', press: ':active', focus: ':focus-visible' });
+
+// How long a read waits for its interaction's pseudo-class before the test fails.
+const INTERACTION_WAIT_MS = 5000;
+
+// Reads every part on `page` (see readInPage); a failed interaction check fails the test, naming the state, the page,
+// the tag and the read.
+async function read(page, { tag, parts, token, value, interaction = null, state, label }) {
+  const result = await page.evaluate(readInPage, { tag, parts, token, value, interaction, waitMs: INTERACTION_WAIT_MS });
+  if (result.failure) {
+    const pseudo = INTERACTION_CHECK[interaction];
+    const phase = token === null ? 'default' : token;
+    throw new Error(result.failure === 'wait'
+      ? `state ${state}: the ${label} page's ${tag} did not hold ${pseudo} before the ${phase} read `
+        + `within ${INTERACTION_WAIT_MS} ms`
+      : `state ${state}: the ${label} page's ${tag} no longer held ${pseudo} after the ${phase} read`);
+  }
+  return result.parts;
 }
 
 // Performs a state's interaction on the host; returns the function that ends it.
@@ -287,10 +332,30 @@ async function interact(page, tag, interaction) {
     return async () => { await page.mouse.move(0, 0); };
   }
   if (interaction === 'focus') {
-    // A key press first, so the focus that follows is keyboard focus (:focus-visible) in every engine; Tab itself does
-    // not reach buttons in WebKit on macOS.
-    await page.keyboard.press('Shift');
+    // Keyboard focus first, so the focus that follows is :focus-visible in every engine: two temporary inputs go first
+    // in the document, the first is focused by script (which also fixes where Tab starts from), and Tab moves keyboard
+    // focus to the second; focus then moves on to the host from that keyboard-focused element. A key press alone is not enough:
+    // after a mouse press (an earlier state on the same page) the script focus that followed a Shift press was not
+    // :focus-visible in WebKit, nor in Firefox in CI. Tab does not go to the host itself because it does not reach
+    // buttons in WebKit on macOS; it does reach a text input.
+    await page.evaluate(() => {
+      const inputs = ['focus-start', 'focus-origin'].map(id => {
+        const input = document.createElement('input');
+        input.id = id;
+        input.setAttribute('aria-label', id);
+        input.style.cssText = 'position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0';
+        return input;
+      });
+      document.body.prepend(...inputs);
+      inputs[0].focus();
+    });
+    await page.keyboard.press('Tab');
+    const reached = await page.evaluate(() => document.activeElement?.id === 'focus-origin');
+    if (!reached) throw new Error('keyboard focus did not reach the focus origin');
     await host.evaluate(el => el.focus());
+    await page.evaluate(() => {
+      for (const id of ['focus-start', 'focus-origin']) document.getElementById(id)?.remove();
+    });
     return async () => { await page.evaluate(() => document.activeElement?.blur?.()); };
   }
   await page.mouse.move(...centre);
@@ -298,51 +363,16 @@ async function interact(page, tag, interaction) {
   return async () => { await page.mouse.up(); await page.mouse.move(0, 0); };
 }
 
-// The pseudo-class each interaction must hold before a snapshot is read, checked in the page: the host matches :hover
-// (hover) or :active (press), which a shadow descendant under the pointer gives its host; for focus, the deepest focused
-// element (through open shadow roots) matches :focus-visible.
-const INTERACTION_CHECK = Object.freeze({ hover: ':hover', press: ':active', focus: ':focus-visible' });
-
-// How long a read waits for its interaction's pseudo-class before the test fails.
-const INTERACTION_WAIT_MS = 5000;
-
-// Waits, bounded and without repeating the input, until the host on `page` still holds the interaction's pseudo-class;
-// fails closed, naming the state, the page and the read, if it does not within INTERACTION_WAIT_MS. An engine that
-// updates :hover or :active late (WebKit re-evaluates :hover after a layout change on a timer) cannot hand the read a
-// snapshot taken outside the state it claims to be in.
-async function awaitInteraction(page, { tag, interaction, state, label, phase }) {
-  if (!interaction) return;
-  try {
-    await page.waitForFunction(({ tag, selector, deep }) => {
-      const host = document.querySelector(`#stage ${tag}`);
-      if (!host) return false;
-      if (!deep) return host.matches(selector);
-      const top = document.activeElement;
-      if (top !== host && !host.contains(top)) return false;
-      let el = top;
-      while (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
-      return el.matches(selector);
-    }, { tag, selector: INTERACTION_CHECK[interaction], deep: interaction === 'focus' }, { timeout: INTERACTION_WAIT_MS, polling: 'raf' });
-  } catch (error) {
-    if (error?.name !== 'TimeoutError') throw error;
-    throw new Error(`state ${state}: the ${label} page's ${tag} did not hold ${INTERACTION_CHECK[interaction]} before the ${phase} read within ${INTERACTION_WAIT_MS} ms`);
-  }
-}
-
-// Renders the state, performs its interaction, and snapshots every part without and (when given) with `token: value`.
-// Before each read (and, for the token read, after the token is set and has settled) the interaction must still hold.
+// Renders the state, performs its interaction, and snapshots every part without and (when given) with `token: value`;
+// each read holds the interaction throughout (see readInPage).
 async function snapshot(page, { tag, parts, markup, dir, interaction, token, value, state, label }) {
   await render(page, { tag, markup, dir });
   const end = await interact(page, tag, interaction);
   try {
-    await awaitInteraction(page, { tag, interaction, state, label, phase: 'default' });
-    const base = await read(page, { tag, parts, token: null, value: null });
+    const at = { tag, parts, interaction, state, label };
+    const base = await read(page, { ...at, token: null, value: null });
     if (token === null) return { base, withToken: null };
-    if (interaction) {
-      await read(page, { tag, parts, token, value, settleOnly: true });
-      await awaitInteraction(page, { tag, interaction, state, label, phase: token });
-    }
-    return { base, withToken: await read(page, { tag, parts, token, value }) };
+    return { base, withToken: await read(page, { ...at, token, value }) };
   } finally {
     await end();
   }
