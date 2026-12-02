@@ -2,15 +2,15 @@
 //
 //   node scripts/sync.mjs barrel           write the package root barrel, packages/substance/src/index.ts
 //   node scripts/sync.mjs notices <copy>   write a shipped copy of the third-party notices
-//   node scripts/sync.mjs font             copy the pinned icon font into the docs' public directory
+//   node scripts/sync.mjs font             copy the pinned fonts (icon font, Roboto) into the docs' public directory
 //
 // The package build writes the barrel and the package copy of the notices; the docs build writes the site copy and the
-// font.
+// fonts.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PINNED_FONT, assertPinnedBytes } from './site/pinned-asset.mjs';
+import { PINNED_ASSETS, PINNED_FONT, assertPinnedBytes } from './site/pinned-asset.mjs';
 
 export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 export const BARREL = 'packages/substance/src/index.ts';
@@ -32,20 +32,26 @@ export function assembleNotices(root = repoRoot) {
   return readFileSync(path.join(root, NOTICES), 'utf8');
 }
 
-// The two importers of the material-symbols devDependency: the docs package, whose build ships the font, and the
-// repository root, whose tests (the differential harness) serve it.
+// The importers of the font devDependencies: the docs package, whose build ships the fonts, and the repository root, whose
+// tests check the installed files against their pins and (the differential harness) serve the icon font.
 const FONT_IMPORTERS = Object.freeze({ docs: 'packages/docs/package.json', root: 'package.json' });
 
 /**
- * The icon font as `importer` resolves it ('docs': the copy the docs build ships; 'root': the copy the tests serve): the
- * installed material-symbols file, which must be exactly the pinned bytes (scripts/site/pinned-asset.mjs). Only that one
- * file of the package is served.
+ * A pinned asset (scripts/site/pinned-asset.mjs) as `importer` resolves it ('docs': the copy the docs build ships; 'root':
+ * the copy the tests serve): the installed package file, which must be exactly the pinned bytes. Only that one file of
+ * each package is served.
  */
-export function readPinnedFont(root = repoRoot, importer = 'docs') {
-  if (!Object.hasOwn(FONT_IMPORTERS, importer)) throw new Error(`readPinnedFont: unknown importer ${importer}`);
-  const bytes = readFileSync(createRequire(path.join(root, FONT_IMPORTERS[importer])).resolve(PINNED_FONT.source));
-  assertPinnedBytes(bytes);
+export function readPinnedAsset(spec, root = repoRoot, importer = 'docs') {
+  if (!PINNED_ASSETS.includes(spec)) throw new Error('readPinnedAsset: not a pinned asset');
+  if (!Object.hasOwn(FONT_IMPORTERS, importer)) throw new Error(`readPinnedAsset: unknown importer ${importer}`);
+  const bytes = readFileSync(createRequire(path.join(root, FONT_IMPORTERS[importer])).resolve(spec.source));
+  assertPinnedBytes(bytes, spec);
   return bytes;
+}
+
+/** The icon font as `importer` resolves it (see readPinnedAsset). */
+export function readPinnedFont(root = repoRoot, importer = 'docs') {
+  return readPinnedAsset(PINNED_FONT, root, importer);
 }
 
 if (import.meta.main) {
@@ -57,9 +63,11 @@ if (import.meta.main) {
     mkdirSync(path.dirname(path.join(repoRoot, arg)), { recursive: true });
     writeFileSync(path.join(repoRoot, arg), assembleNotices());
   } else if (cmd === 'font' && arg === undefined) {
-    const target = path.join(repoRoot, DOCS_PUBLIC, PINNED_FONT.rel);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, readPinnedFont());
+    for (const spec of PINNED_ASSETS) {
+      const target = path.join(repoRoot, DOCS_PUBLIC, spec.rel);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, readPinnedAsset(spec));
+    }
   } else {
     process.stderr.write(`usage: node scripts/sync.mjs [barrel | notices ${NOTICE_COPIES.join('|')} | font]\n`);
     process.exitCode = 2;

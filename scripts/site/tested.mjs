@@ -6,7 +6,7 @@ import {
   closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { PINNED_FONT, assertPinnedBytes, isPinnedPath } from './pinned-asset.mjs';
+import { assertPinnedBytes, pinnedAt } from './pinned-asset.mjs';
 
 export const TESTED_EVIDENCE = '.airig/product/tested-prefixed.json';
 export const TESTED_SITE_DIR = 'packages/docs/dist/static-prefixed';
@@ -43,7 +43,7 @@ export function readBounded(full, max) {
 
 /**
  * Bounded non-following walk: [{rel, sha256, size}] sorted by path. Anything but regular files and directories fails. At
- * the pinned asset's path (pinned-asset.mjs) its exact length and hash replace the per-file cap; other bytes there fail.
+ * a pinned asset's path (pinned-asset.mjs) its exact length and hash replace the per-file cap; other bytes there fail.
  */
 export function snapshotTree(dir) {
   const files = [];
@@ -58,10 +58,10 @@ export function snapshotTree(dir) {
       const st = lstatSync(full);
       if (st.isDirectory()) { walk(full, relPath, depth + 1); continue; }
       if (!st.isFile()) fail('not-regular');
-      const pinned = isPinnedPath(relPath);
-      const bytes = readBounded(full, pinned ? PINNED_FONT.size : TESTED_LIMITS.maxFileBytes);
+      const pinned = pinnedAt(relPath);
+      const bytes = readBounded(full, pinned ? pinned.size : TESTED_LIMITS.maxFileBytes);
       if (pinned) {
-        try { assertPinnedBytes(bytes); } catch (e) { fail(e?.code ?? 'pinned-asset'); }
+        try { assertPinnedBytes(bytes, pinned); } catch (e) { fail(e?.code ?? 'pinned-asset'); }
       }
       total += bytes.length;
       if (total > TESTED_LIMITS.maxTotalBytes) fail('too-large');
