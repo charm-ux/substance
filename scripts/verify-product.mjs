@@ -15,6 +15,8 @@ export const MIN_TESTS = 8;
 export const ENGINES = ['chromium', 'firefox', 'webkit'];
 export const PRODUCT_TESTS = 'tests/product';
 export const ALL_COMPONENTS = 'packages/substance/src/all.ts';
+// A product spec file name (`--specs`; tests/product/playwright.config.mjs reads the same list from SUBSTANCE_PRODUCT_SPECS).
+export const SPEC_NAME = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.spec\.mjs$/;
 
 // Whether any component has landed: packages/substance/src/all.ts (every component, the counterpart of
 // @material/web/all.js) holds a statement other than an empty `export {}`. Comments are ignored. Throws when the file
@@ -24,16 +26,17 @@ export function hasComponents(root) {
   return text.split(';').map(s => s.trim()).some(s => s !== '' && !/^export\s*\{\s*\}$/.test(s));
 }
 
-function collect(suite, out) {
+function collect(suite, out, files = []) {
   for (const spec of suite?.specs ?? []) {
-    for (const t of spec.tests ?? []) out.push(t);
+    for (const t of spec.tests ?? []) { out.push(t); files.push(spec.file); }
   }
-  for (const child of suite?.suites ?? []) collect(child, out);
+  for (const child of suite?.suites ?? []) collect(child, out, files);
 }
 
 // Returns { ok, counts, reason }. Fails closed on anything unexpected or stale. `engines` is the set the run was asked for
-// (one engine for a CI shard); a test of any other engine fails the report.
-export function evaluateReport(report, { startedAt, minTests = MIN_TESTS, engines = ENGINES } = {}) {
+// (one engine for a CI shard); a test of any other engine fails the report. `specs`, when given, is the selected spec file
+// list (`--specs`): a test from any other file fails the report.
+export function evaluateReport(report, { startedAt, minTests = MIN_TESTS, engines = ENGINES, specs } = {}) {
   const fail = reason => ({ ok: false, reason, counts: null });
   if (report === null || typeof report !== 'object' || Array.isArray(report)) return fail('malformed report');
   const stats = report.stats;
@@ -46,7 +49,9 @@ export function evaluateReport(report, { startedAt, minTests = MIN_TESTS, engine
   if (!Array.isArray(report.suites) || !Array.isArray(report.errors)) return fail('malformed report');
   if (report.errors.length > 0) return fail('report errors');
   const tests = [];
-  for (const s of report.suites) collect(s, tests);
+  const files = [];
+  for (const s of report.suites) collect(s, tests, files);
+  if (specs && !files.every(f => specs.includes(f))) return fail('tests outside the selected specs');
   const perEngine = Object.fromEntries(engines.map(e => [e, tests.filter(t => t.projectName === e).length]));
   const bad = tests.filter(t => t.status !== 'expected' || !engines.includes(t.projectName)
     || !Array.isArray(t.results) || t.results.length !== 1 || t.results[0].status !== 'passed');
@@ -82,18 +87,22 @@ export function parseArgs(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i += 2) {
     const [k, v] = [argv[i], argv[i + 1]];
-    if (!['--stage', '--engine', '--shard', '--expect-digest'].includes(k) || v === undefined || k.slice(2) in opts) usage();
+    if (!['--stage', '--engine', '--shard', '--expect-digest', '--specs'].includes(k) || v === undefined || k.slice(2) in opts) usage();
     opts[k.slice(2)] = v;
   }
   if (!Object.keys(opts).length) return { stage: 'all' };
-  const { stage, engine, shard, 'expect-digest': digest } = opts;
+  const { stage, engine, shard, 'expect-digest': digest, specs } = opts;
   if (!STAGES.includes(stage)) usage();
-  if (stage === 'build') return (engine || shard || digest) ? usage() : { stage };
+  if (stage === 'build') return (engine || shard || digest || specs !== undefined) ? usage() : { stage };
   if (!/^[0-9a-f]{64}$/.test(digest ?? '')) usage();
-  if (stage !== 'browser') return (engine || shard) ? usage() : { stage, digest };
+  if (stage !== 'browser') return (engine || shard || specs !== undefined) ? usage() : { stage, digest };
   const m = /^([1-9]\d?)\/([1-9]\d?)$/.exec(shard ?? '');
   if (!ENGINES.includes(engine) || !m || +m[1] > +m[2]) usage();
-  return { stage, digest, engine, shard: `${m[1]}/${m[2]}` };
+  if (specs === undefined) return { stage, digest, engine, shard: `${m[1]}/${m[2]}` };
+  // A pull request's selection (scripts/ci/select-specs.mjs): distinct spec file names, comma-separated.
+  const list = specs.split(',');
+  if (!list.every(n => SPEC_NAME.test(n)) || new Set(list).size !== list.length) usage();
+  return { stage, digest, engine, shard: `${m[1]}/${m[2]}`, specs: list };
 }
 
 // The build digest of the current output, or null when the source is not clean or the output cannot be read.
@@ -107,7 +116,7 @@ function main() {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const fail = msg => { process.stderr.write(`verify:product: ${msg}\n`); process.exitCode = 1; };
   let args;
-  try { args = parseArgs(process.argv.slice(2)); } catch { return fail('usage: [--stage build | --stage browser --engine <chromium|firefox|webkit> --shard <i>/<n> --expect-digest <sha256> | --stage upstream --expect-digest <sha256> | --stage evidence --expect-digest <sha256>]'); }
+  try { args = parseArgs(process.argv.slice(2)); } catch { return fail('usage: [--stage build | --stage browser --engine <chromium|firefox|webkit> --shard <i>/<n> --expect-digest <sha256> [--specs <a.spec.mjs,...>] | --stage upstream --expect-digest <sha256> | --stage evidence --expect-digest <sha256>]'); }
   const { stage } = args;
   const engines = stage === 'browser' ? [args.engine] : ENGINES;
   const ignored = spawnSync('git', ['-C', root, 'check-ignore', '-q', '--', '.airig/product/evidence'], { stdio: 'pipe' });
@@ -201,10 +210,12 @@ function main() {
       }
     }
 
+    // A selection names existing spec files only.
+    if (args.specs && !args.specs.every(n => existsSync(path.join(root, PRODUCT_TESTS, n)))) return fail('blocked (a selected spec does not exist)');
     const reportFile = path.join(scratch, 'report.json');
     const ok = step('browser-tests', ['exec', 'playwright', 'test', '-c', 'tests/product/playwright.config.mjs',
       ...engines.map(e => `--project=${e}`), ...(args.shard ? [`--shard=${args.shard}`] : []), '--reporter=json', '--output', path.join(scratch, 'artifacts')],
-    { PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile, SUBSTANCE_PRODUCT_OUT: scratch }, 30 * 60 * 1000);
+    { PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile, SUBSTANCE_PRODUCT_OUT: scratch, SUBSTANCE_PRODUCT_SPECS: args.specs?.join(',') ?? '' }, 30 * 60 * 1000);
     // Public, bounded and redacted; the raw log stays in ignored scratch.
     const publish = () => {
       try {
@@ -215,7 +226,7 @@ function main() {
     if (!ok) { publish(); return fail('blocked'); }
     if (!existsSync(reportFile) || statSync(reportFile).mtimeMs < startedAt) return fail('missing or stale report');
     let result;
-    try { result = evaluateReport(JSON.parse(readFileSync(reportFile, 'utf8')), { startedAt, engines }); } catch { return fail('malformed report'); }
+    try { result = evaluateReport(JSON.parse(readFileSync(reportFile, 'utf8')), { startedAt, engines, specs: args.specs }); } catch { return fail('malformed report'); }
     const c = result.counts;
     if (c) {
       process.stdout.write(`verify:product: tests ${c.total}, passed ${c.passed}, failed ${c.failed}, flaky ${c.flaky}, skipped ${c.skipped}\n`);

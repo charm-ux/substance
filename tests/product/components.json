@@ -1,0 +1,16 @@
+{
+  "button": ["button"],
+  "checkbox": ["checkbox"],
+  "chip": ["chips", "icon/icon", "textfield/outlined-text-field"],
+  "divider": ["divider"],
+  "field": ["field"],
+  "focus-ring": ["focus"],
+  "icon": ["icon"],
+  "list": ["list", "divider/divider", "icon/icon", "labs/item/item"],
+  "menu": ["menu", "button/filled-button", "divider/divider", "icon/icon"],
+  "progress": ["progress"],
+  "radio": ["radio", "labs/behaviors/element-internals"],
+  "select": ["select"],
+  "switch": ["switch"],
+  "text-field": ["textfield"]
+}

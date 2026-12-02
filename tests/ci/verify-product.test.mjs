@@ -396,6 +396,38 @@ esac
     ]) assert.throws(() => parseArgs(bad), /usage/, bad.join(' '));
   });
 
+  // A pull request's selection (scripts/ci/select-specs.mjs): browser stage only, distinct spec file names.
+  test('stage arguments: --specs is a browser stage\'s list of distinct spec file names', async () => {
+    const d = 'a'.repeat(64);
+    const browser = ['--stage', 'browser', '--engine', 'webkit', '--shard', '2/3', '--expect-digest', d];
+    assert.deepEqual(parseArgs([...browser, '--specs', 'button.api.spec.mjs,docs-site.spec.mjs']),
+      { stage: 'browser', digest: d, engine: 'webkit', shard: '2/3', specs: ['button.api.spec.mjs', 'docs-site.spec.mjs'] });
+    assert.deepEqual(parseArgs([...browser, '--specs', 'x.spec.mjs']).specs, ['x.spec.mjs']);
+    for (const specs of ['', ',', 'a.spec.mjs,', 'a.spec.mjs,a.spec.mjs', '../a.spec.mjs', 'support/a.spec.mjs', 'A.spec.mjs', 'a.spec.js',
+      'a.test.mjs', '*.spec.mjs', 'a.spec.mjs b.spec.mjs', '.spec.mjs']) {
+      assert.throws(() => parseArgs([...browser, '--specs', specs]), /usage/, specs);
+    }
+    for (const other of [['--stage', 'build'], ['--stage', 'upstream', '--expect-digest', d], ['--stage', 'evidence', '--expect-digest', d], []]) {
+      assert.throws(() => parseArgs([...other, '--specs', 'a.spec.mjs']), /usage/, other.join(' '));
+    }
+    assert.throws(() => parseArgs([...browser, '--specs', 'a.spec.mjs', '--specs', 'b.spec.mjs']), /usage/);
+  });
+
+  test('a selection\'s report may hold only tests of the selected spec files', async () => {
+    const of = (...files) => ({ ...mk(0), stats: { ...mk(0).stats, expected: files.length },
+      suites: [{ specs: files.map(file => ({ file, tests: [{ projectName: 'webkit', status: 'expected', results: [{ status: 'passed' }] }] })) }] });
+    const eight = f => Array.from({ length: 8 }, (_, i) => f(i));
+    const specs = ['a.spec.mjs', 'b.spec.mjs'];
+    assert.equal(evaluateReport(of(...eight(i => specs[i % 2])), { startedAt, engines: ['webkit'], specs }).ok, true);
+    assert.equal(evaluateReport(of(...eight(() => 'a.spec.mjs')), { startedAt, engines: ['webkit'], specs }).ok, true);
+    for (const outside of ['c.spec.mjs', 'sub/a.spec.mjs', undefined]) {
+      const r = evaluateReport(of(...eight(i => (i === 3 ? outside : 'a.spec.mjs'))), { startedAt, engines: ['webkit'], specs });
+      assert.deepEqual([r.ok, r.reason], [false, 'tests outside the selected specs'], String(outside));
+    }
+    // Without a selection the file names are not checked.
+    assert.equal(evaluateReport(of(...eight(() => 'c.spec.mjs')), { startedAt, engines: ['webkit'] }).ok, true);
+  });
+
   test('a shard report counts only its own engine; a test of another engine fails it', async () => {
     const one = (n, engine = 'webkit') => ({ ...mk(0), stats: { ...mk(0).stats, expected: n },
       suites: [{ specs: Array.from({ length: n }, () => ({ tests: [{ projectName: engine, status: 'expected', results: [{ status: 'passed' }] }] })) }] });
@@ -441,6 +473,36 @@ esac
       assert.throws(() => readFileSync(path.join(dir, 'calls.log')), /ENOENT/, 'the evidence stage runs nothing');
       const ev = JSON.parse(readFileSync(path.join(dir, EVIDENCE), 'utf8'));
       assert.deepEqual([ev.status, ev.files.map(f => f.rel)], ['passed', ['_litro/app.js', 'index.html']]);
+    } finally { cleanup(dir); }
+  });
+
+  test('CI stages: a shard of a selection runs Playwright on exactly the selected spec files, which must exist', async () => {
+    const specShim = stageShim.replace('echo "browser $*" >> calls.log', 'echo "browser $* specs=[$SUBSTANCE_PRODUCT_SPECS]" >> calls.log')
+      .replace('t.map(x=>({tests:[x]}))', 't.map(x=>({file:process.env.REPORT_FILE||process.env.SUBSTANCE_PRODUCT_SPECS.split(",")[0],tests:[x]}))');
+    assert.notEqual(specShim, stageShim);
+    const dir = await fixture({ prepare: async d => {
+      stubPlaywright(d);
+      writeFileSync(path.join(d, 'tests/product/other.spec.mjs'), '// another product spec\n');
+      await gitInit(d);
+    }, shim: specShim });
+    try {
+      const digest = DIGEST.exec(await runCli(dir, false, {}, true, ['--stage', 'build']))[1];
+      const shard = ['--stage', 'browser', '--engine', 'webkit', '--shard', '1/2', '--expect-digest', digest];
+      rmSync(path.join(dir, 'calls.log'));
+      assert.match(await runCli(dir, false, {}, true, [...shard, '--specs', 'example.spec.mjs']), /passed \(webkit, shard 1\/2\)/);
+      assert.deepEqual(calls(dir).map(l => l.replace(/ --output \S+/, '')),
+        ['browser exec playwright test -c tests/product/playwright.config.mjs --project=webkit --shard=1/2 --reporter=json specs=[example.spec.mjs]']);
+      // Without --specs the variable is empty, so the config runs every spec, whatever the caller's shell holds.
+      rmSync(path.join(dir, 'calls.log'));
+      await runCli(dir, false, { SUBSTANCE_PRODUCT_SPECS: 'other.spec.mjs', REPORT_FILE: 'example.spec.mjs' }, true, shard);
+      assert.match(calls(dir)[0], / specs=\[\]$/);
+      // A test from a file outside the selection fails the shard.
+      rmSync(path.join(dir, 'calls.log'));
+      assert.match(await runCli(dir, true, { REPORT_FILE: 'other.spec.mjs' }, true, [...shard, '--specs', 'example.spec.mjs']), /blocked \(tests outside the selected specs\)/);
+      // A selected file that does not exist blocks before Playwright runs.
+      rmSync(path.join(dir, 'calls.log'));
+      assert.match(await runCli(dir, true, {}, true, [...shard, '--specs', 'example.spec.mjs,missing.spec.mjs']), /blocked \(a selected spec does not exist\)/);
+      assert.throws(() => readFileSync(path.join(dir, 'calls.log')), /ENOENT/);
     } finally { cleanup(dir); }
   });
 

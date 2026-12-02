@@ -1,0 +1,364 @@
+// scripts/ci/select-specs.mjs (which product specs a pull request's full run needs) and scripts/ci/product-matrix.mjs
+// (the browser matrix for a selection), against the real tree: the component map is closed and exact, the neutral and
+// registration files are read by no product spec, the manifest configuration writes nothing but custom-elements.json,
+// and each rule selects what it should, with every negative selecting every spec.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { ALWAYS, CEM_CONFIG, CEM_IMPORTS, MAP_FILE, NEUTRAL, REGISTRATION, cemWritesOnlyManifest, componentOf, covers, loadedSources,
+  mapAdditions, mapProblems, parseMap, select } from '../../scripts/ci/select-specs.mjs';
+import { FULL, countTests, legs, parseSelection, plan, shardsFor } from '../../scripts/ci/product-matrix.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const read = p => readFileSync(path.join(root, p), 'utf8');
+const map = parseMap(read(MAP_FILE));
+const specs = readdirSync(path.join(root, 'tests/product')).filter(f => f.endsWith('.spec.mjs')).sort();
+const specsOf = (...components) => specs.filter(f => ALWAYS.includes(f) || components.includes(componentOf(f, map)));
+// Each case's changed paths against the real tree; the base is the tree itself unless given.
+const run = (changed, { head = {}, base = {} } = {}) => select({ root, changed: changed.map(c => (typeof c === 'string' ? { path: c, status: 'M' } : c)),
+  readBase: p => (Object.hasOwn(base, p) ? base[p] : read(p)), readHead: p => (Object.hasOwn(head, p) ? head[p] : read(p)) });
+const effect = (changed, options) => { const r = run(changed, options); return r.all ? 'all' : r.specs; };
+
+test('the component map is closed and exact: every spec has one owner, every entry is loaded and exists', () => {
+  for (const f of specs) {
+    const owners = Object.keys(map).filter(c => componentOf(f, map) === c);
+    assert.equal(owners.length + (ALWAYS.includes(f) ? 1 : 0), 1, `${f}: exactly one component or the always set`);
+  }
+  for (const f of ALWAYS) assert.ok(specs.includes(f), `${f} exists`);
+  assert.deepEqual(mapProblems(root, map), []);
+  for (const [c, entries] of Object.entries(map)) {
+    assert.ok(specs.some(f => componentOf(f, map) === c), `${c} has spec files`);
+    const loaded = [...loadedSources(root, map, c)];
+    for (const e of entries) {
+      assert.ok(loaded.some(s => covers(e, s)), `${c}: ${e} is loaded by its specs`);
+      const p = `packages/substance/src/${e}`;
+      assert.ok(e.includes('/') ? existsSync(path.join(root, `${p}.ts`)) : statSync(path.join(root, p)).isDirectory(), `${c}: ${e} exists`);
+    }
+  }
+  // The detection sees each kind of load: a template base, the literal library path, a module and a template-built module.
+  assert.ok(loadedSources(root, map, 'list').has('labs/item/item'));
+  assert.ok(loadedSources(root, map, 'chip').has('textfield/outlined-text-field'));
+  assert.ok([...loadedSources(root, map, 'button')].some(s => s.startsWith('button')));
+  // An entry missing from the map, a spec of no component, or a map that is not the documented shape is a problem.
+  assert.ok(mapProblems(root, { ...map, chip: map.chip.filter(e => e !== 'icon/icon') }).some(p => /^chip: loads icon\/icon/.test(p)));
+  const { icon: _icon, ...withoutIcon } = map;
+  assert.ok(mapProblems(root, withoutIcon).some(p => /^icon\.api\.spec\.mjs: no component/.test(p)));
+  for (const bad of ['', '[]', 'null', '{"x":[]}', '{"X":["x"]}', '{"x":["../x"]}', '{"x":["x","x"]}', '{"x":"x"}', '{"x":[1]}']) {
+    assert.throws(() => parseMap(bad), undefined, bad);
+  }
+});
+
+// Code under tests/product/ (spec, diff, support and fixture modules), the Substance sources and the docs package name no
+// neutral file, no tests/api or tests/upstream path and no manifest in any import or string literal, so no product spec
+// and nothing a product spec loads reads them.
+test('no product spec, source or docs module names a neutral file or the manifest', () => {
+  const skip = new Set(['node_modules', 'dist', 'public', '.litro', '.output']);
+  const walk = d => readdirSync(path.join(root, d)).flatMap(n => {
+    const p = `${d}/${n}`;
+    if (skip.has(n)) return [];
+    return statSync(path.join(root, p)).isDirectory() ? walk(p) : [p];
+  });
+  const files = ['tests/product', 'packages/substance/src', 'packages/docs'].flatMap(walk).filter(f => /\.(?:m?[jt]sx?|cjs)$/.test(f));
+  assert.ok(files.length > 100 && files.some(f => f.startsWith('tests/product/support/')) && files.some(f => f.startsWith('tests/product/fixtures/')));
+  const named = [/events\.json|pending\.json|provenance|custom-elements|\.changeset/, /(?:^|\/)(?:api|upstream)(?:\/|$)/];
+  const found = [];
+  let literals = 0;
+  for (const f of files) {
+    const sf = ts.createSourceFile(f, read(f), ts.ScriptTarget.Latest, true);
+    const visit = node => {
+      if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+        literals++;
+        if (named.some(r => r.test(node.text))) found.push(`${f}: ${node.text}`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  assert.ok(literals > 1000);
+  assert.deepEqual(found, []);
+  // The patterns catch each neutral path and the manifest as a literal would name it.
+  for (const p of ['../api/pending.json', 'tests/upstream/x', '../../provenance.json', './events.json', '.changeset', 'custom-elements.json', 'upstream']) {
+    assert.ok(named.some(r => r.test(p)), p);
+  }
+  for (const p of ['tests/api/pending.json', 'tests/upstream/conformance.test.mjs', 'tests/product/events.json', 'provenance.json', '.changeset/a.md']) {
+    assert.ok(NEUTRAL.some(r => r.test(p)), p);
+  }
+  assert.ok(!NEUTRAL.some(r => r.test('.changeset/config.json')));
+});
+
+// The analyzer, run with the committed configuration on a copy of the package, writes custom-elements.json and nothing
+// else; with a plugin that writes another file the same run sees it, and the static check rejects that configuration.
+test('the manifest configuration writes only custom-elements.json; another output makes it select every spec', () => {
+  const config = read(CEM_CONFIG);
+  const outputs = text => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'substance-cem-'));
+    try {
+      const pkg = path.join(dir, 'pkg');
+      mkdirSync(pkg);
+      mkdirSync(path.join(dir, 'home'));
+      for (const f of ['src', 'package.json', 'tsconfig.json']) cpSync(path.join(root, 'packages/substance', f), path.join(pkg, f), { recursive: true });
+      writeFileSync(path.join(pkg, 'custom-elements-manifest.config.mjs'), text);
+      symlinkSync(path.join(root, 'packages/substance/node_modules'), path.join(pkg, 'node_modules'));
+      const list = d => readdirSync(d, { recursive: true }).filter(f => !f.startsWith('pkg/node_modules')).sort();
+      const before = list(dir);
+      const r = spawnSync(path.join(pkg, 'node_modules/.bin/cem'), ['analyze'], { cwd: pkg, encoding: 'utf8', timeout: 120000,
+        env: { ...process.env, HOME: path.join(dir, 'home'), XDG_CACHE_HOME: path.join(dir, 'home') } });
+      assert.equal(r.status, 0, 'the analyzer runs');
+      return list(dir).filter(f => !before.includes(f));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  assert.deepEqual(outputs(config), ['pkg/custom-elements.json']);
+  assert.equal(cemWritesOnlyManifest(config), true);
+  const imports = [...config.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]).sort();
+  assert.deepEqual(imports, [...CEM_IMPORTS].sort(), 'the allowed imports are exactly the configuration\'s');
+  // A plugin writing another file (as a React-wrapper plugin writes dist/react): the run sees it, the check rejects it.
+  const writer = `import { mkdirSync, writeFileSync } from 'node:fs';\n${config.replace('  plugins: [\n',
+    "  plugins: [\n    { name: 'react', packageLinkPhase() { mkdirSync('dist/react', { recursive: true }); writeFileSync('dist/react/index.js', ''); } },\n")}`;
+  assert.notEqual(writer, config);
+  assert.deepEqual(outputs(writer), ['pkg/custom-elements.json', 'pkg/dist', 'pkg/dist/react', 'pkg/dist/react/index.js']);
+  assert.equal(cemWritesOnlyManifest(writer), false);
+  for (const [label, text] of [
+    ['react wrapper plugin', `import { reactWrapperPlugin } from '@wc-toolkit/react-wrappers';\n${config}`],
+    ['output directory', config.replace('cemSorterPlugin({ hideLogs: true })', "cemSorterPlugin({ hideLogs: true, outdir: 'dist/react' })")],
+    ['file name', config.replace('cemSorterPlugin({ hideLogs: true })', "cemSorterPlugin({ hideLogs: true, fileName: 'x.json' })")],
+    ['inheritance writes', config.replace('hideLogs: true }),\n    coreInheritance()', 'hideLogs: true, usedByPlugin: false }),\n    coreInheritance()')],
+    ['file system', `import * as fs from 'node:fs';\n${config}`],
+    ['aliased require', config.replace('const require = createRequire', 'const load = createRequire')],
+    ['require of a module', `${config}\nrequire('node:fs');\n`],
+    ['dynamic import', `${config}\nawait import('node:fs');\n`],
+    ['process', `${config}\nprocess.stdout.write('');\n`],
+    ['global object', `${config}\nglobalThis.x = 1;\n`],
+    ['syntax error', `${config}\n}`],
+  ]) {
+    assert.notEqual(text, config, label);
+    assert.equal(cemWritesOnlyManifest(text), false, label);
+    assert.equal(effect([CEM_CONFIG], { head: { [CEM_CONFIG]: text } }), 'all', label);
+  }
+  assert.deepEqual(effect([CEM_CONFIG]), specsOf());
+  assert.equal(effect([{ path: CEM_CONFIG, status: 'D' }]), 'all');
+});
+
+test('a component\'s own files select its specs and the always set', () => {
+  assert.deepEqual(effect(['packages/substance/src/button/internal/outlined-button.ts']), specsOf('button'));
+  // The shared button base is also loaded by the menu specs (its filled button): both claim it, so every spec runs.
+  assert.equal(effect(['packages/substance/src/button/internal/button.ts']), 'all');
+  assert.deepEqual(effect(['packages/substance/src/chips/internal/chip.ts', 'tests/product/chip.api.spec.mjs']), specsOf('chip'));
+  assert.deepEqual(effect([{ path: 'packages/substance/src/progress/internal/new-part.ts', status: 'A' }]), 'all', 'an added file nothing reaches');
+  assert.deepEqual(effect(['tests/product/switch.visual.spec.mjs', 'tests/product/switch.diff.mjs']), specsOf('switch'));
+  assert.deepEqual(effect(['tests/product/fixtures/assist-chip-wrong-outline-color.js']), specsOf('chip'));
+  assert.deepEqual(effect(['packages/docs/pages/components/button.ts', 'packages/docs/src/examples/button.ts']), specsOf('button'));
+  // Two components: both are selected.
+  assert.deepEqual(effect(['packages/substance/src/radio/internal/radio.ts', 'packages/substance/src/switch/internal/switch.ts']), specsOf('radio', 'switch'));
+  // A test count of every selection above stays a subset of every spec.
+  assert.ok(specsOf('button').length < specs.length);
+});
+
+test('neutral and registration files select only the always set', () => {
+  const neutral = ['.changeset/substance-x.md', 'tests/api/pending.json', 'tests/api/substance-element.test.mjs', 'tests/upstream/pending.json',
+    'tests/upstream/conformance.test.mjs', 'tests/product/events.json', 'provenance.json'];
+  for (const p of [...neutral, ...REGISTRATION]) assert.deepEqual(effect([p]), specsOf(), p);
+  assert.deepEqual(effect([...neutral, ...REGISTRATION, 'packages/substance/src/switch/internal/switch.ts']), specsOf('switch'));
+  for (const f of ALWAYS) assert.deepEqual(effect([`tests/product/${f}`]), specsOf(), f);
+});
+
+// R1: an added source file under a shared directory counts only when the import graph reaches it from exactly one
+// component; reached by none (an orphan) or by more than one, every spec runs. A modified or deleted shared file always
+// runs every spec.
+test('an added shared source file selects its one importing component; an orphan or a shared import selects every spec', () => {
+  const validator = 'packages/substance/src/labs/behaviors/validators/select-validator.ts';
+  assert.deepEqual(effect([{ path: validator, status: 'A' }]), specsOf('select'));
+  // Imported by the checkbox and the switch: both claim it, never one of them.
+  assert.equal(effect([{ path: 'packages/substance/src/labs/behaviors/validators/checkbox-validator.ts', status: 'A' }]), 'all');
+  assert.equal(effect([{ path: validator, status: 'M' }]), 'all');
+  assert.equal(effect([{ path: validator, status: 'D' }]), 'all');
+  assert.equal(effect([{ path: 'packages/substance/src/labs/behaviors/orphan.ts', status: 'A' }]), 'all', 'orphan');
+  assert.equal(effect([{ path: 'packages/substance/src/internal/orphan.ts', status: 'A' }]), 'all', 'orphan');
+  // labs/item is imported by the list, menu and select specs' sources: never just one of them.
+  const item = 'packages/substance/src/labs/item/item.ts';
+  assert.equal(effect([{ path: item, status: 'A' }]), 'all');
+  const r = run([{ path: item, status: 'A' }]);
+  assert.match(r.reasons.find(x => x.path === item).reason, /claimed by .*list.*menu/);
+  // A non-source file added under a shared directory is shared.
+  assert.equal(effect([{ path: 'packages/substance/src/labs/behaviors/notes.md', status: 'A' }]), 'all');
+});
+
+test('shared, unknown, deleted and unreadable inputs select every spec', () => {
+  for (const p of ['packages/substance/src/internal/substance-element.ts', 'packages/substance/src/testing/harness.ts', 'packages/substance/src/labs/item/item.ts',
+    'packages/substance/src/field/internal/field.ts', 'packages/substance/src/focus/internal/focus-ring.ts', 'inventory/tokens.json',
+    'tests/product/support/serve.mjs', 'tests/product/playwright.config.mjs', 'package.json', 'pnpm-lock.yaml', 'packages/substance/package.json',
+    'packages/substance/tsconfig.json', '.github/workflows/ci.yml', 'scripts/ci/select-specs.mjs', 'scripts/sync.mjs', 'packages/docs/app.ts',
+    'packages/docs/scripts/build-prefixed.mjs', 'packages/docs/pages/components/nothing.ts', '.changeset/config.json', '.nvmrc', 'README.md',
+    'tests/product/fixtures/nobody-uses-this.js', 'tests/product/nothing.api.spec.mjs', 'tests/bootstrap/ci.test.mjs']) {
+    assert.equal(effect([p, 'packages/substance/src/switch/internal/switch.ts']), 'all', p);
+  }
+  assert.equal(effect([{ path: 'packages/substance/src/switch/internal/switch.ts', status: 'D' }]), 'all');
+  assert.equal(effect([]), 'all');
+  // The field sources are reached from four components' specs (docs/contributing.md names them).
+  const field = 'packages/substance/src/field/internal/field.ts';
+  assert.equal(run([field]).reasons[0].reason, "reached from these components' specs: claimed by chip, field, select, text-field");
+  const one = ['packages/substance/src/switch/internal/switch.ts'];
+  for (const text of ['', '{', '[]', JSON.stringify({ ...map, chip: ['chips'] }), JSON.stringify((({ icon: _, ...rest }) => rest)(map))]) {
+    assert.equal(effect(one, { head: { [MAP_FILE]: text } }), 'all', text);
+  }
+  // A map that does not match the tree selects every spec also when the base has the same map.
+  for (const bad of [{ ...map, chip: ['chips'] }, (({ icon: _, ...rest }) => rest)(map)]) {
+    const text = JSON.stringify(bad);
+    assert.equal(effect(one, { head: { [MAP_FILE]: text }, base: { [MAP_FILE]: text } }), 'all');
+    assert.match(run(one, { head: { [MAP_FILE]: text }, base: { [MAP_FILE]: text } }).reasons.at(-1).reason, /^the component map does not match the specs/);
+  }
+});
+
+test('the visual tolerances select the components whose entries changed', () => {
+  const vd = 'tests/product/visual-diff.config.json';
+  const config = JSON.parse(read(vd));
+  const withPage = (page, value) => JSON.stringify({ ...config, pages: { ...config.pages, [page]: value } });
+  assert.deepEqual(effect([vd], { head: { [vd]: withPage('button', { maxDiffPixels: 7 }) } }), specsOf('button'));
+  assert.deepEqual(effect([vd], { base: { [vd]: JSON.stringify({ pages: (({ switch: _, ...rest }) => rest)(config.pages) }) } }), specsOf('switch'), 'a new page');
+  assert.equal(effect([vd], { head: { [vd]: withPage('nothing', { maxDiffPixels: 1 }) } }), 'all', 'a page of no component');
+  assert.equal(effect([vd], { head: { [vd]: JSON.stringify({ ...config, defaults: {} }) } }), 'all', 'another key');
+  assert.equal(effect([vd], { head: { [vd]: '{' } }), 'all');
+  assert.equal(effect([vd]), 'all', 'nothing differs: claimed by no component');
+  assert.equal(effect([vd], { head: { [vd]: withPage('button', 1) }, base: { [vd]: withPage('chip', 1) } }), 'all', 'two pages');
+});
+
+// The map is data in the head, so a pull request could narrow its own selection by editing it. The head's map may only
+// add entries to the base's: any change to an entry the base has selects every spec, and a component new to the map may
+// claim only what is new in the change (added files, its own new entries), never a file the base already has.
+test('the map may only grow: an edited, reordered or removed base entry, or a new entry claiming a base file, selects every spec', () => {
+  const { progress: _p, ...withoutProgress } = map;
+  const base = { [MAP_FILE]: JSON.stringify(withoutProgress) };
+  // Adding only a new component (here progress, as if new): its added spec, diff, source and docs files, its new entry
+  // and its new tolerance page select it, with the registration and neutral files it touches.
+  const vd = 'tests/product/visual-diff.config.json';
+  const config = JSON.parse(read(vd));
+  const add = p => ({ path: p, status: 'A' });
+  const progressFiles = [...specs.filter(f => f.startsWith('progress.')), 'progress.diff.mjs'].map(f => add(`tests/product/${f}`));
+  const sources = ['packages/substance/src/progress/internal/progress.ts', 'packages/substance/src/progress/circular-progress.ts'].map(add);
+  const newComponent = [...progressFiles, ...sources, add('packages/docs/pages/components/progress.ts'), add('packages/docs/src/examples/progress.ts'),
+    MAP_FILE, vd, 'packages/substance/src/all.ts', 'tests/upstream/pending.json', add('.changeset/substance-progress.md')];
+  const withProgressPage = JSON.stringify({ pages: { ...config.pages, progress: { maxDiffPixels: 2, reason: 'r' } } });
+  const withoutProgressPage = JSON.stringify({ pages: (({ progress: _q, ...rest }) => rest)(config.pages) });
+  assert.deepEqual(effect(newComponent, { base: { ...base, [vd]: withoutProgressPage }, head: { [vd]: withProgressPage } }), specsOf('progress'));
+  assert.deepEqual(effect([MAP_FILE], { base }), specsOf('progress'), 'only the new entry');
+  assert.deepEqual(effect([MAP_FILE, add('packages/substance/src/progress/internal/progress.ts')], { base }), specsOf('progress'));
+  // The new entry claims files the base has: every spec.
+  for (const p of ['packages/substance/src/progress/internal/progress.ts', 'tests/product/progress.api.spec.mjs', 'packages/docs/pages/components/progress.ts']) {
+    assert.equal(effect([MAP_FILE, p], { base }), 'all', p);
+    assert.match(run([MAP_FILE, p], { base }).reasons.at(-1).reason, /claimed by progress, new to the map, but in the base$/);
+  }
+  assert.equal(effect([MAP_FILE, vd], { base: { ...base, [vd]: JSON.stringify({ pages: { ...config.pages, progress: { maxDiffPixels: 1, reason: 'r' } } }) },
+    head: { [vd]: withProgressPage } }), 'all', 'a tolerance page the base has');
+  assert.equal(effect([MAP_FILE, vd], { base, head: { [vd]: '{' } }), 'all');
+  // An existing component's files still select it next to a new one; an existing component never needs fresh files.
+  assert.deepEqual(effect([MAP_FILE, ...sources, 'packages/substance/src/switch/internal/switch.ts'], { base }), specsOf('progress', 'switch'));
+  // Any change to the base's entries: every spec, whatever else changed.
+  const variants = {
+    'an edited entry': { ...map, switch: ['switch', 'divider'] },
+    'an entry with its sources reordered': { ...map, list: [...map.list].reverse() },
+    'a removed entry': { ...map, gone: ['gone'] },
+    'reordered keys': Object.fromEntries(Object.entries(map).reverse()),
+  };
+  for (const [label, baseMap] of Object.entries(variants)) {
+    assert.notEqual(JSON.stringify(baseMap), JSON.stringify(map), label);
+    assert.equal(effect([MAP_FILE], { base: { [MAP_FILE]: JSON.stringify(baseMap) } }), 'all', label);
+    assert.equal(effect([MAP_FILE, 'packages/substance/src/switch/internal/switch.ts'], { base: { [MAP_FILE]: JSON.stringify(baseMap) } }), 'all', label);
+    assert.equal(mapAdditions(map, JSON.stringify(baseMap)), null, label);
+  }
+  // Also when the map file is not among the listed paths, and when the base has no readable map.
+  assert.equal(effect(['packages/substance/src/switch/internal/switch.ts'], { base: { [MAP_FILE]: JSON.stringify(variants['an edited entry']) } }), 'all');
+  for (const text of ['', '{', '[]']) assert.equal(effect(['packages/substance/src/switch/internal/switch.ts'], { base: { [MAP_FILE]: text } }), 'all', text);
+  assert.equal(run(['packages/substance/src/switch/internal/switch.ts'], { base: { [MAP_FILE]: '' } }).reasons.at(-1).reason,
+    `${MAP_FILE} changes, reorders or removes an entry of the base's, or the base has none`);
+  // A change of format alone (the same entries) adds nothing and claims nothing: the map file then selects every spec.
+  assert.deepEqual(mapAdditions(map, JSON.stringify(map, null, 4)), []);
+  assert.equal(effect([MAP_FILE], { base: { [MAP_FILE]: JSON.stringify(map, null, 4) } }), 'all');
+  // New keys may sit anywhere among the base's.
+  assert.deepEqual(mapAdditions({ a: ['a'], ...map, z: ['z'] }, JSON.stringify(map)), ['a', 'z']);
+});
+
+// The command line in a scratch repository holding the files the selection reads: a change to one component selects it;
+// anything it cannot read selects every spec. The result goes to --out; the log names each path's effect.
+test('the command line diffs the merge base and writes the selection, or every spec when it cannot', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'substance-select-cli-'));
+  try {
+    for (const d of ['tests/product', 'packages/substance/src', 'packages/docs/src', 'packages/docs/pages']) cpSync(path.join(root, d), path.join(dir, d), { recursive: true });
+    const git = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', `user.email=${['t', 'users.noreply.github.com'].join('@')}`, ...a], { encoding: 'utf8' });
+    git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD').stdout.trim();
+    writeFileSync(path.join(dir, 'packages/substance/src/switch/internal/switch.ts'), `${read('packages/substance/src/switch/internal/switch.ts')}// changed\n`);
+    writeFileSync(path.join(dir, 'provenance.json'), '{}\n');
+    git('add', '-A'); git('commit', '-qm', 'head');
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    const cli = args => {
+      const out = path.join(dir, 'selection.json');
+      rmSync(out, { force: true });
+      const r = spawnSync(process.execPath, [path.join(root, 'scripts/ci/select-specs.mjs'), ...args, '--out', out], { cwd: dir, encoding: 'utf8' });
+      assert.equal(r.status, 0);
+      return { log: r.stdout, selection: JSON.parse(readFileSync(out, 'utf8')) };
+    };
+    const ok = cli(['--base', base, '--head', head]);
+    assert.deepEqual(ok.selection, { all: false, specs: specsOf('switch') });
+    assert.match(ok.log, /^select: packages\/substance\/src\/switch\/internal\/switch\.ts: switch \(reached from these components' specs\)\nselect: provenance\.json: none \(read by no product spec\)\nselect: \d+ specs: /);
+    for (const args of [['--base', base, '--head', base], ['--base', head, '--head', base], ['--base', 'f'.repeat(40), '--head', head],
+      ['--base', base.toUpperCase(), '--head', head], ['--base', base], ['--head', head, '--base', base]]) {
+      assert.deepEqual(cli(args).selection, { all: true }, args.join(' '));
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('product matrix: every spec is twenty legs, Firefox eight and Chromium and WebKit six, named as the jobs are', () => {
+  const all = legs(FULL).include;
+  assert.equal(all.length, 20);
+  assert.deepEqual(all.map(l => `browser (${l.engine}, shard ${l.shard} of ${l.of})`), [
+    ...[1, 2, 3, 4, 5, 6].map(s => `browser (chromium, shard ${s} of 6)`),
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(s => `browser (firefox, shard ${s} of 8)`),
+    ...[1, 2, 3, 4, 5, 6].map(s => `browser (webkit, shard ${s} of 6)`),
+  ]);
+  for (const l of all) assert.deepEqual(Object.keys(l), ['engine', 'shard', 'of']);
+  assert.deepEqual(plan(null, {}), { matrix: legs(FULL), specs: '' });
+  const r = spawnSync(process.execPath, [path.join(root, 'scripts/ci/product-matrix.mjs')], { cwd: root, encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, `matrix=${JSON.stringify(legs(FULL))}\nspecs=\n`);
+  assert.equal(r.stderr, 'product-matrix: every spec; shards chromium 6, firefox 8, webkit 6\n');
+});
+
+test('product matrix: a selection runs no shard longer than a full run\'s, at least one per engine and none below the minimum', () => {
+  assert.equal(shardsFor(17, 5000, 6), 1);
+  assert.equal(shardsFor(900, 5000, 6), 2);
+  assert.equal(shardsFor(834, 5000, 6), 1);
+  assert.equal(shardsFor(835, 5000, 6), 2);
+  assert.equal(shardsFor(4999, 5000, 8), 8);
+  assert.equal(shardsFor(5000, 5000, 6), 6);
+  assert.equal(shardsFor(16, 20, 8), 2, 'never below eight tests a shard');
+  for (const [selected, total] of [[0, 10], [11, 10], [1.5, 10], [-1, 10]]) assert.equal(shardsFor(selected, total, 6), 6);
+  const counts = Object.fromEntries(['chromium', 'firefox', 'webkit'].map(e => [e, { 'a.spec.mjs': 400, 'b.spec.mjs': 4600 }]));
+  const p = plan(['a.spec.mjs'], counts);
+  assert.equal(p.specs, 'a.spec.mjs');
+  assert.deepEqual(p.matrix.include.map(l => `${l.engine} ${l.shard}/${l.of}`), ['chromium 1/1', 'firefox 1/1', 'webkit 1/1']);
+  // Too few tests for one shard: every spec, in the full matrix.
+  assert.deepEqual(plan(['a.spec.mjs'], { ...counts, webkit: { 'a.spec.mjs': 7, 'b.spec.mjs': 4600 } }), { matrix: legs(FULL), specs: '' });
+  const report = { suites: [{ file: 'a.spec.mjs', specs: [{ file: 'a.spec.mjs', tests: [{ projectName: 'webkit' }, { projectName: 'chromium' }] }],
+    suites: [{ specs: [{ file: 'b.spec.mjs', tests: [{ projectName: 'webkit' }] }] }] }] };
+  assert.deepEqual(countTests(report), { chromium: { 'a.spec.mjs': 1 }, firefox: {}, webkit: { 'a.spec.mjs': 1, 'b.spec.mjs': 1 } });
+  assert.throws(() => countTests({ suites: [{ specs: [{ file: 'a.spec.mjs', tests: [{ projectName: 'opera' }] }] }] }));
+  assert.throws(() => countTests({ suites: [{ specs: [{ tests: [{ projectName: 'webkit' }] }] }] }));
+  // A selection is used only when it is a valid partial selection of existing specs with the always set.
+  const existing = ['a.spec.mjs', 'b.spec.mjs', ...ALWAYS];
+  const good = { all: false, specs: ['a.spec.mjs', ...ALWAYS] };
+  assert.deepEqual(parseSelection(JSON.stringify(good), existing), [...good.specs].sort());
+  // An always-run spec that does not exist (yet) is not required.
+  const fewer = existing.filter(n => n !== ALWAYS[0]);
+  assert.deepEqual(parseSelection(JSON.stringify({ all: false, specs: ['a.spec.mjs', ...ALWAYS.slice(1)] }), fewer), ['a.spec.mjs', ...ALWAYS.slice(1)].sort());
+  assert.equal(parseSelection(JSON.stringify({ all: false, specs: ['a.spec.mjs', ...ALWAYS.slice(2)] }), existing), null);
+  for (const bad of ['', '{', 'null', JSON.stringify({ all: true }), JSON.stringify({ ...good, all: 'false' }), JSON.stringify({ ...good, extra: 1 }),
+    JSON.stringify({ all: false, specs: [] }), JSON.stringify({ all: false, specs: ['a.spec.mjs'] }), JSON.stringify({ all: false, specs: existing }),
+    JSON.stringify({ all: false, specs: ['c.spec.mjs', ...ALWAYS] }), JSON.stringify({ all: false, specs: ['a.spec.mjs', 'a.spec.mjs', ...ALWAYS] }),
+    JSON.stringify({ all: false, specs: ['../a.spec.mjs', ...ALWAYS] }), JSON.stringify({ all: false, specs: 'a.spec.mjs' })]) {
+    assert.equal(parseSelection(bad, existing), null, bad);
+  }
+});

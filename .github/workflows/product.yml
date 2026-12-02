@@ -1,11 +1,14 @@
-# Product verification, called by CI (every PR and push to main) and by Pages (main). The build job builds the library
+# Product verification, called by CI on every full pull request run and every merge group. The build job builds the library
 # and the docs once, scans that output and shares it with the later jobs as a workflow artifact; it also prints the build
 # digest (every file of packages/substance/dist and packages/docs/dist, bound to the commit). Each browser shard (one engine, one
 # Playwright shard) and the upstream gate check that digest on the downloaded output before and after their checks, and
 # nothing rebuilds it. The caller records publication evidence only in a job that needs this whole workflow to succeed.
 # Raw output stays in each runner's ignored .airig/; only fixed status lines and verify:product's bounded, redacted summary
 # are printed. The browser and upstream jobs run in the official Playwright container image pinned by digest, so no job
-# installs system packages or downloads an engine at run time.
+# installs system packages or downloads an engine at run time. A full pull request run passes its base: the browser
+# shards then run only the product specs that can observe the change (scripts/ci/select-specs.mjs, from the base
+# commit), in fewer shards (scripts/ci/product-matrix.mjs). Without a base (the merge queue) every spec runs in every
+# shard, and so does any run whose selection cannot be made; the build and upstream jobs always run in full.
 name: Product
 on:
   workflow_call:
@@ -14,6 +17,11 @@ on:
         description: Commit to verify
         type: string
         required: true
+      base:
+        description: A pull request's base commit, to select the product specs the change can affect; empty runs every spec
+        type: string
+        required: false
+        default: ''
     outputs:
       digest:
         description: Build digest (every file of both dist trees, bound to the commit)
@@ -28,10 +36,23 @@ jobs:
     timeout-minutes: 20
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      matrix: ${{ steps.select.outputs.matrix }}
+      specs: ${{ steps.select.outputs.specs }}
     steps:
+      # Full history: the selection diffs the head against its merge base with the pull request's base.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ inputs.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+      # The selection rules come from the base commit, so a pull request cannot change the rules that select its own
+      # specs. A base without them (or no base) runs every spec.
+      - name: Check out the base's spec selection rules
+        if: ${{ inputs.base != '' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.base }}
+          path: .airig/select-base
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -55,6 +76,19 @@ jobs:
           mkdir -p .airig/ci
           pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
           echo 'install: passed'
+      # Prints each changed path's effect and the selection; any failure or anything unknown runs every spec.
+      - name: Select the product specs and size the browser matrix
+        id: select
+        env:
+          BASE_SHA: ${{ inputs.base }}
+          HEAD_SHA: ${{ inputs.ref }}
+        run: |
+          mkdir -p .airig/ci
+          : > .airig/ci/selection.json
+          if [ -n "$BASE_SHA" ] && [ -f .airig/select-base/scripts/ci/select-specs.mjs ]; then
+            node .airig/select-base/scripts/ci/select-specs.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --out .airig/ci/selection.json || : > .airig/ci/selection.json
+          fi
+          node scripts/ci/product-matrix.mjs .airig/ci/selection.json >> "$GITHUB_OUTPUT"
       - name: Build the library and the docs once
         id: build
         run: |
@@ -91,7 +125,7 @@ jobs:
           retention-days: ${{ github.event_name == 'merge_group' && 7 || 1 }}
 
   browser:
-    name: browser (${{ matrix.engine }}, shard ${{ matrix.shard }} of ${{ matrix.engine == 'firefox' && 8 || 6 }})
+    name: browser (${{ matrix.engine }}, shard ${{ matrix.shard }} of ${{ matrix.of }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -108,26 +142,11 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     strategy:
       fail-fast: false
-      # Firefox runs in eight shards, Chromium and WebKit in six: twenty browser jobs, which fit at once under the
-      # organisation's limit of about twenty concurrent jobs, so a run's wall-clock time is one shard's and no job waits for a
-      # runner (more, shorter shards queued and finished later; fewer, longer ones leave less room under the timeouts). With
-      # 24 tags the slowest shard's test step took about 16 minutes; the shards grow with each tag, so the counts must rise
-      # well before a shard nears Playwright's 28-minute global timeout. Shards are equal runs of tests by count (see
-      # tests/product/playwright.config.mjs), so the token tests are kept close in time (tests/product/support/
-      # token-diff.mjs, stateChunks). The excluded legs are the shards past each engine's count, so every engine still runs
-      # shards 1..N of its own N.
-      matrix:
-        engine: [chromium, firefox, webkit]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-        exclude:
-          - engine: chromium
-            shard: 7
-          - engine: chromium
-            shard: 8
-          - engine: webkit
-            shard: 7
-          - engine: webkit
-            shard: 8
+      # Every engine in shards 1..n of its n: twenty jobs for every spec (Firefox eight, Chromium and WebKit six), fewer for
+      # a pull request's selection, never none (scripts/ci/product-matrix.mjs). Shards are equal runs of tests by count
+      # (see tests/product/playwright.config.mjs), so the token tests are kept close in time (tests/product/support/
+      # token-diff.mjs, stateChunks).
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -168,11 +187,12 @@ jobs:
         timeout-minutes: 35
         env:
           ENGINE: ${{ matrix.engine }}
-          SHARD: ${{ matrix.shard }}/${{ matrix.engine == 'firefox' && 8 || 6 }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.of }}
           DIGEST: ${{ needs.build.outputs.digest }}
+          SPECS: ${{ needs.build.outputs.specs }}
         run: |
           mkdir -p .airig/ci
-          pnpm verify:product --stage browser --engine "$ENGINE" --shard "$SHARD" --expect-digest "$DIGEST" > .airig/ci/product.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/product.log; echo 'product: blocked; private evidence retained'; exit 1; }
+          pnpm verify:product --stage browser --engine "$ENGINE" --shard "$SHARD" --expect-digest "$DIGEST" ${SPECS:+--specs "$SPECS"} > .airig/ci/product.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/product.log; echo 'product: blocked; private evidence retained'; exit 1; }
           echo 'product: passed'
 
   upstream:
