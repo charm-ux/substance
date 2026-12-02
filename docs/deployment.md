@@ -33,8 +33,10 @@ push, schedule, tag or other trigger and no input. A `workflow_run` workflow run
   executes no repository scripts. Deployments are serialized and never cancelled.
 
 CI keeps a merge group run's `product-build` and `pages-build-digest` for seven days (other runs' `product-build` for one
-day), so a manual redeploy works within seven days of the merge that put `main`'s head there; after that, the next merge
-redeploys. On every PR, `ci.yml` runs the same product jobs and site preparation without uploading anything.
+day), so a manual redeploy works within seven days of the merge queue run that tested `main`'s head; after that, the next
+merge redeploys. On every PR, `ci.yml` runs the same build, upstream and site preparation jobs without uploading anything,
+and the browser shards for the product specs the change can affect (docs/contributing.md, "Affected-only product runs");
+a merge group runs every spec.
 
 ## Site preparation (`node scripts/site/prepare.mjs`)
 

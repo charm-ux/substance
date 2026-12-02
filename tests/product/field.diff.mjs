@@ -5,7 +5,7 @@
 // @material/web 2.5.0 (Apache-2.0, Copyright Google LLC) has no docs page for the field; the examples follow its catalog
 // stories (field/demo/stories.ts), and the docs page renders the same module.
 import { tokensFromInventory } from './support/token-diff.mjs';
-import { MATERIAL, SUBSTANCE } from './support/fixtures.mjs';
+import { MATERIAL, substanceUrl } from './support/fixtures.mjs';
 
 export const PAGE = 'field';
 
@@ -13,7 +13,7 @@ export const VARIANTS = ['filled', 'outlined'];
 
 export const entries = {
   material: VARIANTS.map(v => `${MATERIAL}field/${v}-field.js`),
-  substance: VARIANTS.map(v => `${SUBSTANCE}field/${v}-field.js`),
+  substance: substanceUrl(['field/filled-field', 'field/outlined-field']),
 };
 
 // Leading and trailing content (any element works; the catalog uses <md-icon>).
