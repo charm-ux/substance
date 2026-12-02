@@ -363,19 +363,35 @@ async function interact(page, tag, interaction) {
   return async () => { await page.mouse.up(); await page.mouse.move(0, 0); };
 }
 
-// Renders the state, performs its interaction, and snapshots every part without and (when given) with `token: value`;
-// each read holds the interaction throughout (see readInPage).
+// Renders the state and snapshots every part without and (when given) with `token: value`.
+//
+// In a state with an interaction, each snapshot has its own fresh render, and the token is set and settled before the
+// interaction starts: render, set the token, settle, interact, read (readInPage). Nothing changes the layout under a
+// held hover, press or focus, so no engine has a layout change to re-evaluate :hover or :active against while the
+// state is held (WebKit drops :active that way); readInPage's check remains the guard. A state without an interaction
+// is rendered once and read without, then with, the token.
 async function snapshot(page, { tag, parts, markup, dir, interaction, token, value, state, label }) {
-  await render(page, { tag, markup, dir });
-  const end = await interact(page, tag, interaction);
-  try {
-    const at = { tag, parts, interaction, state, label };
+  const at = { tag, parts, interaction, state, label };
+  if (!interaction) {
+    await render(page, { tag, markup, dir });
     const base = await read(page, { ...at, token: null, value: null });
     if (token === null) return { base, withToken: null };
     return { base, withToken: await read(page, { ...at, token, value }) };
-  } finally {
-    await end();
   }
+  const interacted = async (token, value) => {
+    await render(page, { tag, markup, dir });
+    // Sets the token and settles, reading no part (and checking no interaction).
+    if (token !== null) await read(page, { tag, parts: {}, token, value, interaction: null, state, label });
+    const end = await interact(page, tag, interaction);
+    try {
+      return await read(page, { ...at, token, value });
+    } finally {
+      await end();
+    }
+  };
+  const base = await interacted(null, null);
+  if (token === null) return { base, withToken: null };
+  return { base, withToken: await interacted(token, value) };
 }
 
 // Runs one token (or, with token null, only the defaults) in one state on both pages. `pages` holds a reference and a
