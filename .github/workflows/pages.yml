@@ -1,10 +1,12 @@
-# GitHub Pages deployment for the documentation site. It deploys the build output a successful CI run on main produced
-# and tested, and builds and tests nothing again: it starts when CI completes (workflow_run) and goes on only for a
-# successful run of CI's push to main from this repository, or through workflow_dispatch on main as a manual redeploy of
-# the successful CI push run for main's current head. There is no pull-request, schedule or other trigger and no input.
-# `source` resolves that CI run and its commit through the API and checks them again (CI, push, main, this repository,
-# completed with success, the same commit). Every job before `deploy` has read-only permissions. `checks` runs the full
-# history scan and the source verification on that commit. `build` downloads that run's browser-tested build output and
+# GitHub Pages deployment for the documentation site. It deploys the build output CI produced and tested for the commit
+# on main, and builds and tests nothing again. CI tests a commit fully in the merge queue (whose run head is exactly the
+# commit that lands on main) and runs the source checks only on the push to main. Pages starts when CI completes
+# (workflow_run) and goes on only for a successful run of CI's push to main from this repository, or through
+# workflow_dispatch on main as a manual redeploy of main's current head. There is no pull-request, schedule or other
+# trigger and no input. `source` reads the push run again (CI, push, main, this repository, completed with success, the
+# same commit), then resolves the newest successful merge group CI run of this repository's queue into main for that
+# commit and reads it again. Every job before `deploy` has read-only permissions. `checks` runs the full history scan
+# and the source verification on that commit. `build` downloads the merge group run's browser-tested build output and
 # the build digest CI recorded for it, scans the output again, records the tested-bytes evidence (the digest of the
 # downloaded output, bound to the commit, must be the recorded one) and runs the site preparation on those bytes; only
 # while that commit is still main's head does it upload the Pages artifact (if main has moved on, it uploads nothing and
@@ -36,9 +38,11 @@ jobs:
       run: ${{ steps.source.outputs.run }}
       sha: ${{ steps.source.outputs.sha }}
     steps:
-      # The CI run whose output is deployed: the completed run itself, or for a manual redeploy the newest successful CI
-      # push run for main's current head. Either way the run is read again and must be CI's push to main from this
-      # repository, completed with success, for that commit.
+      # The commit is the completed CI push run's (read again: CI's push to main from this repository, completed with
+      # success, for that commit) or, for a manual redeploy, main's current head. CI tests a commit fully in the merge
+      # queue, whose run head is exactly the commit that then lands on main; a push to main runs the source checks only.
+      # So the output deployed is that of the newest merge group CI run of this repository's queue into main for that
+      # commit, read again: completed with success, for that commit.
       - name: Resolve the tested CI run and its commit
         id: source
         env:
@@ -49,26 +53,35 @@ jobs:
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           DISPATCH_SHA: ${{ github.sha }}
         run: |
-          if [ "$EVENT_NAME" = workflow_run ]; then run="$RUN_ID" sha="$RUN_SHA"; else run= sha="$DISPATCH_SHA"; fi
+          if [ "$EVENT_NAME" = workflow_run ]; then sha="$RUN_SHA"; else sha="$DISPATCH_SHA"; fi
           if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo 'source: blocked (no commit)'
             exit 1
           fi
-          if [ "$EVENT_NAME" != workflow_run ]; then
-            run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=$sha&per_page=100" --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .event == "push" and .head_branch == "main" and .head_sha == "'"$sha"'" and .conclusion == "success")] | max_by(.run_number) | .id // empty' 2> "$RUNNER_TEMP/source-list.log") || run=
+          if [ "$EVENT_NAME" = workflow_run ]; then
+            if ! [[ "$RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]; then
+              echo 'source: blocked (no CI push run)'
+              exit 1
+            fi
+            pushed=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "push" and .head_branch == "main" and .head_repository.full_name == "'"$REPO"'" and .status == "completed" and .conclusion == "success") | .head_sha' 2> "$RUNNER_TEMP/source-push.log") || pushed=
+            if [ "$pushed" != "$sha" ]; then
+              echo 'source: blocked (the CI run is not a successful push to main for this commit)'
+              exit 1
+            fi
           fi
+          run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha=$sha&per_page=100" --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .event == "merge_group" and ((.head_branch // "") | startswith("gh-readonly-queue/main/")) and .head_repository.full_name == "'"$REPO"'" and .head_sha == "'"$sha"'" and .conclusion == "success")] | max_by(.run_number) | .id // empty' 2> "$RUNNER_TEMP/source-list.log") || run=
           if ! [[ "$run" =~ ^[1-9][0-9]{0,19}$ ]]; then
-            echo 'source: blocked (no successful CI push run for this commit)'
+            echo 'source: blocked (no successful merge group CI run for this commit)'
             exit 1
           fi
-          checked=$(gh api "repos/$REPO/actions/runs/$run" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "push" and .head_branch == "main" and .head_repository.full_name == "'"$REPO"'" and .status == "completed" and .conclusion == "success") | .head_sha' 2> "$RUNNER_TEMP/source-run.log") || checked=
+          checked=$(gh api "repos/$REPO/actions/runs/$run" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "merge_group" and ((.head_branch // "") | startswith("gh-readonly-queue/main/")) and .head_repository.full_name == "'"$REPO"'" and .head_sha == "'"$sha"'" and .status == "completed" and .conclusion == "success") | .head_sha' 2> "$RUNNER_TEMP/source-run.log") || checked=
           if [ "$checked" != "$sha" ]; then
-            echo 'source: blocked (the CI run is not a successful push to main for this commit)'
+            echo 'source: blocked (the merge group CI run is not a successful run for this commit)'
             exit 1
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "source: CI run $run, commit $sha"
+          echo "source: merge group CI run $run, commit $sha"
 
   checks:
     needs: source
@@ -157,7 +170,7 @@ jobs:
           mkdir -p .airig/ci
           pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
           echo 'install: passed'
-      # The CI run's own artifacts: the build output every product job of that run tested, and the build digest its site
+      # The merge group CI run's own artifacts: the build output every product job of that run tested, and the build digest its site
       # job recorded after the tested-bytes evidence and the site preparation passed on that output.
       - name: Download the browser-tested build output from the CI run
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
