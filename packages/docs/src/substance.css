@@ -1,7 +1,9 @@
 /* Site-wide styles loaded with the Substance runtime (emitted as _litro/substance.css). */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  /* Roboto, the family Material's type tokens name (--md-ref-typeface-brand and -plain), in place of the Google Sans that
+     material-web.dev uses for its own text (not redistributable). Code stays in the system monospace font. */
+  font-family: Roboto, system-ui, sans-serif;
 }
 
 /*
@@ -15,4 +17,19 @@
   font-weight: 100 700;
   font-display: block;
   src: url('../fonts/material-symbols-outlined.woff2') format('woff2');
+}
+
+/*
+ * Roboto (the Latin subset, variable in weight), served by this site: copied from the @fontsource-variable/roboto
+ * devDependency at build time (see THIRD_PARTY_NOTICES.md, which carries its SIL Open Font License text). The unicode-range
+ * is the subset's own; other characters fall back to the next family. The URL is relative to this stylesheet.
+ */
+@font-face {
+  font-family: 'Roboto';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../fonts/roboto-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+    U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
