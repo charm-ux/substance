@@ -1,24 +1,36 @@
 # Deploying the documentation site to GitHub Pages
 
-Status: automatic on push to `main`; manual dispatch is the fallback. Pages must be
+Status: automatic after every successful CI run of a push to `main`; manual dispatch is the fallback. Pages must be
 enabled with the `github-pages` environment restricted to `main` (repository settings, not part of this change).
 
 ## Workflow
 
-`.github/workflows/pages.yml` deploys automatically on every push to `main` (no path filter, so the site always reflects
-`main` and a newly added component page appears at https://charm-ux.github.io/substance/), with a manual `workflow_dispatch`
-on `main` as a fallback. There is no pull-request, schedule, tag or other-branch trigger and no input; both jobs also
-refuse any ref other than `main`, and the `github-pages` environment is restricted to `main`. Every job before `deploy`
-has read-only permissions, checks out the exact pushed or dispatched SHA and installs with the frozen lockfile from the
-public registry. `checks` runs the history scan and `verify:source`. `product` calls `.github/workflows/product.yml`, which
-CI uses too: its build job builds the library and the docs once (the project-site output with `LITRO_BASE_PATH=/substance`),
-scans that output and shares exactly the scanned bytes with the later jobs as a one-day workflow artifact; each engine then runs in
-Playwright shards (Firefox in eight, the others in six; until the first product spec lands each shard checks the shared output and reports 0 specs), and the upstream gate runs in its own job, all on that same output and without rebuilding it (those jobs
-run in the official Playwright container image pinned by digest; `docs/contributing.md`, "Playwright container image"). `build`
-needs both, records the tested-bytes evidence (below) and runs the site preparation on that same output. Only then does it
-upload the Pages artifact. The `deploy` job is the only one with `pages: write` and `id-token: write`; it runs just the
-pinned `actions/deploy-pages` and executes no repository scripts. Deployments are serialized and never cancelled.
-`ci.yml` runs the same product jobs and preparation (no upload) on every PR.
+`.github/workflows/pages.yml` deploys the build output that CI built and tested for a push to `main`; it builds and
+browser-tests nothing again. It starts when CI completes (`workflow_run`) and goes on only for a successful CI run of a
+push to `main` from this repository, so a newly added component page appears at https://charm-ux.github.io/substance/
+once its merge has passed CI on `main`. A manual `workflow_dispatch` on `main` redeploys the successful CI push run for
+`main`'s current head, through the same checks. There is no pull-request, push, schedule, tag or other trigger and no
+input. A `workflow_run` workflow runs on the default branch, so the `github-pages` environment's restriction to `main`
+still holds.
+
+- `source` (`actions: read` only) resolves the CI run (the completed run itself, or for a dispatch the newest successful
+  CI push run for `main`'s head) and reads it again through the API: it must be CI's push to `main` from this repository,
+  completed with success, for that commit. Every later job checks out exactly that commit.
+- `checks` runs the full history scan and `verify:source` on that commit.
+- `build` (`contents: read` and `actions: read`) downloads from that CI run the `product-build` output every product job
+  of the run tested, and `pages-build-digest`, the build digest CI's `site` job recorded after the tested-bytes evidence
+  and the site preparation passed on that output. The digest binds every file to the commit, so the downloaded output
+  must have the recorded digest on this checkout: the build output scan (`scripts/ci/scan-build-output.mjs`: privacy
+  rules, the pinned Gitleaks engine, the pinned icon font) and `verify:product --stage evidence` both check it, and the
+  site preparation then runs on those bytes. Only if that commit is still `main`'s head (`git ls-remote`) does it upload
+  the Pages artifact. If `main` has moved on, nothing is uploaded or deployed, and the newer commit's run deploys after
+  its own CI succeeds, so a stale site never replaces a newer one.
+- `deploy` is the only job with `pages: write` and `id-token: write`; it runs just the pinned `actions/deploy-pages` and
+  executes no repository scripts. Deployments are serialized and never cancelled.
+
+CI keeps both artifacts for one day, so a manual redeploy works only within that retention, while the CI push run for
+`main`'s head still has its artifacts. Otherwise re-run CI on `main` (a re-run of that CI push run); when it succeeds, it
+starts Pages again. On every PR, `ci.yml` runs the same product jobs and site preparation without uploading anything.
 
 ## Site preparation (`node scripts/site/prepare.mjs`)
 

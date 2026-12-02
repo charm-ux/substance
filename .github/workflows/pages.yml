@@ -1,17 +1,22 @@
-# GitHub Pages deployment for the documentation site. Runs on every push to main (so the site always reflects main) and
-# through workflow_dispatch from main as a manual fallback: there is no pull-request or other trigger. Everything that can
-# fail runs with read-only permissions: `checks` (history scan and source verification), `product` (product.yml: one build,
-# every engine in its shards (Firefox eight, the others six) and the upstream gate, all on that one output) and
-# `build`, which needs both, records the tested-bytes evidence for the output the product jobs checked, runs the site
-# preparation check and only then uploads the Pages artifact. Preparation stages only the exact output that was
-# browser-tested; the output is never rebuilt after verification. The `deploy` job holds the only write/OIDC permissions
-# and runs nothing but the pinned deployment action.
+# GitHub Pages deployment for the documentation site. It deploys the build output a successful CI run on main produced
+# and tested, and builds and tests nothing again: it starts when CI completes (workflow_run) and goes on only for a
+# successful run of CI's push to main from this repository, or through workflow_dispatch on main as a manual redeploy of
+# the successful CI push run for main's current head. There is no pull-request, schedule or other trigger and no input.
+# `source` resolves that CI run and its commit through the API and checks them again (CI, push, main, this repository,
+# completed with success, the same commit). Every job before `deploy` has read-only permissions. `checks` runs the full
+# history scan and the source verification on that commit. `build` downloads that run's browser-tested build output and
+# the build digest CI recorded for it, scans the output again, records the tested-bytes evidence (the digest of the
+# downloaded output, bound to the commit, must be the recorded one) and runs the site preparation on those bytes; only
+# while that commit is still main's head does it upload the Pages artifact (if main has moved on, it uploads nothing and
+# the newer commit's run deploys). The `deploy` job holds the only write/OIDC permissions and runs nothing but the pinned
+# deployment action.
 # The first real deployment needs explicit owner approval (see docs/deployment.md).
 name: Pages
 on:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
@@ -21,8 +26,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    if: ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.source.outputs.run }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      # The CI run whose output is deployed: the completed run itself, or for a manual redeploy the newest successful CI
+      # push run for main's current head. Either way the run is read again and must be CI's push to main from this
+      # repository, completed with success, for that commit.
+      - name: Resolve the tested CI run and its commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = workflow_run ]; then run="$RUN_ID" sha="$RUN_SHA"; else run= sha="$DISPATCH_SHA"; fi
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'source: blocked (no commit)'
+            exit 1
+          fi
+          if [ "$EVENT_NAME" != workflow_run ]; then
+            run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=$sha&per_page=100" --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .event == "push" and .head_branch == "main" and .head_sha == "'"$sha"'" and .conclusion == "success")] | max_by(.run_number) | .id // empty' 2> "$RUNNER_TEMP/source-list.log") || run=
+          fi
+          if ! [[ "$run" =~ ^[1-9][0-9]{0,19}$ ]]; then
+            echo 'source: blocked (no successful CI push run for this commit)'
+            exit 1
+          fi
+          checked=$(gh api "repos/$REPO/actions/runs/$run" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "push" and .head_branch == "main" and .head_repository.full_name == "'"$REPO"'" and .status == "completed" and .conclusion == "success") | .head_sha' 2> "$RUNNER_TEMP/source-run.log") || checked=
+          if [ "$checked" != "$sha" ]; then
+            echo 'source: blocked (the CI run is not a successful push to main for this commit)'
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "source: CI run $run, commit $sha"
+
   checks:
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -30,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -72,25 +121,19 @@ jobs:
           pnpm verify:source > .airig/ci/verify.log 2>&1 || { echo 'verify: blocked; private evidence retained'; exit 1; }
           echo 'verify: passed'
 
-  product:
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/product.yml
-    with:
-      ref: ${{ github.sha }}
-
   build:
-    needs: [checks, product]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    needs: [source, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+      actions: read
+    outputs:
+      current: ${{ steps.current.outputs.current }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -114,17 +157,34 @@ jobs:
           mkdir -p .airig/ci
           pnpm install --frozen-lockfile --prefer-offline --registry=https://registry.npmjs.org/ > .airig/ci/install.log 2>&1 || { echo 'install: blocked; private evidence retained'; exit 1; }
           echo 'install: passed'
-      - name: Download the browser-tested build output
+      # The CI run's own artifacts: the build output every product job of that run tested, and the build digest its site
+      # job recorded after the tested-bytes evidence and the site preparation passed on that output.
+      - name: Download the browser-tested build output from the CI run
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: product-build
           path: packages
-      - name: Record the tested-bytes evidence (every product job passed on this output)
-        env:
-          DIGEST: ${{ needs.product.outputs.digest }}
+          run-id: ${{ needs.source.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Download the build digest the CI run recorded
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pages-build-digest
+          path: .airig/ci/pages-build-digest
+          run-id: ${{ needs.source.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Read the recorded build digest
+        id: digest
         run: |
-          pnpm verify:product --stage evidence --expect-digest "$DIGEST" > .airig/ci/evidence.log 2>&1 || { awk '/^verify:product: / && n++ < 20 { print substr($0, 1, 300) }' .airig/ci/evidence.log; echo 'evidence: blocked; private evidence retained'; exit 1; }
-          echo 'evidence: passed'
+          file=.airig/ci/pages-build-digest/build-digest.txt
+          digest=
+          if [ -f "$file" ] && [ ! -L "$file" ] && [ "$(wc -c < "$file")" -eq 65 ]; then digest=$(head -n 1 "$file"); fi
+          if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'digest: blocked (no valid recorded build digest)'
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "digest: recorded $digest"
       # Caches only the pinned archive the installer keeps after verifying it; the installer re-verifies a restored archive
       # against the pinned SHA-256 before extracting anything (wrong bytes fail closed) and downloads only on a miss.
       - name: Cache the pinned Gitleaks archive
@@ -133,9 +193,43 @@ jobs:
           path: .airig/tools/gitleaks/8.30.1/archives
           key: gitleaks-8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
       - run: node scripts/security/gitleaks.mjs install
+      # The downloaded output must have the recorded digest on this commit (the digest binds every file to the source
+      # commit), and every byte is scanned again with the privacy rules, the pinned Gitleaks engine and the pinned font.
+      - name: Scan the downloaded build output
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: node scripts/ci/scan-build-output.mjs --expect-digest "$DIGEST"
+      - name: Record the tested-bytes evidence (every product job of the CI run passed on this output)
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          pnpm verify:product --stage evidence --expect-digest "$DIGEST" > .airig/ci/evidence.log 2>&1 || { awk '/^verify:product: / && n++ < 20 { print substr($0, 1, 300) }' .airig/ci/evidence.log; echo 'evidence: blocked; private evidence retained'; exit 1; }
+          echo 'evidence: passed'
       - name: Site preparation, notices and scans
-        run: node scripts/site/prepare.mjs --base /substance --out .airig/site/run --expect-sha "$GITHUB_SHA"
+        env:
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+        run: node scripts/site/prepare.mjs --base /substance --out .airig/site/run --expect-sha "$SOURCE_SHA"
+      # A stale site never wins: only the run for main's current head uploads. If main has moved on, nothing is uploaded or
+      # deployed, and the newer commit's run (after its own CI succeeds) deploys instead.
+      - name: Deploy only while the commit is main's head
+        id: current
+        env:
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          main=$(git ls-remote origin refs/heads/main | cut -f1) || main=
+          if ! [[ "$main" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'current: blocked (main could not be read)'
+            exit 1
+          fi
+          if [ "$main" = "$SOURCE_SHA" ]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+            echo 'current: the commit is the head of main; uploading'
+          else
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+            echo 'current: main has moved on; nothing is uploaded, the newer run deploys'
+          fi
       - name: Upload the prepared site as the Pages artifact
+        if: ${{ steps.current.outputs.current == 'true' }}
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
           path: .airig/site/run/site
@@ -143,7 +237,7 @@ jobs:
 
   deploy:
     needs: build
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ needs.build.outputs.current == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
