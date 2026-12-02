@@ -7,6 +7,19 @@ import { createHarnessHandler, googleFontsCss, ORIGIN } from './serve.mjs';
 export const MATERIAL = '/lib/material/';
 export const SUBSTANCE = '/lib/substance/';
 
+// The one way a product spec or diff module names a Substance module: `substanceUrl('divider/divider')` is
+// '/lib/substance/divider/divider.js', and `substanceUrl(['list/list', 'list/list-item'])` the list of both. The argument is
+// a string literal or a literal array of them, written in the call: scripts/ci/select-specs.mjs reads these calls to
+// know what each component's specs load, and any other mention of the library path in tests/product makes it run every
+// spec (fixtures, plain browser modules, import a Substance module only by a literal import).
+export function substanceUrl(modules) {
+  const one = m => {
+    if (typeof m !== 'string' || !/^[a-z][a-z0-9-]*(?:\/[a-z0-9][a-z0-9.-]*)+$/.test(m)) throw new Error(`substanceUrl: not a module path: ${m}`);
+    return `${SUBSTANCE}${m}.js`;
+  };
+  return Array.isArray(modules) ? modules.map(one) : one(modules);
+}
+
 // Google Fonts, as the docs examples link it, is answered by support/serve.mjs's googleFontsCss (the pinned font for
 // Material Symbols Outlined, an empty stylesheet for anything else), and its font files are never fetched. The same answers
 // in both pages, and nothing reaches the network.

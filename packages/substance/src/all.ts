@@ -37,6 +37,9 @@ import './select/filled-select.js';
 import './select/outlined-select.js';
 import './select/select-option.js';
 import './switch/switch.js';
+import './tabs/primary-tab.js';
+import './tabs/secondary-tab.js';
+import './tabs/tabs.js';
 import './textfield/filled-text-field.js';
 import './textfield/outlined-text-field.js';
 
@@ -75,5 +78,8 @@ export * from './select/filled-select.js';
 export * from './select/outlined-select.js';
 export * from './select/select-option.js';
 export * from './switch/switch.js';
+export * from './tabs/primary-tab.js';
+export * from './tabs/secondary-tab.js';
+export * from './tabs/tabs.js';
 export * from './textfield/filled-text-field.js';
 export * from './textfield/outlined-text-field.js';

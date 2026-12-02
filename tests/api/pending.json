@@ -6,14 +6,7 @@
       "FabVariant",
       "MdBrandedFab",
       "MdFab",
-      "MdPrimaryTab",
-      "MdSecondaryTab",
-      "MdSlider",
-      "MdTabs"
-    ],
-    "common.js": [
-      "MdPrimaryTab",
-      "MdTabs"
+      "MdSlider"
     ],
     "fab/branded-fab.js": [
       "FabSize",
@@ -33,19 +26,6 @@
     "slider/slider.js": [
       "MdSlider"
     ],
-    "tabs/harness.js": [
-      "TabHarness",
-      "TabsHarness"
-    ],
-    "tabs/primary-tab.js": [
-      "MdPrimaryTab"
-    ],
-    "tabs/secondary-tab.js": [
-      "MdSecondaryTab"
-    ],
-    "tabs/tabs.js": [
-      "MdTabs"
-    ],
     "typography/md-typescale-styles.cssresult.js": [
       "default",
       "styles"
@@ -57,26 +37,17 @@
   "manifest": [
     "md-branded-fab",
     "md-fab",
-    "md-primary-tab",
-    "md-secondary-tab",
-    "md-slider",
-    "md-tabs"
+    "md-slider"
   ],
   "tokens": [
     "md-branded-fab",
     "md-fab",
-    "md-primary-tab",
-    "md-secondary-tab",
     "md-slider",
-    "md-tabs",
     "typography/md-typescale-styles.js"
   ],
   "docs": [
     "md-branded-fab",
     "md-fab",
-    "md-primary-tab",
-    "md-secondary-tab",
-    "md-slider",
-    "md-tabs"
+    "md-slider"
   ]
 }

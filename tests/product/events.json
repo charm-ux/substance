@@ -272,6 +272,12 @@
         "spec": "tests/product/switch.api.spec.mjs",
         "test": "md-switch dispatches input and change when the user toggles it"
       }
+    },
+    "md-tabs": {
+      "change": {
+        "spec": "tests/product/tabs.api.spec.mjs",
+        "test": "md-tabs dispatches change (bubbling, cancelable, not composed) when a click selects a tab, and not when the active tab is clicked"
+      }
     }
   }
 }

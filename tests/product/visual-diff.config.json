@@ -14,6 +14,7 @@
     "radio": { "maxDiffPixels": 0 },
     "select": { "maxDiffPixels": 0 },
     "switch": { "maxDiffPixels": 0 },
+    "tabs": { "maxDiffPixels": 0 },
     "text-field": { "maxDiffPixels": 0 }
   }
 }
