@@ -16,5 +16,6 @@
   "select": ["select"],
   "slider": ["slider"],
   "switch": ["switch"],
+  "tabs": ["tabs", "icon/icon"],
   "text-field": ["textfield"]
 }

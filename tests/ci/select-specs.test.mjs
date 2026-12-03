@@ -627,6 +627,9 @@ test('the command line diffs the merge base and writes the selection, or every s
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+// The manual full run's scope (every test in every engine) at twenty jobs, in which the plan's rules are tested here; the
+// automated run's token sample and thirteen jobs are tested below, the real job counts in tests/ci/shard-plan.test.mjs.
+const FULL = { fullEngines: true, jobs: 20 };
 // A Playwright list of `perFile` tests in each of these spec files, in every engine, and a durations table giving each
 // engine's tests of a file the same duration (ms[file][engine]).
 const ENGINES3 = ['chromium', 'firefox', 'webkit'];
@@ -640,7 +643,7 @@ test('product matrix: every spec is twenty legs, split between the engines by th
   // each next one to the engine with the longest shards).
   const list = listOf(['a.spec.mjs', 'b.spec.mjs'], 200);
   const table = tableOf({ 'a.spec.mjs': { chromium: 1000, firefox: 2000, webkit: 1500 }, 'b.spec.mjs': { chromium: 1000, firefox: 2000, webkit: 1500 } }, 200);
-  const p = plan(null, list, table);
+  const p = plan(null, list, table, FULL);
   const all = p.matrix.include;
   assert.equal(all.length, 20);
   assert.deepEqual(all.map(l => `browser (${l.engine}, shard ${l.shard} of ${l.of})`), [
@@ -662,42 +665,77 @@ test('product matrix: every spec is twenty legs, split between the engines by th
     ['chromium 1/1 c', 'firefox 1/2 f', 'firefox 2/2 f', 'webkit 1/1 w']);
 });
 
+test('product matrix: an automated run is thirteen legs, every test in Chromium and the token sample in Firefox and WebKit', () => {
+  // 200 tests of a.spec.mjs and 200 of b.tokens.spec.mjs: half default comparisons, half per-token tests; one second each.
+  const per = i => i % 2 ? `md-b: --md-b-t${i} has the same effect as in @material/web, in states s${i}` : `md-b: the computed styles equal @material/web's with no token set, in states s${i}`;
+  const list = { suites: [...listOf(['a.spec.mjs'], 200).suites, { title: 'b.tokens.spec.mjs', specs: Array.from({ length: 200 }, (_, i) => ({ file: 'b.tokens.spec.mjs',
+    title: per(i), tests: ENGINES3.map(projectName => ({ projectName })) })) }] };
+  const ids = [...Array.from({ length: 200 }, (_, i) => `a.spec.mjs › t${i}`), ...Array.from({ length: 200 }, (_, i) => `b.tokens.spec.mjs › ${per(i)}`)];
+  // The sample: every default comparison and the per-token test of --md-b-t1 (the first token in code-unit order).
+  const sample = ids.filter(id => !id.includes(' has the same effect ') || id.includes(' --md-b-t1 '));
+  assert.equal(sample.length, 301);
+  const table = Object.fromEntries(ids.map(id => [keyOf(id), ENGINES3.map(() => 1000)]));
+  const p = plan(null, list, table);
+  // Chromium's 400 seconds against 301 in each of the others: 5 / 4 / 4 of thirteen jobs (each next job to the engine
+  // whose shards are longest).
+  assert.equal(p.matrix.include.length, 13);
+  assert.deepEqual(ENGINES3.map(e => p.matrix.include.filter(l => l.engine === e).length), [5, 4, 4]);
+  const digest = (e, of, n) => digestOf(assign(unitsOf(of, table, e), n).shards);
+  assert.ok(p.matrix.include.filter(l => l.engine === 'chromium').every(l => l.plan === digest('chromium', ids, 5)), 'Chromium: every test');
+  for (const [e, n] of [['firefox', 4], ['webkit', 4]]) assert.ok(p.matrix.include.filter(l => l.engine === e).every(l => l.plan === digest(e, sample, n)), `${e}: the sample`);
+  // The manual full run: every test in every engine, twenty jobs, other digests.
+  const f = plan(null, list, table, FULL);
+  assert.equal(f.matrix.include.length, 20);
+  for (const e of ENGINES3) {
+    const n = f.matrix.include.filter(l => l.engine === e).length;
+    assert.ok(f.matrix.include.filter(l => l.engine === e).every(l => l.plan === digest(e, ids, n)), e);
+  }
+  // A selection of the tokens spec: its 200 tests in Chromium, its 100 default comparisons in the others.
+  const s = plan(['b.tokens.spec.mjs'], list, table);
+  assert.equal(s.specs, 'b.tokens.spec.mjs');
+  const shards = e => s.matrix.include.filter(l => l.engine === e);
+  for (const e of ENGINES3) {
+    const of = (e === 'chromium' ? ids : sample).filter(id => id.startsWith('b.tokens.spec.mjs'));
+    assert.ok(shards(e).every(l => l.plan === digest(e, of, shards(e).length)), e);
+  }
+});
+
 test('product matrix: a selection runs no shard longer than a full run\'s average, at least one per engine and none below the minimum', () => {
   const list = listOf(['a.spec.mjs', 'b.spec.mjs'], 400);
   const even = { chromium: 1000, firefox: 1000, webkit: 1000 };
   // Even engines: 7 / 7 / 6 shards of the 800 tests; a.spec.mjs, half of them, runs in half of each engine's count.
   const table = tableOf({ 'a.spec.mjs': even, 'b.spec.mjs': even }, 400);
-  assert.deepEqual(plan(null, list, table).matrix.include.map(l => l.engine).join(','), [...Array(7).fill('chromium'), ...Array(7).fill('firefox'), ...Array(6).fill('webkit')].join(','));
-  const p = plan(['a.spec.mjs'], list, table);
+  assert.deepEqual(plan(null, list, table, FULL).matrix.include.map(l => l.engine).join(','), [...Array(7).fill('chromium'), ...Array(7).fill('firefox'), ...Array(6).fill('webkit')].join(','));
+  const p = plan(['a.spec.mjs'], list, table, FULL);
   assert.equal(p.specs, 'a.spec.mjs');
   // The unmeasured share is of the run's tests: with only a.spec.mjs measured, half of every spec, none of the selection.
   const onlyA = tableOf({ 'a.spec.mjs': even }, 400);
-  assert.deepEqual(plan(null, list, onlyA).unmeasured, { chromium: 0.5, firefox: 0.5, webkit: 0.5 });
-  assert.deepEqual(plan(['a.spec.mjs'], list, onlyA).unmeasured, { chromium: 0, firefox: 0, webkit: 0 });
+  assert.deepEqual(plan(null, list, onlyA, FULL).unmeasured, { chromium: 0.5, firefox: 0.5, webkit: 0.5 });
+  assert.deepEqual(plan(['a.spec.mjs'], list, onlyA, FULL).unmeasured, { chromium: 0, firefox: 0, webkit: 0 });
   assert.deepEqual(p.unmeasured, { chromium: 0, firefox: 0, webkit: 0 });
   assert.deepEqual(ENGINES3.map(e => p.matrix.include.filter(l => l.engine === e).length), [4, 4, 3]);
   // By time, not count: a.spec.mjs's tests are a tenth of b's, so a tenth of the time runs in one shard per engine.
   const light = tableOf({ 'a.spec.mjs': { chromium: 100, firefox: 100, webkit: 100 }, 'b.spec.mjs': even }, 400);
-  assert.deepEqual(plan(['a.spec.mjs'], list, light).matrix.include.map(l => `${l.engine} ${l.shard}/${l.of}`), ['chromium 1/1', 'firefox 1/1', 'webkit 1/1']);
+  assert.deepEqual(plan(['a.spec.mjs'], list, light, FULL).matrix.include.map(l => `${l.engine} ${l.shard}/${l.of}`), ['chromium 1/1', 'firefox 1/1', 'webkit 1/1']);
   // Never below eight tests a shard: twenty tests of the whole time run in two shards.
   const few = listOf(['a.spec.mjs', 'b.spec.mjs'], 20);
   const heavy = tableOf({ 'a.spec.mjs': { chromium: 900000, firefox: 900000, webkit: 900000 }, 'b.spec.mjs': { chromium: 1, firefox: 1, webkit: 1 } }, 20);
-  assert.deepEqual(ENGINES3.map(e => plan(['a.spec.mjs'], few, heavy).matrix.include.filter(l => l.engine === e).length), [2, 2, 2]);
+  assert.deepEqual(ENGINES3.map(e => plan(['a.spec.mjs'], few, heavy, FULL).matrix.include.filter(l => l.engine === e).length), [2, 2, 2]);
   // Every shard of the assignment, not only the average: one long test among nineteen would leave a shard of one in two
   // shards, so the selection runs in one shard per engine.
   const skewList = { suites: [...listOf(['a.spec.mjs'], 19).suites, ...listOf(['b.spec.mjs'], 981).suites] };
   const skew = Object.fromEntries([...Array.from({ length: 19 }, (_, i) => `a.spec.mjs › t${i}`), ...Array.from({ length: 981 }, (_, i) => `b.spec.mjs › t${i}`)]
     .map(id => [keyOf(id), ENGINES3.map(() => (id === 'a.spec.mjs › t0' ? 45000 : 1))]));
-  const skewed = plan(['a.spec.mjs'], skewList, skew);
+  const skewed = plan(['a.spec.mjs'], skewList, skew, FULL);
   assert.deepEqual(skewed.matrix.include.map(l => `${l.engine} ${l.shard}/${l.of}`), ['chromium 1/1', 'firefox 1/1', 'webkit 1/1']);
   const skewIds = Array.from({ length: 19 }, (_, i) => `a.spec.mjs › t${i}`);
   assert.deepEqual(assign(unitsOf(skewIds, skew, 'chromium'), 2).shards.map(x => x.length), [1, 18], 'two shards would leave one test in one');
   // A full plan with a shard below the minimum fails instead of publishing a job that must fail.
-  assert.throws(() => plan(null, listOf(['a.spec.mjs'], 40), tableOf({ 'a.spec.mjs': even }, 40)), /fewer than 8 tests/);
+  assert.throws(() => plan(null, listOf(['a.spec.mjs'], 40), tableOf({ 'a.spec.mjs': even }, 40), FULL), /fewer than 8 tests/);
   // Too few tests for one shard: every spec, in the full matrix.
   const seven = { suites: [...listOf(['b.spec.mjs'], 400).suites, { title: 'a.spec.mjs', specs: Array.from({ length: 7 }, (_, i) => ({ file: 'a.spec.mjs', title: `t${i}`, tests: ENGINES3.map(projectName => ({ projectName })) })) }] };
-  const full = plan(null, seven, table);
-  assert.deepEqual(plan(['a.spec.mjs'], seven, table), full);
+  const full = plan(null, seven, table, FULL);
+  assert.deepEqual(plan(['a.spec.mjs'], seven, table, FULL), full);
   assert.equal(full.matrix.include.length, 20);
   // A selection is used only when it is a valid partial selection of existing specs with the always set.
   const existing = ['a.spec.mjs', 'b.spec.mjs', ...ALWAYS];

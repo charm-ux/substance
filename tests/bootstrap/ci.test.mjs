@@ -10,6 +10,7 @@ import { IMAGE_BROWSERS_PATH, ImageError, checkImage, imageName, installedPlaywr
 const gate = new URL('../../scripts/ci-gate.mjs', import.meta.url);
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const product = readFileSync(new URL('../../.github/workflows/product.yml', import.meta.url), 'utf8');
+const productFull = readFileSync(new URL('../../.github/workflows/product-full.yml', import.meta.url), 'utf8');
 // The analysis jobs' shared condition: skipped only on a pull request title or body edit.
 const RUN_CONDITION = "${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base }}";
 // The product and site jobs' condition: as above, and never on a push to main, which the merge queue already tested.
@@ -255,7 +256,38 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   assert.ok(at('node scripts/ci/scan-build-output.mjs') < at('actions/upload-artifact@'));
   // The scan checks the build digest and stages exactly the scanned bytes; only that staging tree is uploaded.
   assert.match(build, /env:\n\s+DIGEST: \$\{\{ steps\.build\.outputs\.digest \}\}\n\s+run: node scripts\/ci\/scan-build-output\.mjs --expect-digest "\$DIGEST"\n/);
-  assert.equal([...text.matchAll(/upload-artifact|upload-pages/g)].length, 1, 'only the build job uploads, once');
+  // Three uploads: the build output, and a failed browser or upstream job's sanitized test report.
+  assert.equal([...text.matchAll(/upload-artifact|upload-pages/g)].length, 3);
+  assert.equal([...build.matchAll(/upload-artifact/g)].length, 1, 'the build job uploads once');
+  assert.doesNotMatch(jobOf(text, 'upstream-baseline'), /upload-artifact|failure-report/);
+  // On failure only, after the job's own checks: the sanitizer stages the report (and fails, uploading nothing, when it
+  // withholds it); the upload takes only that staging folder, for one day, under a name unique to the leg and attempt.
+  for (const [body, kind, name] of [[browser, 'product', 'product-report-${{ matrix.engine }}-${{ matrix.shard }}'], [upstream, 'upstream', 'upstream-report']]) {
+    const tail = body.slice(body.indexOf('      - name: Cache the pinned Gitleaks archive'));
+    assert.equal(tail, `      - name: Cache the pinned Gitleaks archive
+        if: \${{ failure() }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .airig/tools/gitleaks/8.30.1/archives
+          key: gitleaks-8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      - run: node scripts/security/gitleaks.mjs install
+        if: \${{ failure() }}
+      - name: Stage the sanitized test report (on failure)
+        id: report
+        if: \${{ failure() }}
+        run: node scripts/ci/failure-report.mjs ${kind} .airig/ci/failure-report
+      - name: Share the sanitized test report (on failure)
+        if: \${{ failure() && steps.report.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${name}-attempt-\${{ github.run_attempt }}
+          path: .airig/ci/failure-report
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+`.replace(/\n$/, body.endsWith('\n') ? '\n' : ''), kind);
+    assert.equal([...body.matchAll(/ if: /g)].length, 4, `${kind}: only the four report steps are conditional`);
+  }
   assert.match(build, /name: product-build\n\s+path: \.airig\/ci\/product-build\n\s+if-no-files-found: error\n\s+include-hidden-files: true\n\s+retention-days: \$\{\{ github\.event_name == 'merge_group' && 7 \|\| 1 \}\}\n/);
   // Seven days for a merge group's output (Pages deploys it, and a manual redeploy can use it that long), one otherwise.
   const retention = /retention-days: \$\{\{ (.*) \}\}/.exec(build)?.[1] ?? '';
@@ -277,6 +309,14 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   assert.match(browser, /SPECS: \$\{\{ needs\.build\.outputs\.specs \}\}\n/);
   assert.match(build, /outputs:\n {6}digest: \$\{\{ steps\.build\.outputs\.digest \}\}\n {6}matrix: \$\{\{ steps\.select\.outputs\.matrix \}\}\n {6}specs: \$\{\{ steps\.select\.outputs\.specs \}\}\n/);
   assert.match(text, /\n {6}base:\n {8}description: [^\n]+\n {8}type: string\n {8}required: false\n {8}default: ''\n/);
+  // The engine scope: the token sample unless the caller (only the manual full run) sets full-engines.
+  assert.match(text, /\n {6}full-engines:\n {8}description: [^\n]+\n {8}type: boolean\n {8}required: false\n {8}default: false\n {4}outputs:\n/);
+  const scopes = [...text.matchAll(/^ {10}FULL: \$\{\{ (.*) \}\}$/gm)].map(m => m[1]);
+  assert.deepEqual(scopes, ["inputs.full-engines && '1' || ''", "inputs.full-engines && '1' || ''"], 'the matrix step and the plan step');
+  assert.equal(evaluate(scopes[0], { inputs: { 'full-engines': true } }), '1');
+  assert.equal(evaluate(scopes[0], { inputs: { 'full-engines': false } }), '');
+  assert.equal(evaluate(scopes[0], { inputs: {} }), '');
+  assert.match(stepRun(build, 'Select the product specs and size the browser matrix'), /\n {10}node scripts\/ci\/product-matrix\.mjs \$\{FULL:\+--full-engines\} \.airig\/ci\/selection\.json >> "\$GITHUB_OUTPUT"\n/);
   // The selection rules come from the base commit's checkout; the head is checked out with full history for the diff.
   assert.match(build, /- uses: actions\/checkout@[a-f0-9]{40}\n {8}with:\n {10}ref: \$\{\{ inputs\.ref \}\}\n {10}persist-credentials: false\n {10}fetch-depth: 0\n/);
   assert.match(build, /- name: Check out the base's spec selection rules\n {8}if: \$\{\{ inputs\.base != '' \}\}\n {8}uses: actions\/checkout@[a-f0-9]{40}\n {8}with:\n {10}ref: \$\{\{ inputs\.base \}\}\n {10}path: \.airig\/select-base\n {10}persist-credentials: false\n/);
@@ -561,7 +601,7 @@ test('the selection step runs every spec unless the base selector selected some,
   const repo = fileURLToPath(new URL('../../', import.meta.url));
   const specs = readdirSync(path.join(repo, 'tests/product')).filter(f => f.endsWith('.spec.mjs'));
   const sha = n => n.repeat(40);
-  const run = ({ base = sha('b'), selector, listing = 'none' } = {}) => {
+  const run = ({ base = sha('b'), selector, listing = 'none', full = '' } = {}) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'substance-select-'));
     try {
       for (const d of ['scripts', 'node_modules']) symlinkSync(path.join(repo, d), path.join(dir, d));
@@ -579,7 +619,7 @@ test('the selection step runs every spec unless the base selector selected some,
         writeFileSync(path.join(dir, '.airig/select-base/scripts/ci/select-specs.mjs'), selector);
       }
       writeFileSync(path.join(dir, 'out.txt'), '');
-      const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, BASE_SHA: base, HEAD_SHA: sha('c'),
+      const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, BASE_SHA: base, HEAD_SHA: sha('c'), FULL: full,
         GITHUB_OUTPUT: path.join(dir, 'out.txt'), PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
       if (listing === 'fails') return { status: r.status, out: readFileSync(path.join(dir, 'out.txt'), 'utf8'), stderr: r.stderr };
       assert.equal(r.status, 0, r.stderr);
@@ -589,8 +629,10 @@ test('the selection step runs every spec unless the base selector selected some,
       return { shards, specs: out.specs, listed };
     } finally { rmSync(dir, { recursive: true, force: true }); }
   };
-  // Every engine's tests take the same time: twenty jobs as 7 / 7 / 6.
-  const full = { chromium: 7, firefox: 7, webkit: 6 };
+  // Every engine's tests take the same time (the fake list names no per-token test, so the sample is every test): an
+  // automated run's thirteen jobs as 5 / 4 / 4, the manual full run's twenty-four (FULL set) as 8 / 8 / 8.
+  const full = { chromium: 5, firefox: 4, webkit: 4 };
+  assert.deepEqual(run({ base: '', full: '1' }), { shards: { chromium: 8, firefox: 8, webkit: 8 }, specs: '', listed: true });
   const writes = text => `import { writeFileSync } from 'node:fs';\nconst a = process.argv;\nwriteFileSync(a[a.indexOf('--out') + 1], ${JSON.stringify(text)});\n`;
   const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
   assert.deepEqual(run({ base: '', selector: writes(partial) }), { shards: full, specs: '', listed: true });
@@ -627,9 +669,11 @@ test('the plan and browser steps pass --specs only for a selection', () => {
       mkdirSync(path.join(dir, 'scripts/ci'), { recursive: true });
       writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\necho "$*" >> "${dir}/pnpm.log"\n`, { mode: 0o755 });
       writeFileSync(path.join(dir, 'scripts/ci/shard-plan.mjs'), `import { appendFileSync } from 'node:fs';\nappendFileSync('plan.log', process.argv.slice(2).join(' ') + '\\n');\nprocess.exitCode = process.env.PLAN_FAILS ? 1 : 0;\n`);
-      const env = { ...process.env, ENGINE: 'webkit', SHARD: '1/2', PLAN: plan, DIGEST: 'a'.repeat(64), SPECS: specs, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` };
+      const env = { ...process.env, ENGINE: 'webkit', SHARD: '1/2', PLAN: plan, DIGEST: 'a'.repeat(64), SPECS: specs, FULL: '', PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` };
       assert.equal(spawnSync('bash', ['-e', '-c', planner], { cwd: dir, encoding: 'utf8', env }).status, 0);
-      assert.equal(readFileSync(path.join(dir, 'plan.log'), 'utf8'), `--engine webkit --shard 1/2 --plan ${plan}${args} --out .airig/ci/shard-tests.txt\n`);
+      assert.equal(spawnSync('bash', ['-e', '-c', planner], { cwd: dir, encoding: 'utf8', env: { ...env, FULL: '1' } }).status, 0);
+      assert.equal(readFileSync(path.join(dir, 'plan.log'), 'utf8'), `--engine webkit --shard 1/2 --plan ${plan}${args} --out .airig/ci/shard-tests.txt\n`
+        + `--full-engines --engine webkit --shard 1/2 --plan ${plan}${args} --out .airig/ci/shard-tests.txt\n`);
       assert.notEqual(spawnSync('bash', ['-e', '-c', planner], { cwd: dir, encoding: 'utf8', env: { ...env, PLAN_FAILS: '1' } }).status, 0);
       const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env });
       assert.equal(r.status, 0);
@@ -979,9 +1023,11 @@ test('every candidate-scope Gitleaks install restores the pinned archive by vers
   assert.equal(dir, `.airig/tools/gitleaks/${gitleaks.GITLEAKS_VERSION}/archives`);
   const key = `gitleaks-${gitleaks.GITLEAKS_VERSION}-linux-x64-${target.archiveSha256}`;
   const escape = value => value.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-  const cached = new RegExp(`- name: Cache the pinned Gitleaks archive\\n {8}uses: actions/cache@[a-f0-9]{40}\\n {8}with:\\n {10}path: ${escape(dir)}\\n {10}key: ${escape(key)}$`);
+  // A failed product browser or upstream job installs it only to scan its test report (on failure, both steps).
+  const onFailure = (name, job) => name === 'product' && (job === 'browser' || job === 'upstream');
+  const cachedStep = failing => new RegExp(`- name: Cache the pinned Gitleaks archive\\n${failing ? ' {8}if: \\$\\{\\{ failure\\(\\) \\}\\}\\n' : ''} {8}uses: actions/cache@[a-f0-9]{40}\\n {8}with:\\n {10}path: ${escape(dir)}\\n {10}key: ${escape(key)}$`);
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  const expected = { ci: ['verify', 'site'], product: ['build'], pages: ['checks', 'build'] };
+  const expected = { ci: ['verify', 'site'], product: ['build', 'browser', 'upstream'], pages: ['checks', 'build'] };
   for (const [name, text] of Object.entries({ ci: workflow, product, pages })) {
     const installs = [];
     for (const job of [...text.replace(/^ {2}#.*\n/gm, '').matchAll(/\n {2}([a-z-]+):\n/g)].map(m => m[1])) {
@@ -996,8 +1042,9 @@ test('every candidate-scope Gitleaks install restores the pinned archive by vers
       steps.forEach((step, i) => {
         if (!/gitleaks\.mjs install/.test(step)) return;
         installs.push(job);
-        assert.match(step, /^\n {6}- run: node scripts\/security\/gitleaks\.mjs install\n?/, `${name} ${job}: the candidate-scope install`);
-        assert.match(steps[i - 1] ?? '', cached, `${name} ${job}: the pinned archive cache directly before the install`);
+        assert.match(step, onFailure(name, job) ? /^\n {6}- run: node scripts\/security\/gitleaks\.mjs install\n {8}if: \$\{\{ failure\(\) \}\}\n?$/
+          : /^\n {6}- run: node scripts\/security\/gitleaks\.mjs install\n?/, `${name} ${job}: the candidate-scope install`);
+        assert.match(steps[i - 1] ?? '', cachedStep(onFailure(name, job)), `${name} ${job}: the pinned archive cache directly before the install`);
         assert.match(body, /^ {4}runs-on: ubuntu-24\.04\n/m, `${name} ${job}: the cache key names the linux-x64 target`);
       });
     }
@@ -1010,11 +1057,24 @@ test('every candidate-scope Gitleaks install restores the pinned archive by vers
   }
 });
 
+// The manual full run (owner decision, option D): started by hand only, on the dispatched ref, one at a time, never
+// cancelling a running one; it reuses product.yml with full-engines set and defines no job of its own, so it can never be
+// the required check, and CI never calls it.
+test('the manual full product run: dispatch only, one at a time, product.yml with every engine in full', () => {
+  const text = productFull;
+  assert.match(text, /\non:\n {2}workflow_dispatch:\n\npermissions:\n {2}contents: read\n\nconcurrency:\n {2}group: product-full\n {2}cancel-in-progress: false\n\njobs:\n {2}product:\n {4}uses: \.\/\.github\/workflows\/product\.yml\n {4}with:\n {6}ref: \$\{\{ github\.sha \}\}\n {6}full-engines: true\n$/);
+  assert.equal([...text.matchAll(/^[a-z-]+:/gm)].map(m => m[0]).join(' '), 'name: on: permissions: concurrency: jobs:');
+  assert.doesNotMatch(text, /inputs:|runs-on|steps:|secrets|: write|pull_request|merge_group|push:|schedule/);
+  // Only the manual run sets full-engines; CI's call does not.
+  assert.doesNotMatch(workflow, /full-engines|product-full/);
+  assert.match(product, /\n {6}full-engines:\n/);
+});
+
 // Covers the committed workflows only: a future PR's workflow changes are protected changes for human review.
 test('the committed workflows request no status or check writes, and only CI defines the required job', () => {
   const dir = new URL('../../.github/workflows/', import.meta.url);
   const files = readdirSync(dir).filter(name => /\.ya?ml$/.test(name)).sort();
-  assert.deepEqual(files, ['ci.yml', 'pages.yml', 'product.yml']);
+  assert.deepEqual(files, ['ci.yml', 'pages.yml', 'product-full.yml', 'product.yml']);
   for (const name of files) {
     const text = readFileSync(new URL(name, dir), 'utf8');
     // `agent-approvals` is a commit status any source may set: no workflow token may be able to set it.

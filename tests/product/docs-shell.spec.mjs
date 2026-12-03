@@ -15,7 +15,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
   '.md': 'text/markdown; charset=utf-8' };
 const KEY = 'substance-docs-theme';
 const COMPONENTS = ['button', 'checkbox', 'chip', 'dialog', 'divider', 'fab', 'field', 'icon', 'icon-button', 'list', 'menu',
-  'progress', 'radio', 'select', 'slider', 'switch', 'text-field'];
+  'progress', 'radio', 'select', 'slider', 'switch', 'tabs', 'text-field'];
 
 // The default scheme, read from the site's own stylesheet (tests/site/docs-scheme.test.mjs pins its source file to a
 // fresh generation from the colour library): the light block, then the dark block under prefers-color-scheme. Read when a

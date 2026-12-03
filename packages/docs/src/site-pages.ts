@@ -33,6 +33,7 @@ export const SECTIONS: SiteSection[] = [
       { path: '/components/select', label: 'Select' },
       { path: '/components/slider', label: 'Sliders' },
       { path: '/components/switch', label: 'Switch' },
+      { path: '/components/tabs', label: 'Tabs' },
       { path: '/components/text-field', label: 'Text field' },
     ],
   },
