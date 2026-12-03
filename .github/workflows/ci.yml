@@ -145,7 +145,8 @@ jobs:
           HEAD_OID: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: node .airig/trusted/scripts/security/git-privacy.mjs policy "$BASE_OID" "$HEAD_OID"
 
-  # Builds once, then every engine in its shards (Firefox eight, the others six) and the upstream gate, each on that same output (product.yml).
+  # Builds once, then every engine in its shards (every test in Chromium, the token sample in Firefox and WebKit) and the
+  # upstream gate, each on that same output (product.yml).
   # Not on a push to main: the merge queue already tested exactly that commit (a merge group run's head is the commit
   # that lands on main), and Pages deploys that run's output (pages.yml). A push to main runs the source checks only.
   # A pull request passes its base, so the browser shards run only the product specs its change can affect; a merge

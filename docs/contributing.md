@@ -401,8 +401,9 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   clipboard permissions, link Tab stops on macOS WebKit); where an engine
   genuinely differs, branch on `browserName` in the test and say why.
   Tests run fully parallel, so none may depend on another test's order or state.
-  CI builds once and runs each engine in shards (twenty jobs, which fit the
-  organisation's concurrent-job limit at once, balanced by measured test
+  CI builds once and runs each engine in shards (thirteen jobs for a pull request
+  or the merge queue, which hold the token tests in full in Chromium only, and
+  twenty-four for the manual full run, see "Engine scope"; balanced by measured test
   duration, see "Shards balanced by measured duration"; a pull request runs
   only its affected specs, in fewer shards, see "Affected-only product runs")
   plus the
@@ -924,21 +925,62 @@ but never lets it land.
   as before. `verify:product --specs` passes the list to Playwright and fails a shard whose report holds a test from
   any other file. The build job's log prints each changed path's effect and the selection.
 
+### Engine scope
+
+Owner decision (option D): the token tests run in full in Chromium only on pull requests and in the merge queue, and in
+Firefox and WebKit as a fixed sample; a manual run covers every engine in full.
+
+- A pull request or merge queue run holds every product test in Chromium. In Firefox and WebKit it holds every test of
+  every spec except the per-token tests of the tokens specs (`tests/product/*.tokens.spec.mjs`): the tests whose title
+  states one token's effect (`<component>: <token> has the same effect as in @material/web …` or `… <token> changes
+  nothing …`), except those of one token per spec, so the token path (set the property, settle, compare the effect)
+  runs in every engine on every run: of the tokens the spec has a `… has the same effect …` test for, the first in
+  code-unit order, with all of its tests (every chunk of states it is tested in). The rest of each tokens spec stays in
+  the sample: its default comparisons (`… with no token set`, in every chunk of states), its inventory checks and its
+  negative controls. The rule is by title only, so the sample is the same in every run (`sampleOf` in
+  `scripts/ci/shard-plan.mjs`); a renamed or added token can change which token a spec's sample holds. Every other spec (API, visual, events, docs
+  site, icon font, token budget) and the upstream gate run in all three engines as before.
+- The manual full run, `.github/workflows/product-full.yml` ("Product (all engines)", Actions → Run workflow, on any
+  branch), holds every test in every engine, as automated runs did before this decision. It calls `product.yml` with
+  `full-engines: true` (no copy of its jobs) in twenty-four browser jobs, more than the organisation's limit of about
+  twenty concurrent jobs, so it runs in waves. It runs only when dispatched, never on a pull request or in the merge
+  queue, and is never a required check. One runs at a time: a later dispatch waits for the running one, and a newer
+  dispatch replaces one still waiting. It takes all of the organisation's concurrent jobs, so start it only when no
+  other full run is queued or running.
+- A token failure found only by the manual run is a real finding: fix it, and add the case to the sample if it is
+  engine-specific (a test in the tokens spec whose title states no single token's effect, such as a negative control
+  or a named regression test, runs in every engine on every pull request).
+
+`tests/ci/shard-plan.test.mjs` tests the sample on the real list: Chromium's set is every test, every tokens spec
+contributes Firefox and WebKit tests but not all of them, every default comparison is kept and so is one for every chunk
+of states (with its subject and moment) that an effect test names, read by the specs' title grammar (a per-token or
+default title outside it fails the test), each tokens spec keeps every per-token test of exactly one token (at least one
+of them an effect test), and every other spec is complete. `tests/bootstrap/ci.test.mjs` tests the manual workflow's
+trigger, concurrency and call.
+
 ### Shards balanced by measured duration
 
-A full run has twenty browser jobs, one wave under the organisation's limit of about twenty concurrent jobs. The unit of
-a shard is a single test, named in a Playwright `--test-list` file by its spec file and title path (`<file> › <describe>
-› <title>`), so every test must be nameable that way: no title holds `›` or leading or trailing spaces, and no title
-path is a prefix of another (`scripts/ci/shard-plan.mjs` fails otherwise).
+An automated run has thirteen browser jobs, one wave under the organisation's limit of about twenty concurrent jobs, and
+the manual full run twenty-four, in waves. Each is the fewest for which every engine's slowest shard, at the observed
+runner spread, is expected within the run's limit on the committed durations: twelve minutes for an automated run,
+eighteen for the manual run (see the annotations below). The unit of a shard is a single test, named in a Playwright
+`--test-list` file by its spec file and title path (`<file> › <describe> › <title>`), so every test must be nameable
+that way: no title holds `›` or leading or trailing spaces, and no title path is a prefix of another
+(`scripts/ci/shard-plan.mjs` fails otherwise).
 
 - `tests/product/durations.json` holds each test's measured duration per engine, keyed by the first 16 hex digits of the
   SHA-256 of its id. A test it does not hold, such as a new one, counts as its engine's median.
-- `scripts/ci/product-matrix.mjs` (the build job) splits the twenty jobs between the engines: one each, then each next
-  one to the engine whose shards are longest, which makes the longest shard as short as twenty jobs allow. It assigns
-  each engine's tests longest first, each to the shard with the least time so far (of equals, the one with fewer tests,
-  then the lowest-numbered, so no shard is empty), and prints each engine's projected slowest shard (its summed durations over the three workers). Above eighteen minutes it
-  also prints a notice annotation (regenerate the durations); above twenty, a warning annotation instead (resize next:
-  add jobs or cut test time). It never changes the job count by itself.
+- `scripts/ci/product-matrix.mjs` (the build job) splits the run's jobs between the engines: one each, then each next
+  one to the engine whose shards are longest, which makes the longest shard as short as that many jobs allow. It assigns
+  each engine's tests of the run's scope longest first, each to the shard with the least time so far (of equals, the
+  one with fewer tests, then the lowest-numbered, so no shard is empty), and prints each engine's projected slowest
+  shard (its summed durations over the three workers). It judges the slowest job to expect: the projection times 1.38,
+  the largest ratio of a shard's time to its projection observed across merge queue runs, where the slowest shards
+  differed from run to run (runner spread, not a wrong duration). In an automated run, above twelve expected minutes it
+  prints a notice annotation (regenerate the durations or add a job, `JOBS`); above twenty, a warning annotation instead
+  (resize now: add jobs or cut test time), before Playwright's 28-minute global timeout. In the manual full run, above
+  eighteen it prints a warning annotation (add a job, `FULL_JOBS`, or cut test time). It never changes the job count by
+  itself.
 - It also prints, per engine, the share of the run's tests the file has no duration for (each counted as the median),
   and a warning annotation above 15% (regenerate the durations).
 - Each matrix leg carries the digest of its engine's whole assignment. The browser job recomputes the assignment
@@ -948,12 +990,15 @@ path is a prefix of another (`scripts/ci/shard-plan.mjs` fails otherwise).
 - Write the durations file only with `node scripts/ci/durations.mjs <report.json>...`, never by hand, from the
   reports of named CI runs (Playwright JSON reports or sanitized failure reports), and name those run ids in the commit
   message. The script takes each test's median passing duration over the reports, keeps the current value for
-  tests they do not measure (none with `--fresh`), and drops tests no longer in Playwright's list.
+  tests they do not measure (none with `--fresh`), and drops tests no longer in Playwright's list. Only the manual full
+  run measures the per-token tests in Firefox and WebKit.
 - A change to the durations file or to `scripts/ci/shard-plan.mjs` runs every spec (see "Affected-only product runs").
 
 `tests/ci/shard-plan.test.mjs` tests the assignment (deterministic for any input order, every test in exactly one shard,
 the median for a missing test), the split, the durations file (the checked-in one round-trips byte for byte through the
-script's writer), the unmeasured-share warning, the slowest-shard notice and warning, and the test list names.
+script's writer), the unmeasured-share warning, the slowest-shard notice and warnings at the runner spread, the test
+list names, and that `JOBS` and `FULL_JOBS` are the fewest that keep the real runs' expected slowest shards within
+twelve and eighteen minutes.
 
 ### Playwright container image
 
