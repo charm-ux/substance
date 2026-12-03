@@ -355,10 +355,13 @@ test('md-tabs auto-activate selects each tab the arrow keys focus, dispatching c
   ], barState);
 });
 
-test('md-tabs arrow keys follow the direction: in a right-to-left bar ArrowLeft moves forward', async ({ openPair }) => {
+test('md-tabs arrow keys follow the direction: in a right-to-left bar ArrowLeft moves forward, and Home and End do not', async ({ openPair }) => {
   await keySteps(openPair, bar('md-primary-tab', ['A', 'B', 'C'], ' dir="rtl"'), 'md-primary-tab', [
     ['ArrowLeft', { index: 0, active: [true, false, false], tabIndex: [-1, 0, -1], focused: 1, seen: [] }],
     ['ArrowRight', { index: 0, active: [true, false, false], tabIndex: [0, -1, -1], focused: 0, seen: [] }],
+    // Home and End do not depend on the direction.
+    ['End', { index: 0, active: [true, false, false], tabIndex: [-1, -1, 0], focused: 2, seen: [] }],
+    ['Home', { index: 0, active: [true, false, false], tabIndex: [0, -1, -1], focused: 0, seen: [] }],
   ], barState);
 });
 
@@ -440,26 +443,41 @@ test('selecting a tab animates the indicator from the previous tab over 250ms, a
   expect(candidate).toEqual(reference);
 });
 
+// Each step waits for the state it produces: md-tabs's own slotchange handler selects the first tab and scrolls to it
+// after the first render, and scrollToTab with no focused tab scrolls instantly once the bar has updated.
 test('md-tabs scrolls an overflowing bar to bring the selected tab into view, as @material/web does', async ({ openPair }) => {
-  await same(openPair, async stage => {
-    stage.innerHTML = `<md-tabs style="width: 200px">${Array.from({ length: 8 }, (_, i) => `<md-primary-tab>Tab number ${i}</md-primary-tab>`).join('')}</md-tabs>`;
-    const tabs = stage.firstElementChild;
-    await tabs.updateComplete;
+  const pages = await openPair(pair);
+  const markup = `<md-tabs style="width: 200px">${Array.from({ length: 8 }, (_, i) => `<md-primary-tab>Tab number ${i}</md-primary-tab>`).join('')}</md-tabs>`;
+  const bar = () => {
+    const tabs = document.querySelector('#stage md-tabs');
     const scroller = tabs.shadowRoot.querySelector('.tabs');
-    const wait = () => new Promise(resolve => setTimeout(resolve, 50));
-    await wait();
-    const out = [scroller.scrollWidth > scroller.clientWidth, scroller.scrollLeft];
-    tabs.activeTabIndex = 7;
-    await tabs.scrollToTab();
-    await wait();
-    out.push(scroller.scrollLeft > 0);
-    await tabs.scrollToTab(tabs.tabs[0]);
-    await wait();
-    out.push(scroller.scrollLeft);
-    await tabs.scrollToTab(document.createElement('md-primary-tab'));
-    out.push(scroller.scrollLeft);
-    return out;
-  }, [true, 0, true, 0, 0]);
+    return { overflows: scroller.scrollWidth > scroller.clientWidth, index: tabs.activeTabIndex, left: scroller.scrollLeft };
+  };
+  const ends = [];
+  for (const [label, page] of [['@material/web', pages.reference], ['Substance', pages.candidate]]) {
+    await stageIn(page, markup);
+    await expect.poll(() => page.evaluate(bar), `${label}: rendered`).toEqual({ overflows: true, index: 0, left: 0 });
+    await page.evaluate(async () => {
+      const tabs = document.querySelector('#stage md-tabs');
+      tabs.activeTabIndex = 7;
+      await tabs.scrollToTab();
+    });
+    await expect.poll(async () => {
+      const { overflows, index, left } = await page.evaluate(bar);
+      return { overflows, index, scrolled: left > 0 };
+    }, `${label}: scrolled to the last tab`).toEqual({ overflows: true, index: 7, scrolled: true });
+    ends.push(await page.evaluate(bar));
+    await page.evaluate(() => document.querySelector('#stage md-tabs').scrollToTab(document.querySelector('#stage md-primary-tab')));
+    await expect.poll(() => page.evaluate(bar), `${label}: scrolled back to the first tab`).toEqual({ overflows: true, index: 7, left: 0 });
+    // A tab outside the bar: the awaited call scrolls nothing.
+    const outside = await page.evaluate(async () => {
+      const tabs = document.querySelector('#stage md-tabs');
+      await tabs.scrollToTab(document.createElement('md-primary-tab'));
+      return tabs.shadowRoot.querySelector('.tabs').scrollLeft;
+    });
+    expect(outside, `${label}: a tab outside the bar`).toBe(0);
+  }
+  expect(ends[1], 'Substance scrolls as far as @material/web').toEqual(ends[0]);
 });
 
 test('the tabs dispatch no event of their own when they connect and first render', async ({ openPair }) => {
