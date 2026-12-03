@@ -90,6 +90,15 @@ function statusTags() {
  *   generator, whose real return type is a Promise or an iterator, an overloaded one, whose callable signatures are its
  *   overloads, one with an untyped or defaulted parameter) is left as the analyzer records it, and the gate then
  *   reports it.
+ * - A member a class declares again (an override, `override getRenderClasses()`, or a `declare` field,
+ *   `declare variant: FabVariant;`): gen-manifest records the class's own declaration, and its subclasses list it as
+ *   theirs; the analyzer's inheritance merges the base's record into it, so the base's privacy replaces the one the
+ *   class states, and a `declare` field takes the base's default and attribute. On every class, a member whose nearest
+ *   declaration in its superclass chain (the class itself first) is one of these gets that declaration's privacy back
+ *   (public when it states none), and, for a `declare` field, loses the default and attribute (and its attribute the
+ *   default copied from the field). A chain that passes through a mixin declaring the name, or leaves the package, is
+ *   left as the analyzer records it, as is a method rebound in the constructor (the rule above), and the gate reports
+ *   any difference that remains.
  */
 function genManifestAlignment() {
   const decoratorsOf = (ts, member) => (ts.canHaveDecorators?.(member) ? ts.getDecorators(member) ?? [] : member.decorators ?? []);
@@ -138,9 +147,63 @@ function genManifestAlignment() {
   // the package link phase restores it on that field and on the copies the analyzer's inheritance made of it.
   const constantNames = new Map();
   const fieldKey = (module, className, name) => `${module}#${className}.${name}`;
+  // The members each class declares again, as written, by module path and class name: member key -> { privacy,
+  // declared } (a `declare` field), for the package link phase to restore after the analyzer's inheritance.
+  const ownDeclarations = new Map();
+  const classKey = (module, className) => `${module}#${className}`;
+  // Restores, on every class, the redeclared members' privacy and `declare` fields (see the rule).
+  const restoreRedeclarations = customElementsManifest => {
+    const classes = new Map();
+    for (const mod of customElementsManifest.modules) {
+      for (const decl of mod.declarations ?? []) if (decl.kind === 'class' || decl.kind === 'mixin') classes.set(classKey(mod.path, decl.name), decl);
+    }
+    // A reference's module path as the manifest's modules name it: `/src/a/b.js` is `src/a/b.ts`.
+    const pathOf = (ref, module) => (ref.module ? ref.module.replace(/^\//, '').replace(/\.js$/, '.ts') : module);
+    const superOf = (decl, module) => {
+      const s = decl.superclass;
+      if (!s || s.package) return null;
+      const path = pathOf(s, module);
+      const found = classes.get(classKey(path, s.name));
+      return found && found.kind === 'class' ? { decl: found, module: path } : null;
+    };
+    const mixinDeclares = (decl, module, key) => (decl.mixins ?? []).some(m => {
+      const found = classes.get(classKey(pathOf(m, module), m.name));
+      return !found || (found.members ?? []).some(x => `${x.static ? 'static ' : ''}${x.name}` === key);
+    });
+    for (const mod of customElementsManifest.modules) {
+      for (const decl of mod.declarations ?? []) {
+        if (decl.kind !== 'class') continue;
+        const declaredFields = new Set();
+        for (const m of decl.members ?? []) {
+          const key = `${m.static ? 'static ' : ''}${m.name}`;
+          let at = { decl, module: mod.path };
+          let own;
+          while (at) {
+            own = ownDeclarations.get(classKey(at.module, at.decl.name))?.get(key);
+            if (own || mixinDeclares(at.decl, at.module, key)) break;
+            at = superOf(at.decl, at.module);
+          }
+          if (!own) continue;
+          if (own.skip) continue;
+          if ((m.privacy ?? 'public') !== own.privacy) {
+            if (own.privacy === 'public') delete m.privacy;
+            else m.privacy = own.privacy;
+          }
+          if (own.declared) {
+            delete m.default;
+            delete m.attribute;
+            if (!m.static) declaredFields.add(m.name);
+          }
+        }
+        // The analyzer copies a field's default to its attribute; a `declare` field has none to copy.
+        for (const a of decl.attributes ?? []) if (declaredFields.has(a.fieldName)) delete a.default;
+      }
+    }
+  };
   return {
     name: 'substance-gen-manifest-alignment',
     packageLinkPhase({ customElementsManifest }) {
+      restoreRedeclarations(customElementsManifest);
       for (const mod of customElementsManifest.modules) {
         for (const decl of mod.declarations ?? []) {
           for (const m of decl.members ?? []) {
@@ -158,8 +221,10 @@ function genManifestAlignment() {
       // Names with an implementation in this class: an optional method with overloads has body-less signatures and an
       // implementation, and is a real member (gen-manifest records it), so only a name with no body at all is dropped.
       const ctor = node.members.find(m => ts.isConstructorDeclaration(m) && m.body);
+      const rebound = new Set();
       for (const statement of ctor?.body.statements ?? []) {
         const name = reboundName(ts, statement);
+        if (name) rebound.add(name);
         // The only instance member of that name must be the method's implementation: an overloaded method's callable
         // signatures are its overloads, not the implementation's, so it is left to the gate.
         const named = name ? node.members.filter(m => !isStatic(ts, m) && memberName(ts, m) === name) : [];
@@ -169,6 +234,24 @@ function genManifestAlignment() {
         decl.members = (decl.members ?? []).map(m => m.name === name && !m.static && m.kind === 'method'
           ? { kind: 'field', name, privacy: 'public', type: { text: type } } : m);
       }
+      // What the class declares, as written, for the package link phase (restoreRedeclarations). A rebound method is
+      // left as the rule above records it; a body-less optional method is not a member at run time.
+      const declared = new Map();
+      for (const member of node.members) {
+        const name = memberName(ts, member);
+        if (!name || (ts.isMethodDeclaration(member) && !member.body) || declared.has(key(ts, member))) continue;
+        if (!isStatic(ts, member) && rebound.has(name)) {
+          declared.set(key(ts, member), { skip: true });
+          continue;
+        }
+        // The privacy the analyzer recorded for the class's own declaration (its modifier or JSDoc tag), before the
+        // package link phase merges the base's into it.
+        const record = (decl.members ?? []).find(m => m.name === name && Boolean(m.static) === isStatic(ts, member));
+        if (!record) continue;
+        const isDeclare = ts.isPropertyDeclaration(member) && (member.modifiers ?? []).some(m => m.kind === ts.SyntaxKind.DeclareKeyword);
+        declared.set(key(ts, member), { privacy: record.privacy ?? 'public', declared: isDeclare });
+      }
+      ownDeclarations.set(classKey(moduleDoc.path, decl.name), declared);
       const implemented = new Set(node.members.filter(m => memberName(ts, m) && !(ts.isMethodDeclaration(m) && !m.body))
         .map(m => key(ts, m)));
       for (const member of node.members) {

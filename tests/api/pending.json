@@ -1,24 +1,6 @@
 {
   "description": "What the Substance package does not provide yet, per gate (tests/api/*.test.mjs). import-surface: module -> export names not exported yet; manifest: tags whose declaration does not match yet; tokens: tags and style modules whose styles do not read the same --md-* tokens yet; docs: tags whose manifest does not yet document every event, slot, CSS part and CSS property their Material docs page lists (inventory/docs-contract.json). Entries are only ever removed: a gate fails when a pending entry already matches, when anything not pending differs, and when an entry names something outside inventory/. A component lane removes exactly its own entries, including its names under all.js and common.js.",
   "import-surface": {
-    "all.js": [
-      "FabSize",
-      "FabVariant",
-      "MdBrandedFab",
-      "MdFab"
-    ],
-    "fab/branded-fab.js": [
-      "FabSize",
-      "MdBrandedFab"
-    ],
-    "fab/fab.js": [
-      "FabSize",
-      "FabVariant",
-      "MdFab"
-    ],
-    "fab/harness.js": [
-      "FabHarness"
-    ],
     "typography/md-typescale-styles.cssresult.js": [
       "default",
       "styles"
@@ -27,17 +9,9 @@
       "styles"
     ]
   },
-  "manifest": [
-    "md-branded-fab",
-    "md-fab"
-  ],
+  "manifest": [],
   "tokens": [
-    "md-branded-fab",
-    "md-fab",
     "typography/md-typescale-styles.js"
   ],
-  "docs": [
-    "md-branded-fab",
-    "md-fab"
-  ]
+  "docs": []
 }

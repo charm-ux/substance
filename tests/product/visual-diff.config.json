@@ -5,6 +5,7 @@
     "chip": { "maxDiffPixels": 0 },
     "dialog": { "maxDiffPixels": 0 },
     "divider": { "maxDiffPixels": 0 },
+    "fab": { "maxDiffPixels": 0 },
     "field": { "maxDiffPixels": 0 },
     "icon": { "maxDiffPixels": 0 },
     "icon-button": { "maxDiffPixels": 0 },
