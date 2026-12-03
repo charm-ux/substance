@@ -136,8 +136,9 @@ export function checkComponent(component) {
 
 // How many part styles one token-diff test reads per snapshot: a test covers as many of a component's states as fit, so
 // its time follows the work it does rather than the component's size. A test that covered every state took time in
-// proportion to states x parts (12 x 11 for a button, 15 x 35 for an outlined text field), and CI's shards, equal runs of
-// tests by count, were then equal in count but not in time.
+// proportion to states x parts (12 x 11 for a button, 15 x 35 for an outlined text field), and CI's shards, then equal
+// runs of tests by count, were equal in count but not in time. Shards are now balanced by each test's measured duration
+// (scripts/ci/shard-plan.mjs), and a test must still be short next to a shard.
 export const PART_READS_PER_TEST = 120;
 
 // The most states one test diffs: floor(budget / parts), at least one. Throws on a malformed component or budget.

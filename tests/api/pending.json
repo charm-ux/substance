@@ -4,18 +4,11 @@
     "all.js": [
       "MdPrimaryTab",
       "MdSecondaryTab",
-      "MdSlider",
       "MdTabs"
     ],
     "common.js": [
       "MdPrimaryTab",
       "MdTabs"
-    ],
-    "slider/harness.js": [
-      "SliderHarness"
-    ],
-    "slider/slider.js": [
-      "MdSlider"
     ],
     "tabs/harness.js": [
       "TabHarness",
@@ -41,20 +34,17 @@
   "manifest": [
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs"
   ],
   "tokens": [
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs",
     "typography/md-typescale-styles.js"
   ],
   "docs": [
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs"
   ]
 }

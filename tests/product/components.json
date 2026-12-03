@@ -14,6 +14,7 @@
   "progress": ["progress"],
   "radio": ["radio", "labs/behaviors/element-internals"],
   "select": ["select"],
+  "slider": ["slider"],
   "switch": ["switch"],
   "text-field": ["textfield"]
 }

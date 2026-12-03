@@ -45,6 +45,7 @@ export class HomePage extends LitElement {
           <li><a href=${withBase('/components/progress')}>Progress indicators</a></li>
           <li><a href=${withBase('/components/radio')}>Radio</a></li>
           <li><a href=${withBase('/components/select')}>Select</a></li>
+          <li><a href=${withBase('/components/slider')}>Sliders</a></li>
           <li><a href=${withBase('/components/switch')}>Switch</a></li>
           <li><a href=${withBase('/components/text-field')}>Text field</a></li>
         </ul>
