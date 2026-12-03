@@ -153,15 +153,15 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     strategy:
       fail-fast: false
-      # Twelve browser jobs for every spec, which fit at once under the organisation's limit of about twenty concurrent
-      # jobs, so a run's wall-clock time is one shard's and no job waits for a runner; twenty-four in the manual full
-      # run, which goes in waves. Each engine's share follows its total measured test time, and each shard runs a list
-      # of single tests balanced by measured duration (scripts/ci/shard-plan.mjs, tests/product/durations.json,
-      # refreshed by scripts/ci/durations.mjs). The build job's matrix step reports an engine whose slowest shard, at
-      # the observed runner spread, is expected over twelve minutes (a notice) or twenty (a warning), before
-      # Playwright's 28-minute global timeout, and in the manual run over eighteen (a warning). A pull request's
-      # selection runs fewer shards, never none (scripts/ci/product-matrix.mjs). Every engine runs shards 1..n of its
-      # own n.
+      # Thirteen browser jobs for every spec, which fit at once under the organisation's limit of about twenty
+      # concurrent jobs, so a run's wall-clock time is one shard's and no job waits for a runner; twenty-four in the
+      # manual full run, which goes in waves. Each engine's share follows its total measured test time, and each shard
+      # runs a list of single tests balanced by measured duration (scripts/ci/shard-plan.mjs,
+      # tests/product/durations.json, refreshed by scripts/ci/durations.mjs). The build job's matrix step reports an
+      # engine whose slowest shard, at the observed runner spread, is expected over twelve minutes (a notice) or twenty
+      # (a warning), before Playwright's 28-minute global timeout, and in the manual run over eighteen (a warning). A
+      # pull request's selection runs fewer shards, never none (scripts/ci/product-matrix.mjs). Every engine runs shards
+      # 1..n of its own n.
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

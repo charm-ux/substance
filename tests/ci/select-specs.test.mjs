@@ -628,7 +628,7 @@ test('the command line diffs the merge base and writes the selection, or every s
 });
 
 // The manual full run's scope (every test in every engine) at twenty jobs, in which the plan's rules are tested here; the
-// automated run's token sample and twelve jobs are tested below, the real job counts in tests/ci/shard-plan.test.mjs.
+// automated run's token sample and thirteen jobs are tested below, the real job counts in tests/ci/shard-plan.test.mjs.
 const FULL = { fullEngines: true, jobs: 20 };
 // A Playwright list of `perFile` tests in each of these spec files, in every engine, and a durations table giving each
 // engine's tests of a file the same duration (ms[file][engine]).
@@ -665,7 +665,7 @@ test('product matrix: every spec is twenty legs, split between the engines by th
     ['chromium 1/1 c', 'firefox 1/2 f', 'firefox 2/2 f', 'webkit 1/1 w']);
 });
 
-test('product matrix: an automated run is twelve legs, every test in Chromium and the token sample in Firefox and WebKit', () => {
+test('product matrix: an automated run is thirteen legs, every test in Chromium and the token sample in Firefox and WebKit', () => {
   // 200 tests of a.spec.mjs and 200 of b.tokens.spec.mjs: half default comparisons, half per-token tests; one second each.
   const per = i => i % 2 ? `md-b: --md-b-t${i} has the same effect as in @material/web, in states s${i}` : `md-b: the computed styles equal @material/web's with no token set, in states s${i}`;
   const list = { suites: [...listOf(['a.spec.mjs'], 200).suites, { title: 'b.tokens.spec.mjs', specs: Array.from({ length: 200 }, (_, i) => ({ file: 'b.tokens.spec.mjs',
@@ -676,12 +676,12 @@ test('product matrix: an automated run is twelve legs, every test in Chromium an
   assert.equal(sample.length, 301);
   const table = Object.fromEntries(ids.map(id => [keyOf(id), ENGINES3.map(() => 1000)]));
   const p = plan(null, list, table);
-  // Chromium's 400 seconds against 301 in each of the others: 4 / 4 / 4 of twelve jobs (each next job to the engine
+  // Chromium's 400 seconds against 301 in each of the others: 5 / 4 / 4 of thirteen jobs (each next job to the engine
   // whose shards are longest).
-  assert.equal(p.matrix.include.length, 12);
-  assert.deepEqual(ENGINES3.map(e => p.matrix.include.filter(l => l.engine === e).length), [4, 4, 4]);
+  assert.equal(p.matrix.include.length, 13);
+  assert.deepEqual(ENGINES3.map(e => p.matrix.include.filter(l => l.engine === e).length), [5, 4, 4]);
   const digest = (e, of, n) => digestOf(assign(unitsOf(of, table, e), n).shards);
-  assert.ok(p.matrix.include.filter(l => l.engine === 'chromium').every(l => l.plan === digest('chromium', ids, 4)), 'Chromium: every test');
+  assert.ok(p.matrix.include.filter(l => l.engine === 'chromium').every(l => l.plan === digest('chromium', ids, 5)), 'Chromium: every test');
   for (const [e, n] of [['firefox', 4], ['webkit', 4]]) assert.ok(p.matrix.include.filter(l => l.engine === e).every(l => l.plan === digest(e, sample, n)), `${e}: the sample`);
   // The manual full run: every test in every engine, twenty jobs, other digests.
   const f = plan(null, list, table, FULL);

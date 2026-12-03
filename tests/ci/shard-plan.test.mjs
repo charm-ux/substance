@@ -319,12 +319,12 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
     assert.equal(ok.status, 0, ok.stderr);
     const head = `product-matrix: every test in every engine; every spec; shards chromium 8, firefox 8, webkit 8\nproduct-matrix: projected slowest shard at ${WORKERS} workers: chromium 2.5 min, firefox 2.5 min, webkit 2.5 min\n`;
     assert.equal(ok.stderr, `${head}product-matrix: tests without a measured duration (counted as the median): chromium 0.0%, firefox 0.0%, webkit 0.0%\n`);
-    // An automated run: twelve jobs, 4 / 4 / 4 shards of 50 tests (5.0 minutes; 6.9 expected at the runner spread, within
-    // twelve).
+    // An automated run: thirteen jobs, 5 / 4 / 4 shards of 40 and 50 tests (5.0 minutes at most; 6.9 expected at the
+    // runner spread, within twelve).
     const auto = run([18000, 18000, 18000], 200, []);
     assert.equal(auto.status, 0, auto.stderr);
-    assert.equal(auto.stderr, `product-matrix: every test in chromium, the token sample in the others; every spec; shards chromium 4, firefox 4, webkit 4\n`
-      + `product-matrix: projected slowest shard at ${WORKERS} workers: chromium 5.0 min, firefox 5.0 min, webkit 5.0 min\n`
+    assert.equal(auto.stderr, `product-matrix: every test in chromium, the token sample in the others; every spec; shards chromium 5, firefox 4, webkit 4\n`
+      + `product-matrix: projected slowest shard at ${WORKERS} workers: chromium 4.0 min, firefox 5.0 min, webkit 5.0 min\n`
       + 'product-matrix: tests without a measured duration (counted as the median): chromium 0.0%, firefox 0.0%, webkit 0.0%\n');
     assert.equal(JSON.parse(auto.stdout.split('\n')[0].slice(7)).include.length, JOBS);
     // Anything but an optional leading --full-engines and one selection file is blocked, with no matrix.

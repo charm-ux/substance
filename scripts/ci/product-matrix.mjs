@@ -8,7 +8,7 @@
 // every product test. An automated run holds every test in Chromium and the token sample in Firefox and WebKit
 // (shard-plan.mjs, runIds); --full-engines (the manual full run) holds every test in every engine. Without a selection
 // (the merge queue, the manual run, or a selector that did not run) and for any selection it cannot use, every spec runs
-// in the full matrix: twelve jobs for an automated run, the fewest for which every engine's slowest shard is expected
+// in the full matrix: thirteen jobs for an automated run, the fewest for which every engine's slowest shard is expected
 // within twelve minutes at the observed runner spread (NOISE), one wave under the organisation's limit of about twenty
 // concurrent jobs, so its wall-clock time is one shard's; and twenty-four for the manual run, the fewest within eighteen,
 // in waves. Each engine's share of the jobs follows its total duration, so that the longest shard is as short as that

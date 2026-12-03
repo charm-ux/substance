@@ -25,7 +25,7 @@ export const DURATIONS = 'tests/product/durations.json';
 export const FORMAT = 'substance-durations/1';
 // The browser jobs of an automated run (every spec, Firefox and WebKit sampled): the fewest for which every engine's
 // slowest shard, at the observed runner spread (NOISE), is expected within TARGET_MINUTES on today's durations.
-export const JOBS = 12;
+export const JOBS = 13;
 // The browser jobs of the manual full run (every test in every engine): the fewest for which every engine's slowest
 // shard, at NOISE, is expected within FULL_TARGET_MINUTES on today's durations. Past the organisation's limit of about
 // twenty concurrent jobs, the rest wait for a runner (the run goes in waves).

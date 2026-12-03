@@ -401,7 +401,7 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   clipboard permissions, link Tab stops on macOS WebKit); where an engine
   genuinely differs, branch on `browserName` in the test and say why.
   Tests run fully parallel, so none may depend on another test's order or state.
-  CI builds once and runs each engine in shards (twelve jobs for a pull request
+  CI builds once and runs each engine in shards (thirteen jobs for a pull request
   or the merge queue, which hold the token tests in full in Chromium only, and
   twenty-four for the manual full run, see "Engine scope"; balanced by measured test
   duration, see "Shards balanced by measured duration"; a pull request runs
@@ -958,7 +958,7 @@ is complete. `tests/bootstrap/ci.test.mjs` tests the manual workflow's trigger, 
 
 ### Shards balanced by measured duration
 
-An automated run has twelve browser jobs, one wave under the organisation's limit of about twenty concurrent jobs, and
+An automated run has thirteen browser jobs, one wave under the organisation's limit of about twenty concurrent jobs, and
 the manual full run twenty-four, in waves. Each is the fewest for which every engine's slowest shard, at the observed
 runner spread, is expected within the run's limit on the committed durations: twelve minutes for an automated run,
 eighteen for the manual run (see the annotations below). The unit of a shard is a single test, named in a Playwright
