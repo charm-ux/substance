@@ -16,6 +16,7 @@
     "select": { "maxDiffPixels": 0 },
     "slider": { "maxDiffPixels": 0 },
     "switch": { "maxDiffPixels": 0 },
+    "tabs": { "maxDiffPixels": 0 },
     "text-field": { "maxDiffPixels": 0 }
   }
 }

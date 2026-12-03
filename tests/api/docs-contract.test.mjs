@@ -44,7 +44,8 @@ test('the pending list is well formed: docs names only tags with a docs page, so
   assert.equal(gateKeys(inv).docs.length, 41);
   assert.deepEqual(pendingProblems({ ...pending, docs: [...pending.docs, 'md-filled-field'].sort() }, inv),
     ['pending: docs md-filled-field is not in the inventory']);
-  assert.deepEqual(pendingProblems({ ...pending, docs: [...pending.docs].reverse() }, inv),
+  // A fixed two-tag list reversed (not the committed one, which may be empty, and an empty list reversed is still sorted).
+  assert.deepEqual(pendingProblems({ ...pending, docs: ['md-divider', 'md-switch'].reverse() }, inv),
     ['pending: docs must be a sorted list of unique names']);
   const { docs, ...without } = pending;
   assert.ok(docs);

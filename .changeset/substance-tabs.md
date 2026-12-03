@@ -1,0 +1,5 @@
+---
+'@charm-ux/substance': minor
+---
+
+Add the tabs family, matching `@material/web` 2.5.0: `md-tabs`, `md-primary-tab` and `md-secondary-tab` (`tabs/tabs.js`, `tabs/primary-tab.js` and `tabs/secondary-tab.js`, classes `MdTabs`, `MdPrimaryTab` and `MdSecondaryTab`), with their properties and reflection (`active`, the deprecated `selected`, `inline-icon`, `has-icon`, `icon-only`, `auto-activate`, `active-tab-index`), the label and `icon` slots, selection by click, Enter and Space with the cancelable `change` event, arrow, Home and End keyboard navigation (right-to-left aware), the animated active indicator, scrolling an overflowing bar to the selected tab, the `tablist` and `tab` roles, and every `--md-primary-tab-*` and `--md-secondary-tab-*` token with the same fallbacks. `tabs/harness.js` is included. `tabs/class.js` exports the three classes without registering them (a Substance extension). `all.js` registers and exports the three, and `common.js` `md-tabs` and `md-primary-tab`, as in `@material/web`.

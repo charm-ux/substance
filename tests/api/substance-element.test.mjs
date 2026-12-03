@@ -142,11 +142,19 @@ test('the manifest gate\'s .d.ts comparison passes on the built base, and fails 
     assert.equal(coreBase[tag].firstUpdated, select.has(tag) ? SELECT_FU : undefined, tag);
     // Checkbox, FocusRing, Ripple, Field, Chip, ListItemEl, Menu and Select, the internal classes their update (Field's
     // and Chip's updated, ListItemEl's and Menu's willUpdate) takes as PropertyValues<...>, differ with it; so does
-    // md-chip-set's chips getter, which returns Chip[].
-    const { update, updated, willUpdate, chips, ...rest } = previous[tag];
+    // md-chip-set's chips getter, which returns Chip[]; the tabs' [ANIMATE_INDICATOR], which takes a Tab; and md-tabs's
+    // tabs, activeTab and scrollToTab, typed with Tab.
+    const { update, updated, willUpdate, chips, '[ANIMATE_INDICATOR]': animateIndicator, tabs, activeTab, scrollToTab, ...rest } =
+      previous[tag];
     assert.ok(update === undefined || /^parameter 1 PropertyValueMap<(Checkbox|FocusRing|Ripple|Field|Menu|Select)> != /.test(update), `${tag} ${update}`);
     assert.ok(updated === undefined || /^parameter 1 PropertyValueMap<(Field|Chip)> != /.test(updated), `${tag} ${updated}`);
     assert.ok(chips === undefined || (tag === 'md-chip-set' && chips === 'type Chip[] != Chip[]'), `${tag} ${chips}`);
+    assert.ok(animateIndicator === undefined || (['md-primary-tab', 'md-secondary-tab'].includes(tag) && animateIndicator === 'parameter 1 Tab != Tab'),
+      `${tag} ${animateIndicator}`);
+    assert.deepEqual({ tabs, activeTab, scrollToTab }, tag === 'md-tabs'
+      ? { tabs: 'type Tab[] != Tab[]', activeTab: 'type Tab | null != Tab | null',
+        scrollToTab: 'parameter 1 Tab | null | undefined != Tab | null | undefined' }
+      : { tabs: undefined, activeTab: undefined, scrollToTab: undefined }, tag);
     assert.ok(willUpdate === undefined || /^parameter 1 PropertyValueMap<(ListItemEl|Menu)> != /.test(willUpdate), `${tag} ${willUpdate}`);
     assert.deepEqual(rest, { ...fu, ...own, dir: 'kind accessor (get set) != field', ...statics, ...kept }, tag);
   }
