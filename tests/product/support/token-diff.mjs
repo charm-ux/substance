@@ -94,9 +94,15 @@ export function assessTokenDiff(result, { noEffect = {}, states = [] } = {}) {
   return problems;
 }
 
-// The `part.property` names whose values differ between two snapshots of the same library.
+// The `part.property` names whose values differ between two snapshots of the same library. A reference to an element
+// in the document, `url(#id)`, is compared without its id: in a state with an interaction the two snapshots come from
+// separate renders (see snapshot), and an element that numbers its ids per instance (md-radio's mask, `cutout${n}`)
+// gives each render its own; no token changes an id. Between the two libraries (diffStyles) values stay exact.
+const withoutLocalIds = snapshot => Object.fromEntries(Object.entries(snapshot).map(([part, style]) => [part,
+  style && Object.fromEntries(Object.entries(style).map(([property, value]) =>
+    [property, value.replace(/url\(\s*(["']?)#[^"')]*\1\s*\)/g, 'url(#)')]))]));
 export function changedProperties(before, after) {
-  return diffStyles(before, after).map(d => `${d.part}.${d.property}`);
+  return diffStyles(withoutLocalIds(before), withoutLocalIds(after)).map(d => `${d.part}.${d.property}`);
 }
 
 // Validates a component description and returns its states in order. Throws on anything malformed.
@@ -197,8 +203,10 @@ export function stateChunks(component, budget = PART_READS_PER_TEST) {
 
 // The interactions a state may hold, performed with Playwright's real input on the component's host after it renders
 // (synthetic events would not match :hover, :focus-visible or :active): `hover` moves the pointer over its centre,
-// `focus` presses a key and then focuses the host (keyboard focus, so :focus-visible matches), `press` holds the
-// primary button down over its centre until both snapshots are taken.
+// `focus` gives a temporary input focus by script and then moves focus with Tab to a second one before focusing the host
+// (keyboard focus, so :focus-visible matches even after a press), `press` holds the primary button down over its centre
+// until the snapshot is read. Each snapshot of an interaction state has its own render, with the interaction performed
+// after the token is set (see snapshot).
 export const INTERACTIONS = Object.freeze(['hover', 'focus', 'press']);
 
 // In the page: renders `markup` in a fresh stage and waits until the first `tag` element has rendered.
@@ -224,54 +232,108 @@ async function render(page, { tag, markup, dir }) {
 // token that starts a transition, and an interaction that starts an animation, are read at their end state at once.
 // With `token`, sets it inline on the host first. A part's `shadow` is a selector in the host's shadow root, or a list of
 // selectors each looked up in the shadow root of the element before it; `light` is a selector in the host's light DOM.
-async function read(page, { tag, parts, token, value }) {
-  return page.evaluate(async ({ tag, parts, token, value }) => {
-    const host = document.querySelector(`#stage ${tag}`);
-    if (!host) throw new Error('host not found');
-    if (token !== null) host.style.setProperty(token, value);
-    const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
-    const elements = root => [...root.querySelectorAll('*')];
-    const roots = () => {
-      const out = [];
-      const walk = root => {
-        out.push(root);
-        for (const el of elements(root)) if (el.shadowRoot) walk(el.shadowRoot);
-      };
-      if (host.shadowRoot) walk(host.shadowRoot);
-      return out;
+//
+// With an `interaction`, the check and the read are one atomic step in the page: it settles and checks the interaction
+// (INTERACTION_CHECK), and until the interaction holds, waits a frame and settles and checks again (at most `waitMs`).
+// Settling before every check means a pseudo-class that starts to hold late has its transitions (fab's 280 ms :hover
+// elevation, say) finished before the read, not read at their start. The settling ends synchronously, so the check that
+// passes, the reads of every part and a second check after the reads are one synchronous turn: nothing can run between
+// them (no engine timer, such as WebKit's :hover update after a layout change, fires inside a synchronous turn), and the
+// second check fails the read if the state was lost anyway. It never repeats the input. Returns `{ parts }`, or
+// `{ failure: 'wait' | 'lost' }`.
+// Self-contained (no closure), because Playwright serialises it into the page; token-diff.test.mjs drives it on a fake page.
+export async function readInPage({ tag, parts, token, value, interaction = null, waitMs = 0 }) {
+  const host = document.querySelector(`#stage ${tag}`);
+  if (!host) throw new Error('host not found');
+  if (token !== null) host.style.setProperty(token, value);
+  const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+  const elements = root => [...root.querySelectorAll('*')];
+  const roots = () => {
+    const out = [];
+    const walk = root => {
+      out.push(root);
+      for (const el of elements(root)) if (el.shadowRoot) walk(el.shadowRoot);
     };
+    if (host.shadowRoot) walk(host.shadowRoot);
+    return out;
+  };
+  // Ends synchronously: after its last await it only finishes animations, so a caller's check right after it is in the
+  // same turn as the settled styles.
+  const settle = async () => {
     for (let round = 0; round < 10; round++) {
       const updating = [host, ...roots().flatMap(elements)].filter(el => el.updateComplete).map(el => el.updateComplete);
       await Promise.all(updating);
       await frame();
       const animations = new Set([...host.getAnimations({ subtree: true }), ...roots().flatMap(root => root.getAnimations())]);
       const running = [...animations].filter(a => a.playState !== 'finished' && Number.isFinite(a.effect?.getComputedTiming().endTime));
-      if (!running.length) break;
+      if (!running.length) return;
       for (const a of running) a.finish();
     }
-    const find = p => {
-      if (p.light) return host.querySelector(p.light);
-      if (!p.shadow) return host;
-      let el = host;
-      for (const selector of Array.isArray(p.shadow) ? p.shadow : [p.shadow]) {
-        el = el?.shadowRoot?.querySelector(selector) ?? null;
-      }
-      return el;
-    };
-    const out = {};
-    for (const [name, p] of Object.entries(parts)) {
-      const el = find(p);
-      if (!el) { out[name] = null; continue; }
-      const cs = getComputedStyle(el, p.pseudo ?? null);
-      const style = {};
-      for (let i = 0; i < cs.length; i++) {
-        const property = cs[i];
-        if (!property.startsWith('--')) style[property] = cs.getPropertyValue(property);
-      }
-      out[name] = style;
+  };
+  // The interaction's pseudo-class (keep in step with INTERACTION_CHECK): the host matches :hover or :active, which a
+  // shadow descendant under the pointer gives its host; for focus, the deepest focused element, found from the host
+  // through open shadow roots, matches :focus-visible.
+  const holds = () => {
+    if (interaction === 'hover') return host.matches(':hover');
+    if (interaction === 'press') return host.matches(':active');
+    const top = document.activeElement;
+    if (!top || (top !== host && !host.contains(top))) return false;
+    let el = top;
+    while (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el.matches(':focus-visible');
+  };
+  const until = performance.now() + waitMs;
+  for (;;) {
+    await settle();
+    // From this check (when it passes) to the second check after the reads: one synchronous turn.
+    if (!interaction || holds()) break;
+    if (performance.now() >= until) return { failure: 'wait' };
+    await frame();
+  }
+  const find = p => {
+    if (p.light) return host.querySelector(p.light);
+    if (!p.shadow) return host;
+    let el = host;
+    for (const selector of Array.isArray(p.shadow) ? p.shadow : [p.shadow]) {
+      el = el?.shadowRoot?.querySelector(selector) ?? null;
     }
-    return out;
-  }, { tag, parts, token, value });
+    return el;
+  };
+  const out = {};
+  for (const [name, p] of Object.entries(parts)) {
+    const el = find(p);
+    if (!el) { out[name] = null; continue; }
+    const cs = getComputedStyle(el, p.pseudo ?? null);
+    const style = {};
+    for (let i = 0; i < cs.length; i++) {
+      const property = cs[i];
+      if (!property.startsWith('--')) style[property] = cs.getPropertyValue(property);
+    }
+    out[name] = style;
+  }
+  if (interaction && !holds()) return { failure: 'lost' };
+  return { parts: out };
+}
+
+// The pseudo-class each interaction must hold while a snapshot is read (readInPage checks it in the page), for messages.
+const INTERACTION_CHECK = Object.freeze({ hover: ':hover', press: ':active', focus: ':focus-visible' });
+
+// How long a read waits for its interaction's pseudo-class before the test fails.
+const INTERACTION_WAIT_MS = 5000;
+
+// Reads every part on `page` (see readInPage); a failed interaction check fails the test, naming the state, the page,
+// the tag and the read.
+async function read(page, { tag, parts, token, value, interaction = null, state, label }) {
+  const result = await page.evaluate(readInPage, { tag, parts, token, value, interaction, waitMs: INTERACTION_WAIT_MS });
+  if (result.failure) {
+    const pseudo = INTERACTION_CHECK[interaction];
+    const phase = token === null ? 'default' : token;
+    throw new Error(result.failure === 'wait'
+      ? `state ${state}: the ${label} page's ${tag} did not hold ${pseudo} before the ${phase} read `
+        + `within ${INTERACTION_WAIT_MS} ms`
+      : `state ${state}: the ${label} page's ${tag} no longer held ${pseudo} after the ${phase} read`);
+  }
+  return result.parts;
 }
 
 // Performs a state's interaction on the host; returns the function that ends it.
@@ -286,10 +348,30 @@ async function interact(page, tag, interaction) {
     return async () => { await page.mouse.move(0, 0); };
   }
   if (interaction === 'focus') {
-    // A key press first, so the focus that follows is keyboard focus (:focus-visible) in every engine; Tab itself does
-    // not reach buttons in WebKit on macOS.
-    await page.keyboard.press('Shift');
+    // Keyboard focus first, so the focus that follows is :focus-visible in every engine: two temporary inputs go first
+    // in the document, the first is focused by script (which also fixes where Tab starts from), and Tab moves keyboard
+    // focus to the second; focus then moves on to the host from that keyboard-focused element. A key press alone is not enough:
+    // after a mouse press (an earlier state on the same page) the script focus that followed a Shift press was not
+    // :focus-visible in WebKit, nor in Firefox in CI. Tab does not go to the host itself because it does not reach
+    // buttons in WebKit on macOS; it does reach a text input.
+    await page.evaluate(() => {
+      const inputs = ['focus-start', 'focus-origin'].map(id => {
+        const input = document.createElement('input');
+        input.id = id;
+        input.setAttribute('aria-label', id);
+        input.style.cssText = 'position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0';
+        return input;
+      });
+      document.body.prepend(...inputs);
+      inputs[0].focus();
+    });
+    await page.keyboard.press('Tab');
+    const reached = await page.evaluate(() => document.activeElement?.id === 'focus-origin');
+    if (!reached) throw new Error('keyboard focus did not reach the focus origin');
     await host.evaluate(el => el.focus());
+    await page.evaluate(() => {
+      for (const id of ['focus-start', 'focus-origin']) document.getElementById(id)?.remove();
+    });
     return async () => { await page.evaluate(() => document.activeElement?.blur?.()); };
   }
   await page.mouse.move(...centre);
@@ -297,17 +379,35 @@ async function interact(page, tag, interaction) {
   return async () => { await page.mouse.up(); await page.mouse.move(0, 0); };
 }
 
-// Renders the state, performs its interaction, and snapshots every part without and (when given) with `token: value`.
-async function snapshot(page, { tag, parts, markup, dir, interaction, token, value }) {
-  await render(page, { tag, markup, dir });
-  const end = await interact(page, tag, interaction);
-  try {
-    const base = await read(page, { tag, parts, token: null, value: null });
+// Renders the state and snapshots every part without and (when given) with `token: value`.
+//
+// In a state with an interaction, each snapshot has its own fresh render, and the token is set and settled before the
+// interaction starts: render, set the token, settle, interact, read (readInPage). Nothing changes the layout under a
+// held hover, press or focus, so no engine has a layout change to re-evaluate :hover or :active against while the
+// state is held (WebKit drops :active that way); readInPage's check remains the guard. A state without an interaction
+// is rendered once and read without, then with, the token.
+async function snapshot(page, { tag, parts, markup, dir, interaction, token, value, state, label }) {
+  const at = { tag, parts, interaction, state, label };
+  if (!interaction) {
+    await render(page, { tag, markup, dir });
+    const base = await read(page, { ...at, token: null, value: null });
     if (token === null) return { base, withToken: null };
-    return { base, withToken: await read(page, { tag, parts, token, value }) };
-  } finally {
-    await end();
+    return { base, withToken: await read(page, { ...at, token, value }) };
   }
+  const interacted = async (token, value) => {
+    await render(page, { tag, markup, dir });
+    // Sets the token and settles, reading no part (and checking no interaction).
+    if (token !== null) await read(page, { tag, parts: {}, token, value, interaction: null, state, label });
+    const end = await interact(page, tag, interaction);
+    try {
+      return await read(page, { ...at, token, value });
+    } finally {
+      await end();
+    }
+  };
+  const base = await interacted(null, null);
+  if (token === null) return { base, withToken: null };
+  return { base, withToken: await interacted(token, value) };
 }
 
 // Runs one token (or, with token null, only the defaults) in one state on both pages. `pages` holds a reference and a
@@ -320,8 +420,8 @@ export async function tokenDiff(pages, component, { state, token = null, value =
   // Charged once the call is valid, before any page is touched.
   testMeter.charge(component, currentTestKey());
   const args = { tag: component.tag, parts: component.parts, markup: s.markup, dir: s.dir, interaction: s.interact, token, value };
-  const reference = await snapshot(pages.reference, args);
-  const candidate = await snapshot(pages.candidate, args);
+  const reference = await snapshot(pages.reference, { ...args, state, label: 'reference' });
+  const candidate = await snapshot(pages.candidate, { ...args, state, label: 'candidate' });
   return {
     state, token, value,
     defaults: diffStyles(reference.base, candidate.base),

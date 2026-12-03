@@ -55,8 +55,8 @@ test('token budget: a 100-part diff and twenty one-part diffs fill it, a twenty-
 test('token budget: nothing a spec can call resets or lowers the running test\'s count', async ({ openPair }) => {
   // The harness exports no handle on the meter tokenDiff charges; a new meter is separate from it.
   expect(Object.keys(harness).sort()).toEqual(['INTERACTIONS', 'PART_READS_PER_TEST', 'assessTokenDiff', 'changedProperties',
-    'checkComponent', 'createPartMeter', 'diffStyles', 'innermostFallback', 'probeFor', 'stateChunks', 'statesPerTest',
-    'tokenDiff', 'tokensFromInventory']);
+    'checkComponent', 'createPartMeter', 'diffStyles', 'innermostFallback', 'probeFor', 'readInPage', 'stateChunks',
+    'statesPerTest', 'tokenDiff', 'tokensFromInventory']);
   const pages = await openPair(pair);
   for (let i = 0; i < 3; i++) await tokenDiff(pages, forty, { state: 'default' });
   const other = createPartMeter();

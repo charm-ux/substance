@@ -1,4 +1,11 @@
 {
+  "packages/docs/src/shell.ts": {
+    "kind": "adapted-catalog",
+    "upstream": "catalog/src/components/nav-drawer.ts",
+    "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc",
+    "copyright": "Copyright 2023 Google LLC",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+  },
   "packages/substance/src/components/button/button.ts": {
     "kind": "adapted",
     "upstream": "button/internal/button.js"

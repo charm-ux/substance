@@ -489,6 +489,59 @@ test('alignment rule 8, on an analyzer run: a plain method rebound in the constr
     ['member onFocus kind', 'member onFocus type', 'member onFocus privacy', 'member onFocus return']);
 });
 
+test('alignment rule 9, on an analyzer run: a redeclared member is the class\'s own declaration, on the class and its subclasses', () => {
+  const tags = candidateTags(analyzeFixture({
+    'src/b.ts': [
+      "import { LitElement } from 'lit';",
+      "import { property } from 'lit/decorators.js';",
+      '/** @tag md-b */',
+      'export class B extends LitElement {',
+      "  @property() variant = 'a';",
+      '  protected classes() {',
+      '    return {};',
+      '  }',
+      '  protected hidden() {}',
+      '}',
+      "customElements.define('md-b', B);",
+      '/** @tag md-d */',
+      'export class D extends B {',
+      '  declare variant: string;',
+      '  override classes() {',
+      '    return {};',
+      '  }',
+      '  /** @private */',
+      '  override hidden() {}',
+      '}',
+      "customElements.define('md-d', D);",
+      '/** @tag md-e */',
+      'export class E extends D {}',
+      "customElements.define('md-e', E);",
+      '',
+    ].join('\n'),
+  }));
+  const [b, d, e] = ['md-b', 'md-d', 'md-e'].map(tag => tags.get(tag)[0]);
+  const view = decl => ['variant', 'classes', 'hidden'].map(name => {
+    const m = decl.members.find(x => x.name === name);
+    return [name, m.privacy ?? 'public', m.default ?? null, m.attribute ?? null];
+  });
+  // The base keeps its own records; the subclass and its subclass have the redeclarations: the privacy they state (a
+  // JSDoc tag included) and a declare field with no default or attribute.
+  assert.deepEqual(view(b), [['variant', 'public', "'a'", 'variant'], ['classes', 'protected', null, null],
+    ['hidden', 'protected', null, null]]);
+  for (const decl of [d, e]) {
+    assert.deepEqual(view(decl), [['variant', 'public', null, null], ['classes', 'public', null, null],
+      ['hidden', 'private', null, null]], decl.name);
+    // The attribute is still observed, with no default copied from the field.
+    assert.deepEqual(decl.attributes.filter(a => a.fieldName === 'variant').map(a => [a.name, a.default ?? null]), [['variant', null]]);
+  }
+  // The analyzer's merged record is a difference from the declaration: privacy, default and attribute are compared.
+  const merged = structuredClone(d);
+  Object.assign(merged.members.find(m => m.name === 'classes'), { privacy: 'protected' });
+  Object.assign(merged.members.find(m => m.name === 'variant'), { default: "'a'", attribute: 'variant' });
+  assert.deepEqual(diffDeclarations(merged, d).diffs.map(x => x.item).sort(),
+    ['member classes privacy', 'member variant attribute', 'member variant default']);
+});
+
 test('negative: each compared field of a member, attribute or event differs; extras fail unless inherited from core', () => {
   // The type, parameter and return text is compared for members Material's .d.ts does not declare: here, these.
   const textOnly = structuredClone(materialRun.declarations);
