@@ -4,6 +4,7 @@
   "chip": ["chips", "icon/icon", "textfield/outlined-text-field"],
   "dialog": ["dialog", "button/text-button"],
   "divider": ["divider"],
+  "fab": ["fab", "icon/icon"],
   "field": ["field"],
   "focus-ring": ["focus"],
   "icon": ["icon"],
