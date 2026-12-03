@@ -30,6 +30,7 @@ export const SECTIONS: SiteSection[] = [
       { path: '/components/progress', label: 'Progress indicators' },
       { path: '/components/radio', label: 'Radio' },
       { path: '/components/select', label: 'Select' },
+      { path: '/components/slider', label: 'Sliders' },
       { path: '/components/switch', label: 'Switch' },
       { path: '/components/text-field', label: 'Text field' },
     ],

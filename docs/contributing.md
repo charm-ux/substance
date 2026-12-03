@@ -89,8 +89,8 @@ workflow and its coverage gate are documented here as the remaining gates land.
   - `<component>.tokens.spec.mjs` runs the token differential (`support/token-diff.mjs`, spec 6.2): for every token in
     every state, the computed styles equal `@material/web`'s with the token unset and set, and the token changes the
     rendering. Each test covers one token in one chunk of states from `stateChunks(component)`, at most
-    `PART_READS_PER_TEST` (120) / the component's part count states, so tests stay close in time and CI's shards,
-    equal runs of tests by count, stay equal in time. `tokenDiff` charges every diff's part count to the
+    `PART_READS_PER_TEST` (120) / the component's part count states, so no single test is long next to a CI shard,
+    which is balanced test by test (see "Shards balanced by measured duration"). `tokenDiff` charges every diff's part count to the
     running test, whatever pair or component it uses, and fails the test past 120 (`tests/product/token-budget.spec.mjs`).
     `<component>.visual.spec.mjs` runs the visual differential (`support/visual-diff.mjs`, spec 6.5): a
     pixel diff of every docs example, within the page's tolerance in `tests/product/visual-diff.config.json` (0 unless
@@ -401,12 +401,11 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   clipboard permissions, link Tab stops on macOS WebKit); where an engine
   genuinely differs, branch on `browserName` in the test and say why.
   Tests run fully parallel, so none may depend on another test's order or state.
-  CI builds once and runs each engine in Playwright shards (eight for
-  Firefox, whose run is the longest, six for Chromium and WebKit: twenty jobs,
-  which fit the organisation's concurrent-job limit at once; raise the counts
-  in `scripts/ci/product-matrix.mjs` before a shard nears the 28-minute global
-  timeout; a pull request runs only its affected specs, in fewer shards, see
-  "Affected-only product runs") plus the
+  CI builds once and runs each engine in shards (twenty jobs, which fit the
+  organisation's concurrent-job limit at once, balanced by measured test
+  duration, see "Shards balanced by measured duration"; a pull request runs
+  only its affected specs, in fewer shards, see "Affected-only product runs")
+  plus the
   upstream gate as separate jobs (`.github/workflows/product.yml`), through
   `verify:product --stage build|browser|upstream|evidence`; locally, run
   `verify:product` without arguments. The browser and upstream jobs run in the
@@ -860,7 +859,8 @@ but never lets it land.
   source both reach, runs every spec.
 - Every spec runs for a path claimed by no component or by more than one (for example `field/`, which the field, text
   field, select and chip specs all reach), for a deleted file, for `internal/`, `labs/` and `testing/` sources, `inventory/`,
-  `tests/product/support/`, the Playwright config, and for any path the selector does not know (package manifests, the
+  `tests/product/support/`, the Playwright config, the shard plan (`tests/product/durations.json` and
+  `scripts/ci/shard-plan.mjs`, which decide every shard's tests), and for any path the selector does not know (package manifests, the
   lockfile, configs, `.github/`, `scripts/`, the docs shell). An added source file is the exception, also under a shared
   directory: a new file can change only the modules that import it, so it is claimed through the import graph like any
   source file, and one reached by no component (an orphan, also inside a component's directory) or by more than one still
@@ -893,11 +893,43 @@ but never lets it land.
   state; the handler answers `no-store`), so no cached module hides a request. Its canary, `tests/product/support/switch.canary.mjs` (run alone, once per engine,
   in the first shard of a CI run and in a local run), loads switch and then `radio/radio.js` by a URL the page builds;
   the check must name that request, or the run fails. `tests/ci/runtime-loads.test.mjs` tests the checker and the fresh contexts.
-- `scripts/ci/product-matrix.mjs` sizes the matrix from Playwright's test list: per engine, no shard runs more tests than
-  a shard of the full run, none fewer than `verify:product`'s minimum, and at least one runs, so the matrix is never
-  empty. The job names keep their form (`browser (<engine>, shard <i> of <n>)`), and `required` checks the `product` job
+- `scripts/ci/product-matrix.mjs` sizes the matrix from Playwright's test list and the measured durations: per engine,
+  no shard is longer than the full run's average for the engine, at most the full run's count run, none has fewer tests
+  than `verify:product`'s minimum (the count is lowered until every shard of the assignment has it, and a plan with an
+  empty shard or one below the minimum fails the step), and at least one runs, so the matrix is never empty. The job names keep their form (`browser (<engine>, shard <i> of <n>)`), and `required` checks the `product` job
   as before. `verify:product --specs` passes the list to Playwright and fails a shard whose report holds a test from
   any other file. The build job's log prints each changed path's effect and the selection.
+
+### Shards balanced by measured duration
+
+A full run has twenty browser jobs, one wave under the organisation's limit of about twenty concurrent jobs. The unit of
+a shard is a single test, named in a Playwright `--test-list` file by its spec file and title path (`<file> › <describe>
+› <title>`), so every test must be nameable that way: no title holds `›` or leading or trailing spaces, and no title
+path is a prefix of another (`scripts/ci/shard-plan.mjs` fails otherwise).
+
+- `tests/product/durations.json` holds each test's measured duration per engine, keyed by the first 16 hex digits of the
+  SHA-256 of its id. A test it does not hold, such as a new one, counts as its engine's median.
+- `scripts/ci/product-matrix.mjs` (the build job) splits the twenty jobs between the engines: one each, then each next
+  one to the engine whose shards are longest, which makes the longest shard as short as twenty jobs allow. It assigns
+  each engine's tests longest first, each to the shard with the least time so far (of equals, the one with fewer tests,
+  then the lowest-numbered, so no shard is empty), and prints each engine's projected slowest shard (its summed durations over the three workers). Above eighteen minutes it
+  also prints a notice annotation (regenerate the durations); above twenty, a warning annotation instead (resize next:
+  add jobs or cut test time). It never changes the job count by itself.
+- It also prints, per engine, the share of the run's tests the file has no duration for (each counted as the median),
+  and a warning annotation above 15% (regenerate the durations).
+- Each matrix leg carries the digest of its engine's whole assignment. The browser job recomputes the assignment
+  (`scripts/ci/shard-plan.mjs`, from its own Playwright list and the same durations), fails unless the digest matches,
+  and runs its shard's list through `verify:product --test-list`, which fails a shard whose report holds any other set
+  of tests.
+- Write the durations file only with `node scripts/ci/durations.mjs <report.json>...`, never by hand, from the
+  reports of named CI runs (Playwright JSON reports or sanitized failure reports), and name those run ids in the commit
+  message. The script takes each test's median passing duration over the reports, keeps the current value for
+  tests they do not measure (none with `--fresh`), and drops tests no longer in Playwright's list.
+- A change to the durations file or to `scripts/ci/shard-plan.mjs` runs every spec (see "Affected-only product runs").
+
+`tests/ci/shard-plan.test.mjs` tests the assignment (deterministic for any input order, every test in exactly one shard,
+the median for a missing test), the split, the durations file (the checked-in one round-trips byte for byte through the
+script's writer), the unmeasured-share warning, the slowest-shard notice and warning, and the test list names.
 
 ### Playwright container image
 

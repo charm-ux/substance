@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDigest, collect as collectBuild, probe } from './ci/build-output.mjs';
+import { idsOf } from './ci/shard-plan.mjs';
 import { summarizeReport } from './product-summary.mjs';
 import { clearTestedEvidence, sameSnapshot, snapshotTested, writeTestedEvidence } from './site/tested.mjs';
 
@@ -35,8 +36,9 @@ function collect(suite, out, files = []) {
 
 // Returns { ok, counts, reason }. Fails closed on anything unexpected or stale. `engines` is the set the run was asked for
 // (one engine for a CI shard); a test of any other engine fails the report. `specs`, when given, is the selected spec file
-// list (`--specs`): a test from any other file fails the report.
-export function evaluateReport(report, { startedAt, minTests = MIN_TESTS, engines = ENGINES, specs } = {}) {
+// list (`--specs`): a test from any other file fails the report. `ids`, when given, is a CI shard's test list (one engine):
+// the report must hold exactly those tests.
+export function evaluateReport(report, { startedAt, minTests = MIN_TESTS, engines = ENGINES, specs, ids } = {}) {
   const fail = reason => ({ ok: false, reason, counts: null });
   if (report === null || typeof report !== 'object' || Array.isArray(report)) return fail('malformed report');
   const stats = report.stats;
@@ -52,6 +54,12 @@ export function evaluateReport(report, { startedAt, minTests = MIN_TESTS, engine
   const files = [];
   for (const s of report.suites) collect(s, tests, files);
   if (specs && !files.every(f => specs.includes(f))) return fail('tests outside the selected specs');
+  if (ids) {
+    let got;
+    try { got = idsOf(report, engines[0]); } catch { return fail('malformed report'); }
+    const want = new Set(ids);
+    if (engines.length !== 1 || want.size !== ids.length || got.length !== want.size || !got.every(id => want.has(id))) return fail('tests other than the shard\'s list');
+  }
   const perEngine = Object.fromEntries(engines.map(e => [e, tests.filter(t => t.projectName === e).length]));
   const bad = tests.filter(t => t.status !== 'expected' || !engines.includes(t.projectName)
     || !Array.isArray(t.results) || t.results.length !== 1 || t.results[0].status !== 'passed');
@@ -77,7 +85,7 @@ function sourceState(root) {
 // Stages. Without arguments the whole verification runs here, as it does locally. CI splits it across jobs that test the
 // same bytes: `--stage build` builds once from a clean, unchanged source and prints the build digest (scripts/ci/
 // build-output.mjs: every file of both dist trees, bound to the source commit); each `--stage browser --engine <e> --shard
-// <i>/<n>` and `--stage upstream` job checks that digest, and a clean source, on the build job's output (passed as a workflow
+// <i>/<n> --test-list <file>` job (the shard's tests, from scripts/ci/shard-plan.mjs) and the `--stage upstream` job checks that digest, and a clean source, on the build job's output (passed as a workflow
 // artifact) before and after its checks, without rebuilding; `--stage evidence` checks it too and records the publication
 // evidence for the prefixed site in it. Only a job that needs every browser shard and the upstream job to have succeeded may
 // run the evidence stage.
@@ -87,22 +95,22 @@ export function parseArgs(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i += 2) {
     const [k, v] = [argv[i], argv[i + 1]];
-    if (!['--stage', '--engine', '--shard', '--expect-digest', '--specs'].includes(k) || v === undefined || k.slice(2) in opts) usage();
+    if (!['--stage', '--engine', '--shard', '--expect-digest', '--specs', '--test-list'].includes(k) || v === undefined || k.slice(2) in opts) usage();
     opts[k.slice(2)] = v;
   }
   if (!Object.keys(opts).length) return { stage: 'all' };
-  const { stage, engine, shard, 'expect-digest': digest, specs } = opts;
+  const { stage, engine, shard, 'expect-digest': digest, specs, 'test-list': testList } = opts;
   if (!STAGES.includes(stage)) usage();
-  if (stage === 'build') return (engine || shard || digest || specs !== undefined) ? usage() : { stage };
+  if (stage === 'build') return (engine || shard || digest || specs !== undefined || testList !== undefined) ? usage() : { stage };
   if (!/^[0-9a-f]{64}$/.test(digest ?? '')) usage();
-  if (stage !== 'browser') return (engine || shard || specs !== undefined) ? usage() : { stage, digest };
+  if (stage !== 'browser') return (engine || shard || specs !== undefined || testList !== undefined) ? usage() : { stage, digest };
   const m = /^([1-9]\d?)\/([1-9]\d?)$/.exec(shard ?? '');
-  if (!ENGINES.includes(engine) || !m || +m[1] > +m[2]) usage();
-  if (specs === undefined) return { stage, digest, engine, shard: `${m[1]}/${m[2]}` };
+  if (!ENGINES.includes(engine) || !m || +m[1] > +m[2] || !testList) usage();
+  if (specs === undefined) return { stage, digest, engine, shard: `${m[1]}/${m[2]}`, testList };
   // A pull request's selection (scripts/ci/select-specs.mjs): distinct spec file names, comma-separated.
   const list = specs.split(',');
   if (!list.every(n => SPEC_NAME.test(n)) || new Set(list).size !== list.length) usage();
-  return { stage, digest, engine, shard: `${m[1]}/${m[2]}`, specs: list };
+  return { stage, digest, engine, shard: `${m[1]}/${m[2]}`, testList, specs: list };
 }
 
 // The build digest of the current output, or null when the source is not clean or the output cannot be read.
@@ -116,7 +124,7 @@ function main() {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const fail = msg => { process.stderr.write(`verify:product: ${msg}\n`); process.exitCode = 1; };
   let args;
-  try { args = parseArgs(process.argv.slice(2)); } catch { return fail('usage: [--stage build | --stage browser --engine <chromium|firefox|webkit> --shard <i>/<n> --expect-digest <sha256> [--specs <a.spec.mjs,...>] | --stage upstream --expect-digest <sha256> | --stage evidence --expect-digest <sha256>]'); }
+  try { args = parseArgs(process.argv.slice(2)); } catch { return fail('usage: [--stage build | --stage browser --engine <chromium|firefox|webkit> --shard <i>/<n> --test-list <file> --expect-digest <sha256> [--specs <a.spec.mjs,...>] | --stage upstream --expect-digest <sha256> | --stage evidence --expect-digest <sha256>]'); }
   const { stage } = args;
   const engines = stage === 'browser' ? [args.engine] : ENGINES;
   const ignored = spawnSync('git', ['-C', root, 'check-ignore', '-q', '--', '.airig/product/evidence'], { stdio: 'pipe' });
@@ -212,10 +220,16 @@ function main() {
 
     // A selection names existing spec files only.
     if (args.specs && !args.specs.every(n => existsSync(path.join(root, PRODUCT_TESTS, n)))) return fail('blocked (a selected spec does not exist)');
+    // A CI shard runs exactly the tests of its list (scripts/ci/shard-plan.mjs), and its report must hold exactly those.
+    let listed = null;
+    if (args.testList) {
+      try { listed = readFileSync(path.resolve(root, args.testList), 'utf8').split('\n').filter(Boolean); } catch { return fail('blocked (the shard\'s test list could not be read)'); }
+      if (listed.length === 0 || new Set(listed).size !== listed.length) return fail('blocked (the shard\'s test list is empty or repeats a test)');
+    }
     const reportFile = path.join(scratch, 'report.json');
     const loadsDir = path.join(scratch, 'loads');
     const ok = step('browser-tests', ['exec', 'playwright', 'test', '-c', 'tests/product/playwright.config.mjs',
-      ...engines.map(e => `--project=${e}`), ...(args.shard ? [`--shard=${args.shard}`] : []), '--reporter=json', '--output', path.join(scratch, 'artifacts')],
+      ...engines.map(e => `--project=${e}`), ...(listed ? [`--test-list=${path.resolve(root, args.testList)}`] : []), '--reporter=json', '--output', path.join(scratch, 'artifacts')],
     { PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile, SUBSTANCE_PRODUCT_OUT: scratch, SUBSTANCE_PRODUCT_SPECS: args.specs?.join(',') ?? '',
       SUBSTANCE_PRODUCT_CANARY: '', SUBSTANCE_PRODUCT_LOADS: loadsDir }, 30 * 60 * 1000);
     // Public, bounded and redacted; the raw log stays in ignored scratch.
@@ -228,7 +242,7 @@ function main() {
     if (!ok) { publish(); return fail('blocked'); }
     if (!existsSync(reportFile) || statSync(reportFile).mtimeMs < startedAt) return fail('missing or stale report');
     let result;
-    try { result = evaluateReport(JSON.parse(readFileSync(reportFile, 'utf8')), { startedAt, engines, specs: args.specs }); } catch { return fail('malformed report'); }
+    try { result = evaluateReport(JSON.parse(readFileSync(reportFile, 'utf8')), { startedAt, engines, specs: args.specs, ids: listed }); } catch { return fail('malformed report'); }
     const c = result.counts;
     if (c) {
       process.stdout.write(`verify:product: tests ${c.total}, passed ${c.passed}, failed ${c.failed}, flaky ${c.flaky}, skipped ${c.skipped}\n`);

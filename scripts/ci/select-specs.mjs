@@ -70,6 +70,10 @@ const CEM_FORBIDDEN = new Set(['writeFile', 'writeFileSync', 'appendFile', 'appe
 // The configuration's own options: the default export is an object literal with exactly these keys.
 export const CEM_OPTIONS = Object.freeze(['globs', 'exclude', 'litelement', 'packagejson', 'plugins']);
 
+// The shard plan: the durations and the assignment decide which tests every browser shard runs, so a change to either
+// runs every spec, in every shard (tests/ci/select-specs.test.mjs).
+export const SHARD_PLAN = Object.freeze(['tests/product/durations.json', 'scripts/ci/shard-plan.mjs']);
+
 // Shared by every component: always every spec, except an added source file (see select).
 export const SHARED = Object.freeze([
   /^packages\/substance\/src\/(internal|labs|testing)\//,
@@ -359,7 +363,8 @@ export function select({ root, changed, readBase, readHead = p => readFileSync(p
     const inProduct = p.startsWith(PRODUCT) && !p.slice(PRODUCT.length).includes('/') ? p.slice(PRODUCT.length) : null;
     const addedSource = status === 'A' && p.startsWith(SRC) && p.endsWith('.ts');
     let m;
-    if (NEUTRAL.some(r => r.test(p))) none(p, 'read by no product spec');
+    if (SHARD_PLAN.includes(p)) every(p, 'the shard plan: it decides every shard\'s tests');
+    else if (NEUTRAL.some(r => r.test(p))) none(p, 'read by no product spec');
     else if (REGISTRATION.includes(p)) none(p, 'registration: specs load modules by path; docs-site runs');
     else if (p === CEM_CONFIG) {
       if (status !== 'D' && cemWritesOnlyManifest(readHead(p))) none(p, 'registration: writes only custom-elements.json, which no product spec reads');

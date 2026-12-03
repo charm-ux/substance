@@ -8,7 +8,6 @@
       "MdFab",
       "MdPrimaryTab",
       "MdSecondaryTab",
-      "MdSlider",
       "MdTabs"
     ],
     "common.js": [
@@ -26,12 +25,6 @@
     ],
     "fab/harness.js": [
       "FabHarness"
-    ],
-    "slider/harness.js": [
-      "SliderHarness"
-    ],
-    "slider/slider.js": [
-      "MdSlider"
     ],
     "tabs/harness.js": [
       "TabHarness",
@@ -59,7 +52,6 @@
     "md-fab",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs"
   ],
   "tokens": [
@@ -67,7 +59,6 @@
     "md-fab",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs",
     "typography/md-typescale-styles.js"
   ],
@@ -76,7 +67,6 @@
     "md-fab",
     "md-primary-tab",
     "md-secondary-tab",
-    "md-slider",
     "md-tabs"
   ]
 }
