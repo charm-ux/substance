@@ -36,22 +36,28 @@ function pages() {
   return out;
 }
 
-// The pages the site builds, as URL paths under the base, from the page files Litro routes (packages/docs/pages, by its
-// scanner's rules: every .ts or .tsx file but declarations, tests, specs and dash-prefixed disabled pages; `index` is its
-// directory's page). Read from the sources, not the build, so the per-page tests below exist before the site is built
-// (the CI matrix lists them). A dynamic page ([param]) names no page by itself, so it fails the spec here rather than
-// drop out of the gate; a test checks that these are exactly the pages the build wrote.
+// The pages the site builds, as URL paths under the base, from the page files Litro routes (packages/docs/pages), by the
+// rules of the pinned Litro (0.17.4), which does not export them. Its scanner takes every .ts or .tsx file but dot files and
+// files under dot directories (fast-glob's default), declarations, .ts tests and specs, and dash-prefixed disabled pages.
+// Its route drops every `index` segment, not only the last (guide/index/topic.ts is /guide/topic), and it refuses any
+// bracket it cannot route. Read from the sources, not the build, so the per-page tests below exist before the site is
+// built (the CI matrix lists them). A dynamic page ([param]) names no page by itself, so it fails the spec here rather
+// than drop out of the gate; a test checks that these are exactly the pages the build wrote.
 const PAGES_DIR = path.join(ROOT, 'packages/docs/pages');
+// A page file, as a path relative to the pages directory with / separators.
+function isPageFile(file) {
+  const parts = file.split('/');
+  return /\.tsx?$/.test(file) && !parts.some(p => p.startsWith('.')) && !/\.(?:d|test|spec)\.ts$/.test(file)
+    && !parts.at(-1).startsWith('-');
+}
+function routeOf(file) {
+  if (/[[\]]/.test(file)) throw new Error(`docs-site.spec.mjs: ${file} is a dynamic page; list its pages for the gate`);
+  const segments = file.replace(/\.tsx?$/, '').split('/').filter(s => s !== 'index');
+  return `${BASE}${segments.map(s => `${s}/`).join('')}`;
+}
 function sourcePages() {
   return readdirSync(PAGES_DIR, { recursive: true }).map(f => String(f).split(path.sep).join('/'))
-    .filter(f => /\.tsx?$/.test(f) && !/\.(?:d|test|spec)\.ts$/.test(f) && !f.split('/').at(-1).startsWith('-'))
-    .map(f => {
-      if (f.includes('[')) throw new Error(`docs-site.spec.mjs: ${f} is a dynamic page; list its pages for the gate`);
-      const segments = f.replace(/\.tsx?$/, '').split('/');
-      if (segments.at(-1) === 'index') segments.pop();
-      return `${BASE}${segments.map(s => `${s}/`).join('')}`;
-    })
-    .sort();
+    .filter(isPageFile).map(routeOf).sort();
 }
 const SOURCE_PAGES = sourcePages();
 
@@ -163,6 +169,18 @@ for (const url of SOURCE_PAGES) {
     }
   });
 }
+
+// The page list follows Litro's rules, on page files this site does not have yet.
+test('the per-page gate lists pages by the pinned Litro scanner and router rules', () => {
+  const files = ['index.ts', 'about.tsx', 'blog/index.ts', 'guide/index/topic.ts', 'a/index/index.ts', 'x.test.tsx',
+    '.helper.ts', '.drafts/page.ts', 'blog/.hidden/page.ts', 'types.d.ts', 'x.test.ts', 'x.spec.ts', '-off.ts',
+    'blog/-off.tsx', 'notes.md'];
+  expect(files.filter(isPageFile).map(routeOf)).toEqual([`${BASE}`, `${BASE}about/`, `${BASE}blog/`, `${BASE}guide/topic/`,
+    `${BASE}a/`, `${BASE}x.test/`]);
+  for (const dynamic of ['blog/[slug].ts', '[...all].ts', '[[lang]]/index.ts', 'users/[id]/posts.ts']) {
+    expect(() => routeOf(dynamic), dynamic).toThrow(/is a dynamic page/);
+  }
+});
 
 // No page drops out of the gate: the pages above are the pages the build wrote, each once.
 test('the per-page third-party request gate covers every built docs page exactly once', () => {
