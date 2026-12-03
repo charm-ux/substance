@@ -22,6 +22,7 @@ export const SECTIONS: SiteSection[] = [
       { path: '/components/chip', label: 'Chips' },
       { path: '/components/dialog', label: 'Dialogs' },
       { path: '/components/divider', label: 'Divider' },
+      { path: '/components/fab', label: 'Floating action button (FAB)' },
       { path: '/components/field', label: 'Fields' },
       { path: '/components/icon', label: 'Icon' },
       { path: '/components/icon-button', label: 'Icon Buttons' },
