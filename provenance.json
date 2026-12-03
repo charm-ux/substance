@@ -1,4 +1,9 @@
 {
+  "packages/docs/pages/index.ts": { "kind": "adapted-catalog", "upstream": "catalog/site/css/home-page.css", "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc", "copyright": "Copyright 2023 Google LLC", "sha256": "7e0f80f8f768f8e16b5a93d08966be5cea8720f8bcbbba521a007cad531b1b83" },
+  "packages/docs/src/color.ts": { "kind": "adapted-catalog", "upstream": "catalog/src/utils/material-color-helpers.ts", "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc", "copyright": "Copyright 2023 Google LLC", "sha256": "ac1c55c1923ec0999bf157acf09f1d36bff23123856c1679692b907f981398d6" },
+  "packages/docs/src/shell.ts": { "kind": "adapted-catalog", "upstream": "catalog/src/components/nav-drawer.ts", "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc", "copyright": "Copyright 2023 Google LLC", "sha256": "1cbf48d3f4d9c23c425a628e7931e9f5d7f2f306fbc62f053896e74984d72967" },
+  "packages/docs/src/theme-changer.ts": { "kind": "adapted-catalog", "upstream": "catalog/src/components/theme-changer.ts", "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc", "copyright": "Copyright 2023 Google LLC", "sha256": "470d166c4f34d495ae15af17dfb253a2c3f558a22a480fdf9d800748c0b83a2d" },
+  "packages/docs/src/theme.ts": { "kind": "adapted-catalog", "upstream": "catalog/src/utils/theme.ts", "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc", "copyright": "Copyright 2023 Google LLC", "sha256": "c657eaa7db6f45017c1707539290bb262a6edffcdc236d1eeda5252e2426b931" },
   "packages/substance/src/all.ts": "own",
   "packages/substance/src/button/class.ts": "own",
   "packages/substance/src/button/elevated-button.ts": { "kind": "adapted", "upstream": "button/elevated-button.js" },

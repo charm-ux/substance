@@ -354,6 +354,24 @@ directory argument) as part of `verify:source`:
   `@material/web` in `devDependencies`, it must be installed at exactly 2.5.0, otherwise the gate fails
   (`upstream-package-missing`, `upstream-package-version`). Until then every adapted entry fails `upstream-unverifiable`.
   An `own` file must not carry the modification notice.
+- The documentation site adapts the material-web repository's catalog (the material-web.dev site), which the published
+  package does not contain. Such a file, and only a file under `packages/docs/`, has an `adapted-catalog` entry:
+
+  ```json
+  "packages/docs/src/shell.ts": { "kind": "adapted-catalog", "upstream": "catalog/src/components/nav-drawer.ts",
+    "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc", "copyright": "Copyright 2023 Google LLC", "sha256": "<hex>" }
+  ```
+
+  with exactly these members: the upstream path (under `catalog/`) at the pinned v2.5.0 commit, the upstream file's
+  exact copyright line and its SHA-256. The gate requires, within the first 12 lines, the modification notice, that
+  copyright line and `SPDX-License-Identifier: Apache-2.0` (`missing-header`, `upstream-copyright-missing`,
+  `upstream-spdx-missing`; a malformed entry fails `entry-bad-catalog`, the kind outside `packages/docs/` fails
+  `catalog-outside-docs`). The upstream file is not available offline, so
+  `node scripts/inventory/material-web-catalog.mjs --check` verifies what the entries claim against the commit's source
+  archive: the path exists there, its SHA-256 is the recorded one and the copyright line is the file's own. It needs the
+  network on a cold cache (the files it reads are kept in ignored `.airig/catalog/`), so it is not part of `pnpm test`;
+  run it whenever an entry changes and quote its output in the pull request. Files under `packages/docs/` need no entry
+  otherwise.
 - A `vendored` file must match its SHA-256 in a `tests/upstream/*.lock.json`. A lock is a path-to-sha256 map: either the
   whole object, or its `files` member when it has one, in which case other members are metadata. Each value is a string
   of 64 lowercase hex characters, optionally prefixed with `sha256:` or `sha256-`. A key starting with `tests/upstream/`
@@ -866,7 +884,7 @@ but never lets it land.
   reflection API; anything else (a React-wrapper plugin writing `dist/react`, an output directory, also as a computed
   key, a file write) runs every spec. The docs site reads
   neither the manifest nor these files; whatever it renders is checked by `docs-site.spec.mjs`.
-- `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
+- `docs-shell.spec.mjs`, `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
 - A runtime backstop checks the map in every browser run, so in every run that tests every spec (every merge queue run):
   `tests/product/support/fixtures.mjs` records the Substance modules each test requests from the harness origin, and
   `verify:product` then runs `scripts/ci/runtime-loads.mjs`, which fails the run (it is not a fallback to every spec)
