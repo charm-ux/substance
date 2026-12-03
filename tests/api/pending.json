@@ -5,8 +5,7 @@
       "FabSize",
       "FabVariant",
       "MdBrandedFab",
-      "MdFab",
-      "MdSlider"
+      "MdFab"
     ],
     "fab/branded-fab.js": [
       "FabSize",
@@ -20,12 +19,6 @@
     "fab/harness.js": [
       "FabHarness"
     ],
-    "slider/harness.js": [
-      "SliderHarness"
-    ],
-    "slider/slider.js": [
-      "MdSlider"
-    ],
     "typography/md-typescale-styles.cssresult.js": [
       "default",
       "styles"
@@ -36,18 +29,15 @@
   },
   "manifest": [
     "md-branded-fab",
-    "md-fab",
-    "md-slider"
+    "md-fab"
   ],
   "tokens": [
     "md-branded-fab",
     "md-fab",
-    "md-slider",
     "typography/md-typescale-styles.js"
   ],
   "docs": [
     "md-branded-fab",
-    "md-fab",
-    "md-slider"
+    "md-fab"
   ]
 }
