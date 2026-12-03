@@ -581,7 +581,8 @@ over the exact bytes with no finding; otherwise nothing is uploaded and that ste
 fails. A credential value is also looked for under each single accidental layer,
 applied to the value alone and matched against every string, the bytes and their
 normalized forms: as it is, its JSON string escape, Playwright's string escape, HTML
-entities, percent-encoding and NFKC. The job holds no secret, so the checks guard
+entities (also as the HTML serializer writes text and attribute values, a no-break
+space as `&nbsp;`), percent-encoding (also form encoding, a space as `+`) and NFKC. The job holds no secret, so the checks guard
 against accidental leakage only: two or more stacked layers, base64 or any other
 deliberate encoding, and a value split across fields are out of scope. Error messages, including Playwright's formatted stack frames and source
 lines (paths replaced), token names and received values, are kept, unlike the public summary

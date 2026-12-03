@@ -237,6 +237,7 @@ test('an escaped, encoded or split runner path or credential is withheld and cle
     // Only the escapes JavaScript and JSON spell, in lower case.
     assert.deepEqual(decodedForms('\\N \\B \\X41'), ['\\N \\B \\X41']);
     assert.ok(decodedForms('\\u00E9').includes('\u00e9'), 'hex digits in either case');
+    assert.ok(decodedForms('pa&nbsp;ss').includes('pa\u00a0ss'), '&nbsp;, as the HTML serializer writes U+00A0');
     for (const [label, ws] of [['newline', '\n'], ['tab', '\t'], ['carriage return', '\r']]) {
       const value = `pw${ws}${rand()}`;
       await withheld(`a credential with a ${label} in a JSON string`, message(`Error: ${JSON.stringify(value)}`), 'credential value', { NPM_TOKEN: value });
@@ -270,6 +271,9 @@ test('an escaped, encoded or split runner path or credential is withheld and cle
 test('a credential value under any one accidental layer is withheld and clears an earlier report, for every class of value', async () => {
   assert.deepEqual(Object.keys(LAYERS), ['raw', 'json', 'pretty-format', 'html', 'percent', 'nfkc']);
   const html = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  // The HTML serializer's escaping (the HTML standard's "escaping a string"): text mode & < > and U+00A0, attribute mode
+  // & " and U+00A0 (newer engines also < >); never '.
+  const serialize = (v, chars) => [...v].map(c => (chars.includes(c) ? { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\u00a0': '&nbsp;' }[c] : c)).join('');
   const layers = [
     ['as it is', v => v],
     ['a JSON string escape', v => JSON.stringify(v).slice(1, -1)],
@@ -278,6 +282,10 @@ test('a credential value under any one accidental layer is withheld and clears a
     ['HTML entities, quotes left', v => v.replace(/[&<>]/g, c => html[c])],
     ['percent-encoding of a component', v => encodeURIComponent(v)],
     ['percent-encoding of a URL', v => encodeURI(v)],
+    ['the HTML serializer, text', v => serialize(v, '&<>\u00a0')],
+    ['the HTML serializer, an attribute', v => serialize(v, '&"\u00a0')],
+    ['the HTML serializer, an attribute with < and >', v => serialize(v, '&"<>\u00a0')],
+    ['form encoding', v => [...new TextEncoder().encode(v)].map(b => (/[A-Za-z0-9*._-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : b === 0x20 ? '+' : `%${b.toString(16).toUpperCase().padStart(2, '0')}`)).join('')],
     ['NFKC', v => v.normalize('NFKC')],
   ];
   const rand = () => [...randomBytes(12)].map(b => ALNUM[b % ALNUM.length]).join('');
@@ -287,6 +295,8 @@ test('a credential value under any one accidental layer is withheld and clears a
     ['a vulgar half', '\u00bd'], ['a soft hyphen', '\u00ad'], ['a zero-width space', '\u200b'], ['a decomposed letter', 'e\u0301'],
     ['an emoji with a joiner', '\u{1f469}\u200d\u{1f4bb}'], ['a % run', '%20'], ['an entity', '&amp;'], ['a less-than sign', '<'],
     ['a quote and an ampersand', '"&'], ['a slash and a space', '/ '], ['a quote and a micro sign', '"\u00b5'], ['a quote and a zero-width space', '"\u200b'], ['a % run and a less-than sign', '%20<'],
+    ['a quote, an apostrophe and a micro sign', '"\'\u00b5'], ['a quote, an apostrophe and a backslash escape', '"\'\\n'], ['a no-break space and an ampersand', '\u00a0&'],
+    ['a space and a plus', ' +'], ['a quote, a less-than sign and a no-break space', '"<\u00a0'],
   ];
   const { root, done } = scratchRoot();
   const out = path.join(root, '.airig/ci/failure-report');

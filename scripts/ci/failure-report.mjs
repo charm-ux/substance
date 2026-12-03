@@ -21,12 +21,13 @@
 // custom property name into --<token>. Here a message's token names are its point, and no secret reaches the job: the
 // product workflow has read-only contents, no secrets and no persisted credentials (tests/bootstrap/ci.test.mjs).
 //
-// Threat model: the job holds no secret (read-only contents, no persisted credentials, no secrets passed in, and a fork's
-// run gets none), so these checks guard against accidental leakage: a runner path or an environment value that a test,
-// Playwright or a tool printed, escaped or percent-encoded the way diagnostics are. The bound for a credential value is a
-// fixed list of single accidental layers (LAYERS): as it is, its JSON string escape, Playwright's (pretty-format's)
-// string escape, HTML entities, percent-encoding and NFKC, each applied to the value alone and matched against every
-// staged string, the staged bytes and their normalized forms. Non-goals: two or more stacked layers, base64 or any other
+// Threat model: the job holds no secret (read-only contents, no persisted credentials, no secrets passed in, and a
+// fork's run gets none), so these checks guard against accidental leakage: a runner path or an environment value that a
+// test, Playwright or a tool printed, escaped or percent-encoded the way diagnostics are. The bound for a credential
+// value is a fixed list of single accidental layers (LAYERS): as it is, its JSON string escape, Playwright's
+// (pretty-format's) string escape, HTML entities (also as the HTML serializer writes text and attributes),
+// percent-encoding (also form encoding) and NFKC, each applied to the value alone and matched against every staged
+// string, the staged bytes and their normalized forms. Non-goals: two or more stacked layers, base64 or any other
 // deliberate encoding, and a value split across fields by construction; a determined author cannot encode a secret the
 // job does not have.
 //
@@ -70,7 +71,7 @@ const SLASHES = /[\u2044\u2215\u29f8\u29f9\uff0f\uff3c]/g;
 // backslash is never read as the start of another escape.
 const ESCAPE = /\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([nrtbf])|([/\\"']))/g;
 const SIMPLE = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
-const ENTITIES = { sol: '/', bsol: '\\', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', period: '.', lowbar: '_' };
+const ENTITIES = { sol: '/', bsol: '\\', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', period: '.', lowbar: '_', nbsp: '\u00a0' };
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 // A string's normalized form: invisible characters removed, NFKC, slash lookalikes as slashes.
 const normalized = s => s.replace(INVISIBLE, '').normalize('NFKC').replace(SLASHES, c => ('\u29f9\uff3c'.includes(c) ? '\\' : '/'));
@@ -124,16 +125,18 @@ export function stagedStrings(out) {
   return strings;
 }
 // The single accidental layers a credential value is looked for under, each applied to the value alone (its spellings:
-// HTML entities with and without the quotes escaped, percent-encoding of a URL component and of a whole URL), then
-// projected as cleanString stages a message (terminal escapes removed, control characters as spaces).
-const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+// HTML entities with and without the quotes escaped, and as the HTML serializer (innerHTML, outerHTML) escapes text
+// (& < > and U+00A0) and attribute values (& " and U+00A0, with and without < >; ' never); percent-encoding of a URL
+// component, of a whole URL and as a form (URLSearchParams: a space as +)), then projected as cleanString stages a
+// message (terminal escapes removed, control characters as spaces).
+const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '\u00a0': '&nbsp;' };
 const percent = (v, encode) => { try { return encode(v); } catch { return v; } };
 export const LAYERS = Object.freeze({
   raw: v => [v],
   json: v => [JSON.stringify(v).slice(1, -1)],
   'pretty-format': v => [v.replace(/[\\"]/g, '\\$&')],
-  html: v => [v.replace(/[&<>"']/g, c => HTML[c]), v.replace(/[&<>]/g, c => HTML[c])],
-  percent: v => [percent(v, encodeURIComponent), percent(v, encodeURI)],
+  html: v => [/[&<>"']/g, /[&<>]/g, /[&<>\u00a0]/g, /[&"\u00a0]/g, /[&"<>\u00a0]/g].map(re => v.replace(re, c => HTML[c])),
+  percent: v => [percent(v, encodeURIComponent), percent(v, encodeURI), new URLSearchParams([['q', v]]).toString().slice(2)],
   nfkc: v => [v.normalize('NFKC')],
 });
 export const credentialSpellings = value => [...new Set(Object.values(LAYERS).flatMap(layer => layer(value))
