@@ -36,6 +36,31 @@ function pages() {
   return out;
 }
 
+// The pages the site builds, as URL paths under the base, from the page files Litro routes (packages/docs/pages), by the
+// rules of the pinned Litro (0.17.4), which does not export them. Its scanner takes every .ts or .tsx file but dot files and
+// files under dot directories (fast-glob's default), declarations, .ts tests and specs, and dash-prefixed disabled pages.
+// Its route drops every `index` segment, not only the last (guide/index/topic.ts is /guide/topic), and it refuses any
+// bracket it cannot route. Read from the sources, not the build, so the per-page tests below exist before the site is
+// built (the CI matrix lists them). A dynamic page ([param]) names no page by itself, so it fails the spec here rather
+// than drop out of the gate; a test checks that these are exactly the pages the build wrote.
+const PAGES_DIR = path.join(ROOT, 'packages/docs/pages');
+// A page file, as a path relative to the pages directory with / separators.
+function isPageFile(file) {
+  const parts = file.split('/');
+  return /\.tsx?$/.test(file) && !parts.some(p => p.startsWith('.')) && !/\.(?:d|test|spec)\.ts$/.test(file)
+    && !parts.at(-1).startsWith('-');
+}
+function routeOf(file) {
+  if (/[[\]]/.test(file)) throw new Error(`docs-site.spec.mjs: ${file} is a dynamic page; list its pages for the gate`);
+  const segments = file.replace(/\.tsx?$/, '').split('/').filter(s => s !== 'index');
+  return `${BASE}${segments.map(s => `${s}/`).join('')}`;
+}
+function sourcePages() {
+  return readdirSync(PAGES_DIR, { recursive: true }).map(f => String(f).split(path.sep).join('/'))
+    .filter(isPageFile).map(routeOf).sort();
+}
+const SOURCE_PAGES = sourcePages();
+
 // The site file for a request path under the base, or null.
 function fileFor(pathname) {
   if (!pathname.startsWith(BASE)) return null;
@@ -132,13 +157,37 @@ async function gateSite(context, urls, tamper) {
   return { frames, requests };
 }
 
-test('the built docs pages and their example frames make no third-party font or stylesheet request', async ({ context }) => {
-  test.setTimeout(120000);
-  const list = pages();
-  expect(list.length).toBeGreaterThan(1);
-  const { frames, requests } = await gateSite(context, list);
-  expect(frames, 'example frames loaded').toBeGreaterThan(10);
-  expect(requests.some(r => r.type === 'stylesheet' && r.from === 'frame'), 'the example frames load the site stylesheet').toBe(true);
+// The gate, one test per page, each in the default time budget: the page with every example frame loaded makes no
+// font or stylesheet request but for the site's own files, and a page with example frames shows them loading the site
+// stylesheet (the gate saw the frames' requests).
+for (const url of SOURCE_PAGES) {
+  test(`the built docs page ${url} and its example frames make no third-party font or stylesheet request`, async ({ context }) => {
+    const { frames, requests } = await gateSite(context, [url]);
+    if (url.startsWith(`${BASE}components/`)) expect(frames, 'example frames loaded').toBeGreaterThan(0);
+    if (frames > 0) {
+      expect(requests.some(r => r.type === 'stylesheet' && r.from === 'frame'), 'the example frames load the site stylesheet').toBe(true);
+    }
+  });
+}
+
+// The page list follows Litro's rules, on page files this site does not have yet.
+test('the per-page gate lists pages by the pinned Litro scanner and router rules', () => {
+  const files = ['index.ts', 'about.tsx', 'blog/index.ts', 'guide/index/topic.ts', 'a/index/index.ts', 'x.test.tsx',
+    '.helper.ts', '.drafts/page.ts', 'blog/.hidden/page.ts', 'types.d.ts', 'x.test.ts', 'x.spec.ts', '-off.ts',
+    'blog/-off.tsx', 'notes.md'];
+  expect(files.filter(isPageFile).map(routeOf)).toEqual([`${BASE}`, `${BASE}about/`, `${BASE}blog/`, `${BASE}guide/topic/`,
+    `${BASE}a/`, `${BASE}x.test/`]);
+  for (const dynamic of ['blog/[slug].ts', '[...all].ts', '[[lang]]/index.ts', 'users/[id]/posts.ts']) {
+    expect(() => routeOf(dynamic), dynamic).toThrow(/is a dynamic page/);
+  }
+});
+
+// No page drops out of the gate: the pages above are the pages the build wrote, each once.
+test('the per-page third-party request gate covers every built docs page exactly once', () => {
+  const built = pages();
+  expect(built.length).toBeGreaterThan(1);
+  expect(new Set(SOURCE_PAGES).size, 'no page is gated twice').toBe(SOURCE_PAGES.length);
+  expect(SOURCE_PAGES).toEqual([...built].sort());
 });
 
 // Negative controls: deliberate regressions in a real page and in its real example frames, through the same gate.
