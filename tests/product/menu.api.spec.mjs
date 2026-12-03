@@ -284,6 +284,140 @@ test('show() and close() dispatch opening, opened, closing and closed, which do 
   ]);
 });
 
+// Waits, on observable state only, until every menu is at rest: no update pending and no animation left, in its shadow
+// tree or on its items, after two frames.
+const quiet = page => page.evaluate(async () => {
+  const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  for (;;) {
+    const menus = [...document.querySelectorAll('md-menu')];
+    await Promise.all(menus.map(m => m.updateComplete));
+    const animations = menus.flatMap(m => [...m.shadowRoot.getAnimations({ subtree: true }), ...m.getAnimations({ subtree: true })]);
+    await Promise.all(animations.map(a => a.finished.catch(() => {})));
+    await frames();
+    const busy = menus.some(m => m.isUpdatePending)
+      || menus.some(m => [...m.shadowRoot.getAnimations({ subtree: true }), ...m.getAnimations({ subtree: true })].length);
+    if (animations.length === 0 && !busy) return;
+  }
+});
+
+// The surface of the first menu: its open state, its class and whether it is displayed.
+const surfaceState = page => page.evaluate(() => {
+  const menu = document.querySelector('md-menu');
+  const surface = menu.shadowRoot.querySelector('.menu');
+  return { open: menu.open, surface: surface.className, display: getComputedStyle(surface).display };
+});
+
+// A menu driven as the docs site drives its theme menu: the anchor opens it (open = true), the opened menu focuses the
+// control inside it, and Escape there closes it (open = false); the menu does not move focus itself.
+// It runs in the page, so it logs the four menu events itself, as logged() does.
+async function shellMenu(stage) {
+  window.log = [];
+  stage.innerHTML = '<button id="anchor">Anchor</button><md-menu anchor="anchor" default-focus="none">'
+    + '<button id="inside">Inside</button></md-menu>';
+  const menu = stage.querySelector('md-menu');
+  for (const type of ['opening', 'opened', 'closing', 'closed']) {
+    menu.addEventListener(type, e => window.log.push(`${type} ${e.target.localName} open=${menu.open}`
+      + ` bubbles=${e.bubbles} composed=${e.composed} plain=${e.constructor === Event}`));
+  }
+  await window.settle(stage);
+  const anchor = stage.querySelector('#anchor');
+  // Whether the close animation was running when the anchor reopened the menu.
+  window.reopened = [];
+  anchor.addEventListener('click', () => {
+    if (menu.open === false && window.log.at(-1)?.startsWith('closing')) {
+      window.reopened.push(menu.shadowRoot.querySelector('.menu').getAnimations().some(a => a.playState === 'running'));
+    }
+    menu.open = true;
+  });
+  menu.addEventListener('opened', () => stage.querySelector('#inside').focus());
+  menu.addEventListener('keydown', e => {
+    if (!e.defaultPrevented && e.key === 'Escape') {
+      e.preventDefault();
+      menu.open = false;
+    }
+  });
+}
+
+test('quirk: reopening a menu during its close animation leaves it open with its surface not displayed', async ({ openPair }) => {
+  // As the docs site's theme menu (Escape, then Enter on the anchor again while the menu closes): the reopen's open animation
+  // aborts the close animation, which ends the close, and the surface position controller then hides the surface
+  // (display: none) of a menu that is open again, after opened. Nothing shows it until the menu closes and opens again;
+  // closed is never dispatched for the aborted close.
+  await drivenSame(openPair, shellMenu, undefined, async page => {
+    const opened = page.evaluate(() => new Promise(resolve => document.querySelector('md-menu').addEventListener('opened', resolve, { once: true })));
+    // The anchor is focused and opens the menu with Enter, so close restores focus to it in every engine (a click does
+    // not focus a button in WebKit).
+    await page.focus('#anchor');
+    await page.keyboard.press('Enter');
+    await opened;
+    await quiet(page);
+    const opening = await take(page);
+    await page.evaluate(() => {
+      window.closing = new Promise(resolve => document.querySelector('md-menu').addEventListener('closing', resolve, { once: true }));
+    });
+    await page.keyboard.press('Escape');
+    // The anchor reopens the menu in the page turn that sees closing, so the close animation is still running.
+    await page.evaluate(async () => {
+      await window.closing;
+      document.querySelector('#anchor').click();
+    });
+    await quiet(page);
+    return { opening, reopened: await page.evaluate(() => window.reopened), events: await take(page), ...await surfaceState(page) };
+  }, {
+    opening: ['opening md-menu open=true bubbles=false composed=false plain=true',
+      'opened md-menu open=true bubbles=false composed=false plain=true'],
+    reopened: [true],
+    events: ['closing md-menu open=false bubbles=false composed=false plain=true',
+      'opening md-menu open=true bubbles=false composed=false plain=true',
+      'opened md-menu open=true bubbles=false composed=false plain=true'],
+    open: true,
+    surface: 'menu open',
+    display: 'none',
+  });
+});
+
+test('reopening a menu with show() during its close animation, focusing its first item: the hidden item\'s focusout closes it again', async ({ openPair }) => {
+  // The same race with the default focus: the reopened menu focuses its first item, the surface is then hidden, and
+  // the focus leaving the hidden item closes the menu, which ends closed, its surface not displayed.
+  await drivenSame(openPair, logged, MENU(), async page => {
+    await page.evaluate(() => {
+      const menu = document.querySelector('md-menu');
+      const opened = new Promise(resolve => menu.addEventListener('opened', resolve, { once: true }));
+      menu.show();
+      return opened;
+    });
+    await quiet(page);
+    const opening = await take(page);
+    await page.evaluate(() => {
+      window.closing = new Promise(resolve => document.querySelector('md-menu').addEventListener('closing', resolve, { once: true }));
+    });
+    await page.keyboard.press('Escape');
+    // Reopened in the page turn that sees closing; whether the close animation was still running is recorded then.
+    await page.evaluate(async () => {
+      await window.closing;
+      const menu = document.querySelector('md-menu');
+      window.during = menu.shadowRoot.querySelector('.menu').getAnimations().some(a => a.playState === 'running');
+      menu.show();
+    });
+    await quiet(page);
+    return { opening, during: await page.evaluate(() => window.during), events: await take(page), ...await surfaceState(page) };
+  }, {
+    opening: ['opening md-menu open=true bubbles=false composed=false plain=true',
+      'opened md-menu open=true bubbles=false composed=false plain=true'],
+    during: true,
+    events: [
+      'close-menu Apple initiator=Apple reason={"kind":"keydown","key":"Escape"} path=Apple bubbles=true composed=true',
+      'closing md-menu open=false bubbles=false composed=false plain=true',
+      'opening md-menu open=true bubbles=false composed=false plain=true',
+      'closing md-menu open=false bubbles=false composed=false plain=true',
+      'closed md-menu open=false bubbles=false composed=false plain=true',
+    ],
+    open: false,
+    surface: 'menu',
+    display: 'none',
+  });
+});
+
 test('quick: a quick menu dispatches its four events without animating', async ({ openPair }) => {
   await drivenSame(openPair, logged, MENU(' quick'), async page => {
     const seen = [];
