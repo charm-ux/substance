@@ -256,7 +256,38 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   assert.ok(at('node scripts/ci/scan-build-output.mjs') < at('actions/upload-artifact@'));
   // The scan checks the build digest and stages exactly the scanned bytes; only that staging tree is uploaded.
   assert.match(build, /env:\n\s+DIGEST: \$\{\{ steps\.build\.outputs\.digest \}\}\n\s+run: node scripts\/ci\/scan-build-output\.mjs --expect-digest "\$DIGEST"\n/);
-  assert.equal([...text.matchAll(/upload-artifact|upload-pages/g)].length, 1, 'only the build job uploads, once');
+  // Three uploads: the build output, and a failed browser or upstream job's sanitized test report.
+  assert.equal([...text.matchAll(/upload-artifact|upload-pages/g)].length, 3);
+  assert.equal([...build.matchAll(/upload-artifact/g)].length, 1, 'the build job uploads once');
+  assert.doesNotMatch(jobOf(text, 'upstream-baseline'), /upload-artifact|failure-report/);
+  // On failure only, after the job's own checks: the sanitizer stages the report (and fails, uploading nothing, when it
+  // withholds it); the upload takes only that staging folder, for one day, under a name unique to the leg and attempt.
+  for (const [body, kind, name] of [[browser, 'product', 'product-report-${{ matrix.engine }}-${{ matrix.shard }}'], [upstream, 'upstream', 'upstream-report']]) {
+    const tail = body.slice(body.indexOf('      - name: Cache the pinned Gitleaks archive'));
+    assert.equal(tail, `      - name: Cache the pinned Gitleaks archive
+        if: \${{ failure() }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .airig/tools/gitleaks/8.30.1/archives
+          key: gitleaks-8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      - run: node scripts/security/gitleaks.mjs install
+        if: \${{ failure() }}
+      - name: Stage the sanitized test report (on failure)
+        id: report
+        if: \${{ failure() }}
+        run: node scripts/ci/failure-report.mjs ${kind} .airig/ci/failure-report
+      - name: Share the sanitized test report (on failure)
+        if: \${{ failure() && steps.report.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${name}-attempt-\${{ github.run_attempt }}
+          path: .airig/ci/failure-report
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+`.replace(/\n$/, body.endsWith('\n') ? '\n' : ''), kind);
+    assert.equal([...body.matchAll(/ if: /g)].length, 4, `${kind}: only the four report steps are conditional`);
+  }
   assert.match(build, /name: product-build\n\s+path: \.airig\/ci\/product-build\n\s+if-no-files-found: error\n\s+include-hidden-files: true\n\s+retention-days: \$\{\{ github\.event_name == 'merge_group' && 7 \|\| 1 \}\}\n/);
   // Seven days for a merge group's output (Pages deploys it, and a manual redeploy can use it that long), one otherwise.
   const retention = /retention-days: \$\{\{ (.*) \}\}/.exec(build)?.[1] ?? '';
@@ -603,12 +634,12 @@ test('the selection step runs every spec unless the base selector selected some,
   const full = { chromium: 4, firefox: 4, webkit: 4 };
   assert.deepEqual(run({ base: '', full: '1' }), { shards: { chromium: 8, firefox: 8, webkit: 8 }, specs: '', listed: true });
   const writes = text => `import { writeFileSync } from 'node:fs';\nconst a = process.argv;\nwriteFileSync(a[a.indexOf('--out') + 1], ${JSON.stringify(text)});\n`;
-  const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
+  const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
   assert.deepEqual(run({ base: '', selector: writes(partial) }), { shards: full, specs: '', listed: true });
   assert.deepEqual(run({}), { shards: full, specs: '', listed: true });
-  // 40 of the selected specs' tests per engine of 10 per spec file: no more than a full-run shard's share, one shard.
+  // 50 of the selected specs' tests per engine of 10 per spec file: no more than a full-run shard's share, one shard.
   assert.deepEqual(run({ selector: writes(partial) }), { shards: { chromium: 1, firefox: 1, webkit: 1 },
-    specs: 'button.api.spec.mjs,docs-site.spec.mjs,icon-font.spec.mjs,token-budget.spec.mjs', listed: true });
+    specs: 'button.api.spec.mjs,docs-shell.spec.mjs,docs-site.spec.mjs,icon-font.spec.mjs,token-budget.spec.mjs', listed: true });
   for (const options of [{ selector: writes(partial) }, {}]) {
     const failed = run({ ...options, listing: 'fails' });
     assert.notEqual(failed.status, 0);
@@ -618,8 +649,8 @@ test('the selection step runs every spec unless the base selector selected some,
   // A selector that fails after writing a selection: its output is discarded.
   for (const selector of [writes(JSON.stringify({ all: true })), writes(''), writes('{'), 'process.exit(3);\n', `${writes(partial)}process.exit(3);\n`,
     writes(JSON.stringify({ all: false, specs: ['button.api.spec.mjs'] })),
-    writes(JSON.stringify({ all: false, specs: ['missing.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] })),
-    writes(JSON.stringify({ all: false, specs: ['../x.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] }))]) {
+    writes(JSON.stringify({ all: false, specs: ['missing.spec.mjs', 'docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] })),
+    writes(JSON.stringify({ all: false, specs: ['../x.spec.mjs', 'docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] }))]) {
     assert.deepEqual(run({ selector }).shards, full, selector);
     assert.equal(run({ selector }).specs, '', selector);
   }
@@ -992,9 +1023,11 @@ test('every candidate-scope Gitleaks install restores the pinned archive by vers
   assert.equal(dir, `.airig/tools/gitleaks/${gitleaks.GITLEAKS_VERSION}/archives`);
   const key = `gitleaks-${gitleaks.GITLEAKS_VERSION}-linux-x64-${target.archiveSha256}`;
   const escape = value => value.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-  const cached = new RegExp(`- name: Cache the pinned Gitleaks archive\\n {8}uses: actions/cache@[a-f0-9]{40}\\n {8}with:\\n {10}path: ${escape(dir)}\\n {10}key: ${escape(key)}$`);
+  // A failed product browser or upstream job installs it only to scan its test report (on failure, both steps).
+  const onFailure = (name, job) => name === 'product' && (job === 'browser' || job === 'upstream');
+  const cachedStep = failing => new RegExp(`- name: Cache the pinned Gitleaks archive\\n${failing ? ' {8}if: \\$\\{\\{ failure\\(\\) \\}\\}\\n' : ''} {8}uses: actions/cache@[a-f0-9]{40}\\n {8}with:\\n {10}path: ${escape(dir)}\\n {10}key: ${escape(key)}$`);
   const pages = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  const expected = { ci: ['verify', 'site'], product: ['build'], pages: ['checks', 'build'] };
+  const expected = { ci: ['verify', 'site'], product: ['build', 'browser', 'upstream'], pages: ['checks', 'build'] };
   for (const [name, text] of Object.entries({ ci: workflow, product, pages })) {
     const installs = [];
     for (const job of [...text.replace(/^ {2}#.*\n/gm, '').matchAll(/\n {2}([a-z-]+):\n/g)].map(m => m[1])) {
@@ -1009,8 +1042,9 @@ test('every candidate-scope Gitleaks install restores the pinned archive by vers
       steps.forEach((step, i) => {
         if (!/gitleaks\.mjs install/.test(step)) return;
         installs.push(job);
-        assert.match(step, /^\n {6}- run: node scripts\/security\/gitleaks\.mjs install\n?/, `${name} ${job}: the candidate-scope install`);
-        assert.match(steps[i - 1] ?? '', cached, `${name} ${job}: the pinned archive cache directly before the install`);
+        assert.match(step, onFailure(name, job) ? /^\n {6}- run: node scripts\/security\/gitleaks\.mjs install\n {8}if: \$\{\{ failure\(\) \}\}\n?$/
+          : /^\n {6}- run: node scripts\/security\/gitleaks\.mjs install\n?/, `${name} ${job}: the candidate-scope install`);
+        assert.match(steps[i - 1] ?? '', cachedStep(onFailure(name, job)), `${name} ${job}: the pinned archive cache directly before the install`);
         assert.match(body, /^ {4}runs-on: ubuntu-24\.04\n/m, `${name} ${job}: the cache key names the linux-x64 target`);
       });
     }

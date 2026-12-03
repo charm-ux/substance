@@ -354,6 +354,24 @@ directory argument) as part of `verify:source`:
   `@material/web` in `devDependencies`, it must be installed at exactly 2.5.0, otherwise the gate fails
   (`upstream-package-missing`, `upstream-package-version`). Until then every adapted entry fails `upstream-unverifiable`.
   An `own` file must not carry the modification notice.
+- The documentation site adapts the material-web repository's catalog (the material-web.dev site), which the published
+  package does not contain. Such a file, and only a file under `packages/docs/`, has an `adapted-catalog` entry:
+
+  ```json
+  "packages/docs/src/shell.ts": { "kind": "adapted-catalog", "upstream": "catalog/src/components/nav-drawer.ts",
+    "commit": "b4de401eb665ec63474f39319a4ba8f2145974cc", "copyright": "Copyright 2023 Google LLC", "sha256": "<hex>" }
+  ```
+
+  with exactly these members: the upstream path (under `catalog/`) at the pinned v2.5.0 commit, the upstream file's
+  exact copyright line and its SHA-256. The gate requires, within the first 12 lines, the modification notice, that
+  copyright line and `SPDX-License-Identifier: Apache-2.0` (`missing-header`, `upstream-copyright-missing`,
+  `upstream-spdx-missing`; a malformed entry fails `entry-bad-catalog`, the kind outside `packages/docs/` fails
+  `catalog-outside-docs`). The upstream file is not available offline, so
+  `node scripts/inventory/material-web-catalog.mjs --check` verifies what the entries claim against the commit's source
+  archive: the path exists there, its SHA-256 is the recorded one and the copyright line is the file's own. It needs the
+  network on a cold cache (the files it reads are kept in ignored `.airig/catalog/`), so it is not part of `pnpm test`;
+  run it whenever an entry changes and quote its output in the pull request. Files under `packages/docs/` need no entry
+  otherwise.
 - A `vendored` file must match its SHA-256 in a `tests/upstream/*.lock.json`. A lock is a path-to-sha256 map: either the
   whole object, or its `files` member when it has one, in which case other members are metadata. Each value is a string
   of 64 lowercase hex characters, optionally prefixed with `sha256:` or `sha256-`. A key starting with `tests/upstream/`
@@ -546,7 +564,31 @@ symlinks, submodules, runtime material, tags and broad ref pushes are not certif
 Content is bounded and secret-scanned with numbered text names so stock path
 exclusions cannot hide lockfiles or other source files. This is not a general
 release-archive processor. Build/pack output is local-only, not publication-approved.
-No package or test output is uploaded. CI uploads one workflow artifact, `product-build`:
+No package output is uploaded. A failed CI browser or upstream job uploads its test
+report, for one day, as `product-report-<engine>-<shard>-attempt-<n>` or
+`upstream-report-attempt-<n>`; a passing job uploads nothing. It is not the raw
+report: `scripts/ci/failure-report.mjs` keeps an allowlist of fields (per test its
+file, line, title, engine, statuses, timings and error messages; never Playwright's
+config, captured output, attachments or separate stack and snippet fields, so no
+trace, video, screenshot or environment), replaces the checkout root with `<repo>`,
+any other filesystem path with `<path>` and the job's own test server origin with
+`<local-server>`, and stages it only if no runner directory, no value of a
+credential-named environment variable and no common credential prefix is left in the
+bytes, in any string or joined title path, or in their decoded forms (JSON, `\u`,
+`%` and entity escapes, Unicode compatibility forms, invisible characters removed;
+encoding nested too deep or bytes that do not decode withhold it), no privacy
+finding is left, and the pinned Gitleaks (installed by the failed job) completes
+over the exact bytes with no finding; otherwise nothing is uploaded and that step
+fails. A credential value is also looked for under each single accidental layer,
+applied to the value alone and matched against every string, the bytes and their
+normalized forms: as it is, its JSON string escape, Playwright's string escape, HTML
+entities (also as the HTML serializer writes text and attribute values, a no-break
+space as `&nbsp;`), percent-encoding (also form encoding, a space as `+`) and NFKC. The job holds no secret, so the checks guard
+against accidental leakage only: two or more stacked layers, base64 or any other
+deliberate encoding, and a value split across fields are out of scope. Error messages, including Playwright's formatted stack frames and source
+lines (paths replaced), token names and received values, are kept, unlike the public summary
+(`scripts/product-summary.mjs`), which prints none and shortens long names to
+`<token>`. CI also uploads the workflow artifact `product-build`:
 the library and docs build output that the later CI jobs test, kept for one day (seven
 in a merge group, whose output Pages deploys). It is
 scanned with the privacy rules and the pinned Gitleaks engine first, and only the
@@ -867,7 +909,7 @@ but never lets it land.
   reflection API; anything else (a React-wrapper plugin writing `dist/react`, an output directory, also as a computed
   key, a file write) runs every spec. The docs site reads
   neither the manifest nor these files; whatever it renders is checked by `docs-site.spec.mjs`.
-- `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
+- `docs-shell.spec.mjs`, `docs-site.spec.mjs`, `icon-font.spec.mjs` and `token-budget.spec.mjs` run in every selection.
 - A runtime backstop checks the map in every browser run, so in every run that tests every spec (every merge queue run):
   `tests/product/support/fixtures.mjs` records the Substance modules each test requests from the harness origin, and
   `verify:product` then runs `scripts/ci/runtime-loads.mjs`, which fails the run (it is not a fallback to every spec)

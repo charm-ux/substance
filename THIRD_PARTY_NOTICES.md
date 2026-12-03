@@ -17,6 +17,18 @@ shipped with it. This file alone never certifies an artifact: where a built arti
 Each entry names the upstream source, version and license, the files in this repository that copy or adapt it, and
 the license text it requires.
 
+## GitHub mark (GitHub's logo, used per GitHub's logo guidelines)
+
+- Source: `SVG/GitHub_Invertocat_Black.svg` in GitHub's logo package, https://brand.github.com/GitHub_Logos.zip, linked
+  from https://github.com/logos (1,559 bytes, SHA-256 `693d7abe6f899646cc2e96856723b45e95f71885a54910b2749f6decdf7e1ee1`).
+- Terms: GitHub's logo guidelines (https://github.com/logos). The mark is GitHub's trademark and artwork. It is not
+  licensed under Apache-2.0, it is not adapted from material-web, and nothing in this repository grants any right in it.
+- File: `packages/docs/src/github-mark.ts` holds the file byte for byte (`tests/site/github-mark.test.mjs` checks the
+  hash). It has no entry in `provenance.json`, whose kinds record Substance's own and Apache-licensed code.
+- Where it is used: the documentation site's app bar shows it, unmodified, only as the icon of a link to Substance's
+  repository (accessible name "GitHub repository"): black on a light scheme and white on a dark one. That white rendering
+  is the package's `GitHub_Invertocat_White.svg`, which differs only in the fill.
+
 ## Litro scaffold, @beatzball/create-litro 0.15.3 (Apache-2.0)
 
 - Source: the published `@beatzball/create-litro` 0.15.3 package (https://github.com/beatzball/litro,
