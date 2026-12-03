@@ -404,6 +404,7 @@ test('the theme menu pressed again from the keyboard while it closes reopens onc
   await expect(button).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(log).toEqual([...OPENED, 'closing', 'press open=false closing=true']);
+  expect(await themeMenuState(page), 'inert until closed').toEqual({ open: false, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
   await releaseClose(page);
   await expect.poll(log, { message: 'the menu closes, then opens' }).toEqual(REOPENED);
   await expect(changer).toBeVisible();
@@ -439,16 +440,19 @@ test('the theme menu closed by a press outside it and pressed again while it clo
   await expect.poll(() => page.evaluate(() => window.held), { message: 'the close is held' }).toBeGreaterThan(0);
   await button.click();
   await expect.poll(log).toEqual([...OPENED, 'closing', 'press open=false closing=true']);
+  expect(await themeMenuState(page), 'inert until closed').toEqual({ open: false, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
   await releaseClose(page);
   await expect.poll(log, { message: 'the menu closes, then opens' }).toEqual(REOPENED);
   await expect(changer).toBeVisible();
   expect(await themeMenuState(page)).toEqual({ open: true, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
 
-  // Escape closes it, and the page is no longer inert.
+  // Escape closes it: the page is no longer inert and focus is on the theme button, although a press does not focus a
+  // button in WebKit (where the menu gives focus back to the element focused when it opened, the page's outlet).
   await page.keyboard.press('Escape');
   await expect.poll(log).toEqual([...REOPENED, 'closing', 'closed']);
   await expect(changer).toHaveCount(0);
   expect(await themeMenuState(page)).toEqual({ open: false, displayed: false, inert: [] });
+  await expect(button).toBeFocused();
   expect(outside).toEqual([]);
 });
 

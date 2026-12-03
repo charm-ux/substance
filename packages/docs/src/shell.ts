@@ -16,7 +16,9 @@
  * header's image card shows a live example instead of a photograph. The rest of the page is inert from the theme menu's
  * opening event to its closed event rather than from the theme button's press, and a press while the menu closes reopens
  * it once closed: md-menu keeps @material/web 2.5.0's quirk of staying open with its surface not displayed when it is
- * reopened during its close animation, which left the catalog's page inert behind an invisible menu.
+ * reopened during its close animation, which left the catalog's page inert behind an invisible menu. Escape on the theme
+ * menu gives focus to the theme button, also when the menu was opened with the pointer (a press does not focus a button in
+ * WebKit).
  */
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { state } from 'lit/decorators.js';
@@ -805,6 +807,8 @@ export abstract class DocsPage extends LitElement {
   private menuClosing = false;
   // The theme button was pressed while the menu was closing: it reopens once closed.
   private menuReopen = false;
+  // Escape closed the theme menu: focus goes to the theme button once the menu has given focus back.
+  private menuEscaped = false;
   private query?: MediaQueryList;
   private readonly onQuery = () => {
     this.collapsible = this.query?.matches ?? false;
@@ -1009,6 +1013,7 @@ export abstract class DocsPage extends LitElement {
   private onMenuOpening() {
     this.menuClosing = false;
     this.menuReopen = false;
+    this.menuEscaped = false;
     this.menuShown = true;
   }
 
@@ -1016,10 +1021,14 @@ export abstract class DocsPage extends LitElement {
     this.renderRoot.querySelector<HTMLElement>('docs-theme-changer')?.focus();
   }
 
-  // The menu also closes itself (a press outside it, focus leaving it): its open property follows.
+  // The menu also closes itself (a press outside it, focus leaving it): its open property follows. md-menu gives focus
+  // back to the element focused when it opened, before closing; after Escape that is the theme button in every engine
+  // (a press does not focus a button in WebKit, so a menu opened with the pointer gives it to the page's outlet).
   private onMenuClosing() {
     this.menuClosing = true;
     this.menuOpen = false;
+    if (this.menuEscaped) this.renderRoot.querySelector<HTMLElement>('#theme-button')?.focus();
+    this.menuEscaped = false;
   }
 
   private onMenuClosed() {
@@ -1032,6 +1041,7 @@ export abstract class DocsPage extends LitElement {
   private onMenuKeydown(event: KeyboardEvent) {
     if (!event.defaultPrevented && event.key === 'Escape') {
       event.preventDefault();
+      this.menuEscaped = this.menuOpen;
       this.menuOpen = false;
     }
   }
