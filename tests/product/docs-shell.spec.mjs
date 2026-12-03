@@ -18,11 +18,17 @@ const COMPONENTS = ['button', 'checkbox', 'chip', 'dialog', 'divider', 'field', 
   'progress', 'radio', 'select', 'slider', 'switch', 'text-field'];
 
 // The default scheme, read from the site's own stylesheet (tests/site/docs-scheme.test.mjs pins its source file to a
-// fresh generation from the colour library): the light block, then the dark block under prefers-color-scheme.
-const css = readFileSync(path.join(SITE, '_litro/substance.css'), 'utf8');
-const split = css.search(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{\s*--md-sys-color-/);
-const lightBlock = css.slice(0, split);
-const darkBlock = css.slice(split);
+// fresh generation from the colour library): the light block, then the dark block under prefers-color-scheme. Read when a
+// test first needs it, not when the spec loads: CI lists the tests before it builds the site.
+let blocks;
+const scheme = () => {
+  if (!blocks) {
+    const css = readFileSync(path.join(SITE, '_litro/substance.css'), 'utf8');
+    const split = css.search(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{\s*--md-sys-color-/);
+    blocks = { light: css.slice(0, split), dark: css.slice(split) };
+  }
+  return blocks;
+};
 const declared = (block, name) => new RegExp(`--md-sys-color-${name}:(#[0-9a-f]{6})`).exec(block)?.[1];
 const declarations = block => [...block.matchAll(/--md-sys-color-[a-z-]+:#[0-9a-f]{6};/g)].map(m => m[0]).join('');
 
@@ -179,7 +185,7 @@ for (const colorScheme of ['light', 'dark']) {
       await serveSite(context);
       const page = await context.newPage();
       await open(page, `${BASE}components/checkbox/`, 1280);
-      const block = colorScheme === 'dark' ? darkBlock : lightBlock;
+      const block = colorScheme === 'dark' ? scheme().dark : scheme().light;
       for (const name of ['primary', 'surface', 'surface-container', 'on-surface']) {
         expect(await page.evaluate(rootColor, name), `${colorScheme} ${name}`).toBe(declared(block, name));
       }
@@ -214,8 +220,8 @@ test('the theme controls: a mode and a source colour apply to the page and its f
 
   // Dark mode: the page and its example frames take the default source colour's dark scheme.
   await changer.locator('input[type=radio][value=dark]').check();
-  await expect.poll(() => page.evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
-  await expect.poll(() => firstFrame(page).evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
+  await expect.poll(() => page.evaluate(rootColor, 'surface')).toBe(declared(scheme().dark, 'surface'));
+  await expect.poll(() => firstFrame(page).evaluate(rootColor, 'surface')).toBe(declared(scheme().dark, 'surface'));
 
   // A new source colour regenerates the scheme everywhere, and the sliders move with it.
   await changer.locator('#color-input').evaluate(input => {
@@ -226,7 +232,7 @@ test('the theme controls: a mode and a source colour apply to the page and its f
   expect(saved.seed).toBe('#3366cc');
   expect(saved.mode).toBe('dark');
   const primary = declared(saved.dark, 'primary');
-  expect(primary).not.toBe(declared(darkBlock, 'primary'));
+  expect(primary).not.toBe(declared(scheme().dark, 'primary'));
   await expect.poll(() => page.evaluate(rootColor, 'primary')).toBe(primary);
   await expect.poll(() => firstFrame(page).evaluate(rootColor, 'primary')).toBe(primary);
   expect(Number(await changer.locator('#hue-slider').inputValue())).toBeGreaterThan(200);
@@ -326,7 +332,7 @@ test('the theme controls\' mode group is one Tab stop, and the arrow keys move i
   await expect(changer.locator('input[type=radio][value=dark]')).toBeChecked();
   expect(await focused()).toBe('radio:dark');
   expect(await saved()).toBe('dark');
-  await expect.poll(() => page.evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
+  await expect.poll(() => page.evaluate(rootColor, 'surface')).toBe(declared(scheme().dark, 'surface'));
   expect(outside).toEqual([]);
 });
 
@@ -340,13 +346,13 @@ test('the theme script fails safe: tampered storage is ignored, and blocked stor
     localStorage.setItem(key, JSON.stringify({ seed: '#000000', mode: 'dark', light: 'x}body{display:none', dark: 'x' }));
   }, KEY);
   await open(page, `${BASE}components/switch/`, 1280);
-  expect(await page.evaluate(rootColor, 'primary')).toBe(declared(lightBlock, 'primary'));
+  expect(await page.evaluate(rootColor, 'primary')).toBe(declared(scheme().light, 'primary'));
   expect(await page.evaluate(() => document.getElementById('substance-docs-theme')?.textContent ?? '')).toBe('');
   // A write that throws (site data blocked) still applies the choice to this page.
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('blocked', 'SecurityError'); }; });
   await page.evaluate(state => window.__substanceDocsTheme.set(state),
-    { seed: '#ECAA2E', mode: 'dark', light: declarations(lightBlock), dark: declarations(darkBlock) });
-  expect(await page.evaluate(rootColor, 'surface')).toBe(declared(darkBlock, 'surface'));
+    { seed: '#ECAA2E', mode: 'dark', light: declarations(scheme().light), dark: declarations(scheme().dark) });
+  expect(await page.evaluate(rootColor, 'surface')).toBe(declared(scheme().dark, 'surface'));
 });
 
 test('the app bar: the site name links home, GitHub links Substance\'s repository, one skip link goes to the main content', async ({ context }) => {
