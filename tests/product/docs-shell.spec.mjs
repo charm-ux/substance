@@ -263,64 +263,57 @@ test('the theme controls: a mode and a source colour apply to the page and its f
 });
 
 // The mode radios carry a roving tabindex (the checked one 0, the others -1) so that a click focuses them in WebKit, as
-// material-web.dev's segmented buttons; it must not change the keyboard: Tab reaches the group once, at its checked mode,
-// and the arrow keys move the selection, which applies like a click.
+// material-web.dev's segmented buttons; it must not change the keyboard: the mode group is one Tab stop, at its checked
+// mode, in both directions, and the arrow keys move the selection, which applies like a click. While the menu is open the
+// rest of the page is inert, so the group is the last stop of the document: where the Tab after it goes is the engine's
+// (Chromium and WebKit leave the document, which closes the menu; Firefox need not), so the menu's close path is tested
+// with Escape, as material-web.dev's menus close.
 test('the theme controls\' mode group is one Tab stop, and the arrow keys move its selection', async ({ context }) => {
   const outside = await serveSite(context);
   const page = await context.newPage();
   await page.emulateMedia({ colorScheme: 'light' });
   await open(page, `${BASE}components/button/`, 1280);
   const host = page.locator('page-components-button');
-  await host.locator('#theme-button').click();
   const changer = host.locator('docs-theme-changer');
-  await expect(changer.locator('input[type=radio][value=auto]')).toBeChecked();
   const focused = () => page.evaluate(() => {
     let a = document.activeElement;
     while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     return a?.matches('input[type=radio]') ? `radio:${a.value}` : a?.id || a?.tagName.toLowerCase();
   });
   // The focused element, deep through shadow roots, for the failure messages: each element of the chain as
-  // tag#id.class[role][tabindex], the last with its scroll extent; and where it is: a mode radio, elsewhere in the theme
-  // controls, elsewhere in the menu (its own shadow tree, such as its scrolling list), or outside the menu.
+  // tag#id.class[role][tabindex], and the last one's scroll extent.
   const focus = () => page.evaluate(() => {
     const chain = [];
     for (let a = document.activeElement; a; a = a.shadowRoot?.activeElement) chain.push(a);
-    const last = chain.at(-1);
     const name = e => `${e.localName}${e.id ? `#${e.id}` : ''}${[...e.classList].map(c => `.${c}`).join('')}`
       + `${e.getAttribute('role') ? `[role=${e.getAttribute('role')}]` : ''}${e.hasAttribute('tabindex') ? `[tabindex=${e.getAttribute('tabindex')}]` : ''}`;
-    const within = tag => {
-      for (let n = last; n; n = n.parentNode ?? n.host) if (n.localName === tag) return true;
-      return false;
-    };
-    const where = last?.matches('input[type=radio]') ? 'a mode radio' : within('docs-theme-changer') ? 'the theme controls'
-      : within('md-menu') ? 'the menu' : 'outside the menu';
-    const text = `${chain.map(name).join(' > ')} (scroll ${last?.scrollHeight}/${last?.clientHeight})`;
-    return { where, text };
+    return `${chain.map(name).join(' > ')} (scroll ${chain.at(-1)?.scrollHeight}/${chain.at(-1)?.clientHeight})`;
   });
-
-  // From the hex field, Tab passes the three sliders, then the mode group once, at its checked mode; the next Tab leaves
-  // the group and the menu, which closes, so no other mode is a stop.
-  const tabToModes = async () => {
+  // Opened from the keyboard, so that the menu has a focused element to give focus back to in every engine.
+  const openMenu = async () => {
+    await host.locator('#theme-button').focus();
+    await page.keyboard.press('Enter');
+    await expect(changer).toBeVisible();
+  };
+  // From the hex field, Tab passes the three sliders, then reaches the mode group at its checked mode.
+  const tabToModes = async mode => {
     await changer.locator('#color-input').focus();
-    for (const stop of ['hue-slider', 'chroma-slider', 'tone-slider', 'radio:auto']) {
+    for (const stop of ['hue-slider', 'chroma-slider', 'tone-slider', `radio:${mode}`]) {
       await page.keyboard.press('Tab');
       await expect.poll(focused, { message: `Tab from the hex field reaches ${stop}` }).toBe(stop);
     }
   };
-  await tabToModes();
-  await page.keyboard.press('Tab');
-  // Each place the next Tab could stop instead fails on its own line, which a redacted failure summary still names.
-  await expect.poll(focused, { message: 'the next Tab moves focus off the checked mode' }).not.toBe('radio:auto');
-  const next = await focus();
-  expect(next.where, `the next Tab stops at another mode: ${next.text}`).not.toBe('a mode radio');
-  expect(next.where, `the next Tab stops elsewhere in the theme controls: ${next.text}`).not.toBe('the theme controls');
-  expect(next.where, `the next Tab stops elsewhere in the menu: ${next.text}`).not.toBe('the menu');
-  await expect(changer, `the next Tab leaves the menu, which closes: ${next.text}`).toHaveCount(0);
 
-  // Back to the group: the arrow keys move the selection and focus, and the choice is saved and applied.
-  await host.locator('#theme-button').click();
+  // Shift+Tab from the checked mode leaves the group back to the tone slider: no mode before it is a stop.
+  await openMenu();
   await expect(changer.locator('input[type=radio][value=auto]')).toBeChecked();
-  await tabToModes();
+  await tabToModes('auto');
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(focused, { message: 'Shift+Tab from the checked mode returns to the tone slider' }).toBe('tone-slider');
+  await page.keyboard.press('Tab');
+  await expect.poll(focused).toBe('radio:auto');
+
+  // The arrow keys move the selection and focus, and the choice is saved and applied.
   const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key))?.mode, KEY);
   await page.keyboard.press('ArrowRight');
   await expect(changer.locator('input[type=radio][value=light]')).toBeChecked();
@@ -333,6 +326,22 @@ test('the theme controls\' mode group is one Tab stop, and the arrow keys move i
   expect(await focused()).toBe('radio:dark');
   expect(await saved()).toBe('dark');
   await expect.poll(() => page.evaluate(rootColor, 'surface')).toBe(declared(scheme().dark, 'surface'));
+
+  // Escape closes the menu and gives focus back to its button.
+  await page.keyboard.press('Escape');
+  await expect(changer).toHaveCount(0);
+  await expect.poll(focused, { message: 'Escape gives focus back to the theme button' }).toBe('theme-button');
+
+  // With the first mode checked, on a new page load, the group is still one stop: Tab reaches it at dark, and the Tab
+  // after it lands on no other mode (both follow dark), wherever the engine then puts focus.
+  await open(page, `${BASE}components/button/`, 1280);
+  await openMenu();
+  await expect(changer.locator('input[type=radio][value=dark]')).toBeChecked();
+  await tabToModes('dark');
+  await page.keyboard.press('Tab');
+  await expect.poll(focused, { message: 'the Tab after the mode group lands on no other mode' }).not.toMatch(/^radio:(?:auto|light)$/);
+  const after = await focused();
+  expect(after, `the Tab after the mode group lands on no other mode: ${await focus()}`).not.toMatch(/^radio:(?:auto|light)$/);
   expect(outside).toEqual([]);
 });
 
