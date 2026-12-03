@@ -339,10 +339,11 @@ async function shellMenu(stage) {
 }
 
 test('quirk: reopening a menu during its close animation leaves it open with its surface not displayed', async ({ openPair }) => {
-  // As the docs site's theme menu (Escape, then Enter on the anchor again while the menu closes): the reopen's open animation
+  // As the docs site's theme menu (Escape, then the anchor again while the menu closes): the reopen's open animation
   // aborts the close animation, which ends the close, and the surface position controller then hides the surface
-  // (display: none) of a menu that is open again, after opened. Nothing shows it until the menu closes and opens again;
-  // closed is never dispatched for the aborted close.
+  // (display: none) within microtasks of the reopen. The open animation still runs on the undisplayed surface and
+  // dispatches opened about 500 ms later, leaving an open menu that is not displayed; nothing shows it until the menu
+  // closes and opens again, and closed is never dispatched for the aborted close.
   await drivenSame(openPair, shellMenu, undefined, async page => {
     const opened = page.evaluate(() => new Promise(resolve => document.querySelector('md-menu').addEventListener('opened', resolve, { once: true })));
     // The anchor is focused and opens the menu with Enter, so close restores focus to it in every engine (a click does
@@ -356,7 +357,8 @@ test('quirk: reopening a menu during its close animation leaves it open with its
       window.closing = new Promise(resolve => document.querySelector('md-menu').addEventListener('closing', resolve, { once: true }));
     });
     await page.keyboard.press('Escape');
-    // The anchor reopens the menu in the page turn that sees closing, so the close animation is still running.
+    // closing is dispatched with the Escape, so this reopen comes one round trip later; the anchor's click handler
+    // records that the close animation was still running then (reopened: [true]), so a late reopen fails the test.
     await page.evaluate(async () => {
       await window.closing;
       document.querySelector('#anchor').click();
@@ -376,9 +378,13 @@ test('quirk: reopening a menu during its close animation leaves it open with its
   });
 });
 
-test('reopening a menu with show() during its close animation, focusing its first item: the hidden item\'s focusout closes it again', async ({ openPair }) => {
-  // The same race with the default focus: the reopened menu focuses its first item, the surface is then hidden, and
-  // the focus leaving the hidden item closes the menu, which ends closed, its surface not displayed.
+test('reopening a menu with show() during its close animation, its first item still focused from the first opening: the hidden item\'s focusout closes it again', async ({ openPair }) => {
+  // The same race, with focus left inside the menu: the first opening focused its first item (the default focus), and
+  // Escape restores focus to the element focused before that opening, the body, which does not move focus, so the item
+  // keeps it through the close. The reopen aborts the close and the surface is hidden within microtasks; that blurs the
+  // item, and the focusout closes the menu again, aborting the open animation before opened (and before the reopened
+  // menu's own default focus). It ends closed, its surface not displayed. In the test above, Escape restores focus to
+  // the anchor instead, nothing in the menu is focused, and the menu stays open.
   await drivenSame(openPair, logged, MENU(), async page => {
     await page.evaluate(() => {
       const menu = document.querySelector('md-menu');
@@ -392,7 +398,8 @@ test('reopening a menu with show() during its close animation, focusing its firs
       window.closing = new Promise(resolve => document.querySelector('md-menu').addEventListener('closing', resolve, { once: true }));
     });
     await page.keyboard.press('Escape');
-    // Reopened in the page turn that sees closing; whether the close animation was still running is recorded then.
+    // closing is dispatched with the Escape, so this reopen comes one round trip later; whether the close animation was
+    // still running then is recorded (during: true), so a late reopen fails the test.
     await page.evaluate(async () => {
       await window.closing;
       const menu = document.querySelector('md-menu');
