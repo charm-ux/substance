@@ -383,9 +383,9 @@ them in scratch copies with a synthetic `@material/web` stand-in.
   clipboard permissions, link Tab stops on macOS WebKit); where an engine
   genuinely differs, branch on `browserName` in the test and say why.
   Tests run fully parallel, so none may depend on another test's order or state.
-  CI builds once and runs each engine in shards (eleven jobs for a pull request
+  CI builds once and runs each engine in shards (twelve jobs for a pull request
   or the merge queue, which hold the token tests in full in Chromium only, and
-  twenty for the manual full run, see "Engine scope"; balanced by measured test
+  twenty-four for the manual full run, see "Engine scope"; balanced by measured test
   duration, see "Shards balanced by measured duration"; a pull request runs
   only its affected specs, in fewer shards, see "Affected-only product runs")
   plus the
@@ -900,10 +900,11 @@ Firefox and WebKit as a fixed sample; a manual run covers every engine in full.
   site, icon font, token budget) and the upstream gate run in all three engines as before.
 - The manual full run, `.github/workflows/product-full.yml` ("Product (all engines)", Actions → Run workflow, on any
   branch), holds every test in every engine, as automated runs did before this decision. It calls `product.yml` with
-  `full-engines: true` (no copy of its jobs) in twenty browser jobs. It runs only when dispatched, never on a pull
-  request or in the merge queue, and is never a required check. One runs at a time: a later dispatch waits for the
-  running one, and a newer dispatch replaces one still waiting. It takes most of the organisation's concurrent jobs, so
-  start it only when no other full run is queued or running.
+  `full-engines: true` (no copy of its jobs) in twenty-four browser jobs, more than the organisation's limit of about
+  twenty concurrent jobs, so it runs in waves. It runs only when dispatched, never on a pull request or in the merge
+  queue, and is never a required check. One runs at a time: a later dispatch waits for the running one, and a newer
+  dispatch replaces one still waiting. It takes all of the organisation's concurrent jobs, so start it only when no
+  other full run is queued or running.
 - A token failure found only by the manual run is a real finding: fix it, and add the case to the sample if it is
   engine-specific (a test in the tokens spec whose title states no single token's effect, such as a negative control
   or a named regression test, runs in every engine on every pull request).
@@ -915,12 +916,13 @@ is complete. `tests/bootstrap/ci.test.mjs` tests the manual workflow's trigger, 
 
 ### Shards balanced by measured duration
 
-An automated run has eleven browser jobs and the manual full run twenty, each one wave under the organisation's limit
-of about twenty concurrent jobs. Eleven is the fewest for which every engine's slowest shard, at the observed runner
-spread, is expected within twelve minutes on the committed durations (see the notice below). The unit of
-a shard is a single test, named in a Playwright `--test-list` file by its spec file and title path (`<file> › <describe>
-› <title>`), so every test must be nameable that way: no title holds `›` or leading or trailing spaces, and no title
-path is a prefix of another (`scripts/ci/shard-plan.mjs` fails otherwise).
+An automated run has twelve browser jobs, one wave under the organisation's limit of about twenty concurrent jobs, and
+the manual full run twenty-four, in waves. Each is the fewest for which every engine's slowest shard, at the observed
+runner spread, is expected within the run's limit on the committed durations: twelve minutes for an automated run,
+eighteen for the manual run (see the annotations below). The unit of a shard is a single test, named in a Playwright
+`--test-list` file by its spec file and title path (`<file> › <describe> › <title>`), so every test must be nameable
+that way: no title holds `›` or leading or trailing spaces, and no title path is a prefix of another
+(`scripts/ci/shard-plan.mjs` fails otherwise).
 
 - `tests/product/durations.json` holds each test's measured duration per engine, keyed by the first 16 hex digits of the
   SHA-256 of its id. A test it does not hold, such as a new one, counts as its engine's median.
@@ -930,10 +932,11 @@ path is a prefix of another (`scripts/ci/shard-plan.mjs` fails otherwise).
   one with fewer tests, then the lowest-numbered, so no shard is empty), and prints each engine's projected slowest
   shard (its summed durations over the three workers). It judges the slowest job to expect: the projection times 1.38,
   the largest ratio of a shard's time to its projection observed across merge queue runs, where the slowest shards
-  differed from run to run (runner spread, not a wrong duration). Above twelve expected minutes, in an automated run, it
-  prints a notice annotation (regenerate the durations or add a job); above twenty, in any run, a warning annotation
-  instead (resize now: add jobs or cut test time), before Playwright's 28-minute global timeout. It never changes the
-  job count by itself.
+  differed from run to run (runner spread, not a wrong duration). In an automated run, above twelve expected minutes it
+  prints a notice annotation (regenerate the durations or add a job, `JOBS`); above twenty, a warning annotation instead
+  (resize now: add jobs or cut test time), before Playwright's 28-minute global timeout. In the manual full run, above
+  eighteen it prints a warning annotation (add a job, `FULL_JOBS`, or cut test time). It never changes the job count by
+  itself.
 - It also prints, per engine, the share of the run's tests the file has no duration for (each counted as the median),
   and a warning annotation above 15% (regenerate the durations).
 - Each matrix leg carries the digest of its engine's whole assignment. The browser job recomputes the assignment
@@ -949,9 +952,9 @@ path is a prefix of another (`scripts/ci/shard-plan.mjs` fails otherwise).
 
 `tests/ci/shard-plan.test.mjs` tests the assignment (deterministic for any input order, every test in exactly one shard,
 the median for a missing test), the split, the durations file (the checked-in one round-trips byte for byte through the
-script's writer), the unmeasured-share warning, the slowest-shard notice and warning at the runner spread, the test
-list names, and that eleven jobs are the fewest that keep the real automated run's expected slowest shard within twelve
-minutes.
+script's writer), the unmeasured-share warning, the slowest-shard notice and warnings at the runner spread, the test
+list names, and that `JOBS` and `FULL_JOBS` are the fewest that keep the real runs' expected slowest shards within
+twelve and eighteen minutes.
 
 ### Playwright container image
 

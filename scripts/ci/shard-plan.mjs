@@ -25,19 +25,22 @@ export const DURATIONS = 'tests/product/durations.json';
 export const FORMAT = 'substance-durations/1';
 // The browser jobs of an automated run (every spec, Firefox and WebKit sampled): the fewest for which every engine's
 // slowest shard, at the observed runner spread (NOISE), is expected within TARGET_MINUTES on today's durations.
-export const JOBS = 11;
-// The browser jobs of the manual full run: one wave under the organisation's limit of about twenty concurrent jobs.
-export const FULL_JOBS = 20;
+export const JOBS = 12;
+// The browser jobs of the manual full run (every test in every engine): the fewest for which every engine's slowest
+// shard, at NOISE, is expected within FULL_TARGET_MINUTES on today's durations. Past the organisation's limit of about
+// twenty concurrent jobs, the rest wait for a runner (the run goes in waves).
+export const FULL_JOBS = 24;
 // Playwright workers per CI shard (tests/product/playwright.config.mjs); a shard's time is its tests' sum over these.
 export const WORKERS = 3;
 // A CI shard's time over its projection, at worst, as observed across merge queue runs: the spread is the runner's, not
 // the tests' (the slowest shards differ from run to run).
 export const NOISE = 1.38;
 // An automated run's slowest shard expected (projection times NOISE) over TARGET_MINUTES, for any engine, is reported as
-// a notice: regenerate the durations or add a job. Over WARN_MINUTES, in any run, it is a warning instead: resize now,
-// before Playwright's 28-minute global timeout.
+// a notice: regenerate the durations or add a job. Over WARN_MINUTES it is a warning instead: resize now, before
+// Playwright's 28-minute global timeout. The manual full run's over FULL_TARGET_MINUTES is a warning: add a job.
 export const TARGET_MINUTES = 12;
 export const WARN_MINUTES = 20;
+export const FULL_TARGET_MINUTES = 18;
 // The engine whose automated runs hold every test.
 export const FULL_ENGINE = 'chromium';
 // A share of an engine's tests in a run above this without a measured duration (each counted as the median) is reported as

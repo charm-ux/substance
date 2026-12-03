@@ -599,9 +599,9 @@ test('the selection step runs every spec unless the base selector selected some,
     } finally { rmSync(dir, { recursive: true, force: true }); }
   };
   // Every engine's tests take the same time (the fake list names no per-token test, so the sample is every test): an
-  // automated run's eleven jobs as 4 / 4 / 3, the manual full run's twenty (FULL set) as 7 / 7 / 6.
-  const full = { chromium: 4, firefox: 4, webkit: 3 };
-  assert.deepEqual(run({ base: '', full: '1' }), { shards: { chromium: 7, firefox: 7, webkit: 6 }, specs: '', listed: true });
+  // automated run's twelve jobs as 4 / 4 / 4, the manual full run's twenty-four (FULL set) as 8 / 8 / 8.
+  const full = { chromium: 4, firefox: 4, webkit: 4 };
+  assert.deepEqual(run({ base: '', full: '1' }), { shards: { chromium: 8, firefox: 8, webkit: 8 }, specs: '', listed: true });
   const writes = text => `import { writeFileSync } from 'node:fs';\nconst a = process.argv;\nwriteFileSync(a[a.indexOf('--out') + 1], ${JSON.stringify(text)});\n`;
   const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
   assert.deepEqual(run({ base: '', selector: writes(partial) }), { shards: full, specs: '', listed: true });

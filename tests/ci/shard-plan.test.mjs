@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { measured, merge } from '../../scripts/ci/durations.mjs';
 import { plan, shardAnnotations } from '../../scripts/ci/product-matrix.mjs';
-import { DURATIONS, FORMAT, FULL_ENGINE, FULL_JOBS, JOBS, NOISE, STALE_SHARE, TARGET_MINUTES, WARN_MINUTES, WORKERS, assign, digestOf, formatDurations, idOf, idsOf,
+import { DURATIONS, FORMAT, FULL_ENGINE, FULL_JOBS, FULL_TARGET_MINUTES, JOBS, NOISE, STALE_SHARE, TARGET_MINUTES, WARN_MINUTES, WORKERS, assign, digestOf, formatDurations, idOf, idsOf,
   keyOf, median, minutes, parseDurations, runIds, sampleOf, sampledTokens, selectionShards, split, tokenOf, unitsOf } from '../../scripts/ci/shard-plan.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -133,7 +133,7 @@ test('the split gives each next job to the engine with the longest shards, which
   assert.deepEqual(split({ chromium: 1, firefox: 1, webkit: 1 }, 20), { chromium: 7, firefox: 7, webkit: 6 }, 'equals: the earlier engine');
   assert.deepEqual(split({ chromium: 0, firefox: 0, webkit: 5 }, 5), { chromium: 1, firefox: 1, webkit: 3 });
   assert.deepEqual(split({ chromium: 9, firefox: 9, webkit: 9 }, 3), { chromium: 1, firefox: 1, webkit: 1 });
-  assert.equal(FULL_JOBS, 20);
+  assert.equal(FULL_JOBS, 24);
   for (const jobs of [2, 0, 3.5]) assert.throws(() => split({ chromium: 1, firefox: 1, webkit: 1 }, jobs), /jobs/);
   // Against every split of up to twenty jobs: none has a shorter longest shard.
   const r = rng(3);
@@ -297,7 +297,7 @@ test('the durations come from passing results of either report form, as medians,
 });
 
 // The real script in a scratch root: a fake list, a durations file and spec names.
-test('the matrix step prints each engine\'s projected slowest shard and unmeasured share, and warns past twenty expected minutes or 15%', () => {
+test('the matrix step prints each engine\'s projected slowest shard and unmeasured share, and warns past its run\'s limit or 15%', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'substance-matrix-'));
   try {
     for (const d of ['scripts', 'node_modules']) symlinkSync(path.join(root, d), path.join(dir, d));
@@ -308,23 +308,23 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
     writeFileSync(path.join(dir, 'list.json'), JSON.stringify(listOf([{ title: 'a.spec.mjs', specs: Array.from({ length: 200 }, (_, i) => spec('a.spec.mjs', `t${i}`)) }])));
     writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\ncat "${dir}/list.json"\n`, { mode: 0o755 });
     // `measured` of the 200 tests have durations (the rest count as the median).
-    // The manual full run's twenty jobs (--full-engines), unless `args` says otherwise.
+    // The manual full run's twenty-four jobs (--full-engines), unless `args` says otherwise.
     const run = (perTest, measured = 200, args = ['--full-engines']) => {
       writeFileSync(path.join(dir, DURATIONS), formatDurations(Object.fromEntries(Array.from({ length: measured }, (_, i) => [keyOf(`a.spec.mjs${SEP}t${i}`), perTest]))));
       return spawnSync(process.execPath, [path.join(dir, 'scripts/ci/product-matrix.mjs'), ...args], { cwd: dir, encoding: 'utf8',
         env: { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
     };
-    // 200 tests of 18 s at three workers in 7 / 7 / 6 shards: chromium and firefox hold 29 (2.9 min), webkit 34 (3.4 min).
+    // 200 tests of 18 s at three workers in 8 / 8 / 8 shards of 25 (2.5 min).
     const ok = run([18000, 18000, 18000]);
     assert.equal(ok.status, 0, ok.stderr);
-    const head = `product-matrix: every test in every engine; every spec; shards chromium 7, firefox 7, webkit 6\nproduct-matrix: projected slowest shard at ${WORKERS} workers: chromium 2.9 min, firefox 2.9 min, webkit 3.4 min\n`;
+    const head = `product-matrix: every test in every engine; every spec; shards chromium 8, firefox 8, webkit 8\nproduct-matrix: projected slowest shard at ${WORKERS} workers: chromium 2.5 min, firefox 2.5 min, webkit 2.5 min\n`;
     assert.equal(ok.stderr, `${head}product-matrix: tests without a measured duration (counted as the median): chromium 0.0%, firefox 0.0%, webkit 0.0%\n`);
-    // An automated run: eleven jobs, 4 / 4 / 3, the slowest shards 50, 50 and 67 tests (5.0, 5.0 and 6.7 minutes; 9.2
-    // expected at the runner spread, within twelve).
+    // An automated run: twelve jobs, 4 / 4 / 4 shards of 50 tests (5.0 minutes; 6.9 expected at the runner spread, within
+    // twelve).
     const auto = run([18000, 18000, 18000], 200, []);
     assert.equal(auto.status, 0, auto.stderr);
-    assert.equal(auto.stderr, `product-matrix: every test in chromium, the token sample in the others; every spec; shards chromium 4, firefox 4, webkit 3\n`
-      + `product-matrix: projected slowest shard at ${WORKERS} workers: chromium 5.0 min, firefox 5.0 min, webkit 6.7 min\n`
+    assert.equal(auto.stderr, `product-matrix: every test in chromium, the token sample in the others; every spec; shards chromium 4, firefox 4, webkit 4\n`
+      + `product-matrix: projected slowest shard at ${WORKERS} workers: chromium 5.0 min, firefox 5.0 min, webkit 5.0 min\n`
       + 'product-matrix: tests without a measured duration (counted as the median): chromium 0.0%, firefox 0.0%, webkit 0.0%\n');
     assert.equal(JSON.parse(auto.stdout.split('\n')[0].slice(7)).include.length, JOBS);
     // Anything but an optional leading --full-engines and one selection file is blocked, with no matrix.
@@ -335,7 +335,7 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
       assert.match(r.stderr, /^product-matrix: blocked \(usage: \[--full-engines\] \[<selection file>\]\)\n$/);
     }
     // Stale durations: 30 of 200 unmeasured (15%) is no warning; 31 (15.5%) warns, per engine, for an engine with none
-    // measured too. The matrix is the same twenty jobs.
+    // measured too. The matrix is the same twenty-four jobs.
     assert.equal(STALE_SHARE, 0.15);
     const at15 = run([18000, 18000, 18000], 170);
     assert.equal(at15.status, 0, at15.stderr);
@@ -345,15 +345,15 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
     assert.match(stale.stderr, /\nproduct-matrix: tests without a measured duration \(counted as the median\): chromium 15\.5%, firefox 100\.0%, webkit 15\.5%\n/);
     assert.deepEqual([...stale.stderr.matchAll(/^::warning title=Product durations::(.*)$/gm)].map(m => m[1]), ['chromium', 'firefox', 'webkit'].map(e =>
       `${e === 'firefox' ? '100.0' : '15.5'}% of ${e}'s tests have no measured duration, over 15.0%: regenerate tests/product/durations.json (scripts/ci/durations.mjs)`));
-    assert.equal(JSON.parse(stale.stdout.split('\n')[0].slice(7)).include.length, 20);
+    assert.equal(JSON.parse(stale.stdout.split('\n')[0].slice(7)).include.length, FULL_JOBS);
     assert.match(ok.stdout, /^matrix=\{"include":\[.*\]\}\nspecs=\n$/);
-    // Firefox's tests at 400 s against Chromium's and WebKit's one: 18 Firefox shards, the longest of 12 tests, 26.7 minutes
-    // at three workers (36.8 expected), over twenty; a warning, the same twenty jobs.
+    // Firefox's tests at 400 s against Chromium's and WebKit's one: 22 Firefox shards, the longest of 10 tests, 22.2 minutes
+    // at three workers (30.7 expected), over the manual run's eighteen; a warning to add a job, the same twenty-four jobs.
     const slow = run([1000, 400000, 1000]);
     assert.equal(slow.status, 0, slow.stderr);
-    assert.match(slow.stderr, /^product-matrix: every test in every engine; every spec; shards chromium 1, firefox 18, webkit 1\n/);
-    assert.match(slow.stderr, new RegExp(`\\n::warning title=Product shards::firefox's slowest shard is projected at 26\\.7 minutes, 36\\.8 at the observed runner spread \\(x1\\.38\\), over ${WARN_MINUTES}: resize now \\(add jobs or cut test time\\)\\n$`));
-    assert.equal(JSON.parse(slow.stdout.split('\n')[0].slice(7)).include.length, 20);
+    assert.match(slow.stderr, /^product-matrix: every test in every engine; every spec; shards chromium 1, firefox 22, webkit 1\n/);
+    assert.match(slow.stderr, new RegExp(`\\n::warning title=Product shards::firefox's slowest shard is projected at 22\\.2 minutes, 30\\.7 at the observed runner spread \\(x1\\.38\\), over ${FULL_TARGET_MINUTES} for the manual full run: add a job \\(FULL_JOBS in scripts/ci/shard-plan\\.mjs\\) or cut test time\\n$`));
+    assert.equal(JSON.parse(slow.stdout.split('\n')[0].slice(7)).include.length, FULL_JOBS);
     assert.equal([...slow.stderr.matchAll(/::warning/g)].length, 1);
     assert.doesNotMatch(slow.stderr, /Product durations/);
     // A malformed durations file fails the step, with no matrix.
@@ -367,7 +367,8 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
 });
 
 // The annotations judge the slowest job to expect: the projection times the observed runner spread (NOISE). An automated
-// run's over twelve minutes is a notice (regenerate the durations or add a job); any run's over twenty a warning instead.
+// run's over twelve minutes is a notice (regenerate the durations or add a job), over twenty a warning instead; the
+// manual full run's over eighteen is a warning (add a job), relative to its own size, not to the 28-minute stop.
 test('an automated run\'s shard expected over twelve minutes at the runner spread is a notice to regenerate or add a job', () => {
   assert.equal(NOISE, 1.38);
   assert.equal(TARGET_MINUTES, 12);
@@ -377,17 +378,29 @@ test('an automated run\'s shard expected over twelve minutes at the runner sprea
   assert.deepEqual(shardAnnotations({ ...quiet, firefox: 8.7 }), [
     `::notice title=Product shards::firefox's slowest shard is projected at 8.7 minutes, 12.0 at the observed runner spread (x1.38), over 12: regenerate ${DURATIONS} (scripts/ci/durations.mjs) or add a job (JOBS in scripts/ci/shard-plan.mjs)`]);
   assert.deepEqual(shardAnnotations({ ...quiet, webkit: 14.49 }).map(l => l.split(' ')[0]), ['::notice'], '19.996 expected: still the notice');
-  // The manual full run is allowed to be slow: no notice, only the warning.
-  assert.deepEqual(shardAnnotations({ ...quiet, firefox: 14.49 }, { fullEngines: true }), []);
+  // The manual full run has no notice: 12.0 expected is within its eighteen.
+  assert.deepEqual(shardAnnotations({ ...quiet, firefox: 8.7 }, { fullEngines: true }), []);
 });
 
-test('a shard expected over twenty minutes at the runner spread is a warning to resize, instead of the notice, in any run', () => {
+test('an automated run\'s shard expected over twenty minutes at the runner spread is a warning to resize, instead of the notice', () => {
   assert.equal(WARN_MINUTES, 20);
   const quiet = { chromium: 1, firefox: 1, webkit: 1 };
   const warning = '::warning title=Product shards::chromium\'s slowest shard is projected at 14.5 minutes, 20.0 at the observed runner spread (x1.38), over 20: resize now (add jobs or cut test time)';
   assert.deepEqual(shardAnnotations({ ...quiet, chromium: 14.5 }), [warning]);
-  assert.deepEqual(shardAnnotations({ ...quiet, chromium: 14.5 }, { fullEngines: true }), [warning]);
   assert.deepEqual(shardAnnotations({ chromium: 14.5, firefox: 9, webkit: 8 }).map(l => l.split(' ')[0]), ['::warning', '::notice'], 'per engine');
+});
+
+test('the manual full run\'s shard expected over eighteen minutes at the runner spread is a warning to add a job', () => {
+  assert.equal(FULL_TARGET_MINUTES, 18);
+  const quiet = { chromium: 1, firefox: 1, webkit: 1 };
+  // 18 / 1.38 = 13.043: 13.04 is within, 13.05 over.
+  assert.deepEqual(shardAnnotations({ ...quiet, webkit: 13.04 }, { fullEngines: true }), []);
+  assert.deepEqual(shardAnnotations({ ...quiet, webkit: 13.05 }, { fullEngines: true }), [
+    '::warning title=Product shards::webkit\'s slowest shard is projected at 13.1 minutes, 18.0 at the observed runner spread (x1.38), over 18 for the manual full run: add a job (FULL_JOBS in scripts/ci/shard-plan.mjs) or cut test time']);
+  // The same warning however far over; never the automated run's notice or resize warning.
+  assert.deepEqual(shardAnnotations({ chromium: 14.5, firefox: 9, webkit: 20 }, { fullEngines: true }).map(l => l.split('::')[2].split(',')[0]),
+    ['chromium\'s slowest shard is projected at 14.5 minutes', 'webkit\'s slowest shard is projected at 20.0 minutes']);
+  assert.ok(shardAnnotations({ ...quiet, webkit: 20 }, { fullEngines: true }).every(l => l.startsWith('::warning') && l.endsWith('for the manual full run: add a job (FULL_JOBS in scripts/ci/shard-plan.mjs) or cut test time')));
 });
 
 test('the projection assumes the CI worker count of the product configuration', () => {
@@ -511,15 +524,19 @@ test('the token sample: every test in Chromium, and in Firefox and WebKit a defa
   }
 });
 
-// Eleven jobs are the fewest for which every engine's slowest shard of an automated run, at the runner spread, is expected
-// within twelve minutes on the committed durations (the matrix step's notice would fire for ten).
-test('the automated matrix is the fewest jobs that keep the slowest expected shard within twelve minutes', () => {
+// JOBS and FULL_JOBS are the fewest for which every engine's slowest shard, at the runner spread, is expected within the
+// run's limit on the committed durations: twelve minutes for an automated run, eighteen for the manual full run (the
+// matrix step's notice or warning would fire for one job fewer).
+test('each matrix is the fewest jobs that keep the slowest expected shard within its run\'s limit', () => {
   const report = realList();
   const table = parseDurations(readFileSync(path.join(root, DURATIONS), 'utf8'));
-  const p = plan(null, report, table);
-  assert.equal(p.matrix.include.length, JOBS);
-  for (const e of ENGINES) assert.ok(p.slowest[e] * NOISE <= TARGET_MINUTES, `${e}: ${p.slowest[e]}`);
-  assert.deepEqual(shardAnnotations(p.slowest), []);
-  const fewer = plan(null, report, table, { jobs: JOBS - 1 });
-  assert.ok(ENGINES.some(e => fewer.slowest[e] * NOISE > TARGET_MINUTES), 'one job fewer would not do');
+  for (const [fullEngines, jobs, limit] of [[false, JOBS, TARGET_MINUTES], [true, FULL_JOBS, FULL_TARGET_MINUTES]]) {
+    const p = plan(null, report, table, { fullEngines });
+    assert.equal(p.matrix.include.length, jobs);
+    for (const e of ENGINES) assert.ok(p.slowest[e] * NOISE <= limit, `${fullEngines} ${e}: ${p.slowest[e]}`);
+    assert.deepEqual(shardAnnotations(p.slowest, { fullEngines }), []);
+    const fewer = plan(null, report, table, { fullEngines, jobs: jobs - 1 });
+    assert.ok(ENGINES.some(e => fewer.slowest[e] * NOISE > limit), `${fullEngines}: one job fewer would not do`);
+    assert.notDeepEqual(shardAnnotations(fewer.slowest, { fullEngines }), []);
+  }
 });

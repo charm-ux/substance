@@ -8,13 +8,13 @@
 // every product test. An automated run holds every test in Chromium and the token sample in Firefox and WebKit
 // (shard-plan.mjs, runIds); --full-engines (the manual full run) holds every test in every engine. Without a selection
 // (the merge queue, the manual run, or a selector that did not run) and for any selection it cannot use, every spec runs
-// in the full matrix: eleven jobs for an automated run, the fewest for which every engine's slowest shard is expected
-// within twelve minutes at the observed runner spread (NOISE), and twenty for the manual run; both fit at once under the
-// organisation's limit of about twenty concurrent jobs, so a run's wall-clock time is one shard's. Each engine's share of
-// the jobs follows its total duration, so that the longest shard is as short as that many jobs allow. An automated run's
-// slowest shard expected (projection times NOISE) over twelve minutes is reported as a notice (regenerate the durations
-// or add a job), and any run's over twenty as a warning instead (resize now), before Playwright's 28-minute global
-// timeout. So is an engine whose run has more than 15% of its tests without a measured duration (each counted as the
+// in the full matrix: twelve jobs for an automated run, the fewest for which every engine's slowest shard is expected
+// within twelve minutes at the observed runner spread (NOISE), one wave under the organisation's limit of about twenty
+// concurrent jobs, so its wall-clock time is one shard's; and twenty-four for the manual run, the fewest within eighteen,
+// in waves. Each engine's share of the jobs follows its total duration, so that the longest shard is as short as that
+// many jobs allow. An automated run's slowest shard expected (projection times NOISE) over twelve minutes is reported as a
+// notice (regenerate the durations or add a job), and over twenty as a warning instead (resize now), before Playwright's
+// 28-minute global timeout; the manual run's over eighteen as a warning (add a job). So is an engine whose run has more than 15% of its tests without a measured duration (each counted as the
 // median): the durations are stale. A pull request's selection runs fewer
 // shards per engine, none longer than the full run's average for the engine, and none with fewer tests than
 // verify:product's minimum (the count is lowered until the assignment's smallest shard has it); at least one shard per
@@ -24,7 +24,7 @@
 // test --test-list cannot name, fails the step.
 import { readdirSync, readFileSync } from 'node:fs';
 import { ALWAYS } from './select-specs.mjs';
-import { DURATIONS, FULL_JOBS, JOBS, NOISE, STALE_SHARE, TARGET_MINUTES, WARN_MINUTES, WORKERS, assign, digestOf, keyOf, listTests, minutes, parseDurations,
+import { DURATIONS, FULL_JOBS, FULL_TARGET_MINUTES, JOBS, NOISE, STALE_SHARE, TARGET_MINUTES, WARN_MINUTES, WORKERS, assign, digestOf, keyOf, listTests, minutes, parseDurations,
   FULL_ENGINE, runIds, selectionShards, split, unitsOf } from './shard-plan.mjs';
 import { ENGINES, MIN_TESTS, PRODUCT_TESTS, SPEC_NAME } from '../verify-product.mjs';
 
@@ -86,14 +86,17 @@ export function plan(specs, report, table, { fullEngines = false, jobs = fullEng
 }
 
 // The slowest-shard annotations, on each engine's projected slowest shard times NOISE (the slowest job to expect): a
-// warning over WARN_MINUTES in any run, else for an automated run a notice over TARGET_MINUTES.
+// manual full run's warning over FULL_TARGET_MINUTES (its size); an automated run's warning over WARN_MINUTES, else its
+// notice over TARGET_MINUTES.
 export function shardAnnotations(slowest, { fullEngines = false } = {}) {
   const out = [];
   for (const e of ENGINES) {
     const expected = slowest[e] * NOISE;
     const at = `${e}'s slowest shard is projected at ${slowest[e].toFixed(1)} minutes, ${expected.toFixed(1)} at the observed runner spread (x${NOISE})`;
-    if (expected > WARN_MINUTES) out.push(`::warning title=Product shards::${at}, over ${WARN_MINUTES}: resize now (add jobs or cut test time)`);
-    else if (!fullEngines && expected > TARGET_MINUTES) out.push(`::notice title=Product shards::${at}, over ${TARGET_MINUTES}: regenerate ${DURATIONS} (scripts/ci/durations.mjs) or add a job (JOBS in scripts/ci/shard-plan.mjs)`);
+    if (fullEngines) {
+      if (expected > FULL_TARGET_MINUTES) out.push(`::warning title=Product shards::${at}, over ${FULL_TARGET_MINUTES} for the manual full run: add a job (FULL_JOBS in scripts/ci/shard-plan.mjs) or cut test time`);
+    } else if (expected > WARN_MINUTES) out.push(`::warning title=Product shards::${at}, over ${WARN_MINUTES}: resize now (add jobs or cut test time)`);
+    else if (expected > TARGET_MINUTES) out.push(`::notice title=Product shards::${at}, over ${TARGET_MINUTES}: regenerate ${DURATIONS} (scripts/ci/durations.mjs) or add a job (JOBS in scripts/ci/shard-plan.mjs)`);
   }
   return out;
 }
