@@ -6,10 +6,11 @@
  * a Litro page; each HTML example renders live in its own frame with Substance, and the token tables list the defaults
  * Substance's styles (and Material's) actually use.
  */
-import { LitElement, css, html } from 'lit';
+import { html } from 'lit';
 import { customElement } from 'lit/decorators.js';
 import { definePageData } from '@beatzball/litro';
-import { withBase } from '../../src/base.js';
+import { exampleDocument } from '../../src/example.js';
+import { DocsPage, componentHeader, slug } from '../../src/shell.js';
 import { examples, type Example } from '../../src/examples/chip.js';
 
 export const pageData = definePageData(async () => ({
@@ -21,15 +22,8 @@ const byName = new Map(examples.map(e => [e.name, e]));
 
 // An example document: Substance's browser runtime and the example's markup, verbatim. Each example has its own document
 // so that its styles (the theming examples set tokens on :root) apply to it alone, as in the visual differential.
-function exampleDocument(example: Example): string {
-  return [
-    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
-    `<link rel="stylesheet" href="${withBase('/_litro/substance.css')}">`,
-    `<script type="module" src="${withBase('/_litro/substance.js')}"></script>`,
-    '<style>body { margin: 8px; }</style></head><body>',
-    example.markup,
-    '</body></html>',
-  ].join('');
+function exampleFor(example: Example, centered = false): string {
+  return exampleDocument(example.markup, { centered });
 }
 
 function demo(name: string, height = 120) {
@@ -37,7 +31,7 @@ function demo(name: string, height = 120) {
   if (!example) throw new Error(`unknown example ${name}`);
   return html`
     <figure class="example">
-      <iframe title=${`${name} example`} srcdoc=${exampleDocument(example)} style=${`height: ${height}px`} loading="lazy"></iframe>
+      <iframe title=${`${name} example`} srcdoc=${exampleFor(example)} style=${`height: ${height}px`} loading="lazy"></iframe>
       <pre><code>${example.markup}</code></pre>
     </figure>
   `;
@@ -117,208 +111,173 @@ const API: { name: string; tag: string; properties: Property[]; events: [string,
 ];
 
 @customElement('page-components-chip')
-export class ChipPage extends LitElement {
-  static override styles = css`
-    main {
-      max-width: 48rem;
-      margin: 0 auto;
-      padding: 2rem 1.5rem 4rem;
-      line-height: 1.5;
-    }
-    .example {
-      margin: 1rem 0;
-    }
-    .example iframe {
-      display: block;
-      width: 100%;
-      border: 1px solid #c4c7c5;
-      border-radius: 8px 8px 0 0;
-      background: #fff;
-    }
-    .example pre {
-      margin: 0;
-      padding: 0.75rem 1rem;
-      overflow-x: auto;
-      border: 1px solid #c4c7c5;
-      border-top: none;
-      border-radius: 0 0 8px 8px;
-      font-size: 0.875rem;
-    }
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      font-size: 0.875rem;
-    }
-    th,
-    td {
-      text-align: start;
-      vertical-align: top;
-      padding: 0.25rem 0.5rem;
-      border-bottom: 1px solid #c4c7c5;
-    }
-  `;
+export class ChipPage extends DocsPage {
+  protected readonly path = '/components/chip';
+  protected readonly pageTitle = 'Chips';
 
-  override render() {
+  protected renderContent() {
     return html`
-      <main>
-        <p><a href=${withBase('/')}>Substance</a></p>
-        <h1>Chips</h1>
-        <p>Chips help people enter information, make selections, filter content, or trigger actions.</p>
-        <p>
-          While buttons are expected to appear consistently and with familiar calls to action, chips should appear
-          dynamically as a group of multiple interactive elements.
-        </p>
-        <ul>
-          <li><a href="https://m3.material.io/components/chips">Design article</a></li>
-          <li><a href="#api">API Documentation</a></li>
-        </ul>
+      ${componentHeader(
+        'Chips',
+        html`
+          <p><a href="https://m3.material.io/components/chips">Chips</a> help people enter information, make selections, filter content, or trigger actions.</p>
+          <p>
+            While buttons are expected to appear consistently and with familiar calls to action, chips should appear
+            dynamically as a group of multiple interactive elements.
+          </p>
+        `,
+        exampleFor(byName.get('usage')!, true),
+      )}
+      <ul>
+        <li><a href="https://m3.material.io/components/chips">Design article</a></li>
+        <li><a href="#api">API Documentation</a></li>
+      </ul>
 
-        <h2 id="types">Types</h2>
-        <ol>
-          <li><a href="#assist-chip">Assist chip</a></li>
-          <li><a href="#filter-chip">Filter chip</a></li>
-          <li><a href="#input-chip">Input chip</a></li>
-          <li><a href="#suggestion-chip">Suggestion chip</a></li>
-        </ol>
+      <h2 id="types">Types</h2>
+      <ol>
+        <li><a href="#assist-chip">Assist chip</a></li>
+        <li><a href="#filter-chip">Filter chip</a></li>
+        <li><a href="#input-chip">Input chip</a></li>
+        <li><a href="#suggestion-chip">Suggestion chip</a></li>
+      </ol>
 
-        <h2 id="usage">Usage</h2>
-        <p>Choose the type of chip based on its purpose and author.</p>
-        <ul>
-          <li><strong>Assist</strong> chips are common actions, such as adding an event to a calendar.</li>
-          <li><strong>Filter</strong> chips are tags used to filter content, such as shopping categories.</li>
-          <li><strong>Input</strong> chips are pieces of information entered by a user, such as event attendees.</li>
-          <li><strong>Suggestion</strong> chips represent dynamic suggestions for user input, such as text message replies.</li>
-        </ul>
-        ${demo('usage', 64)}
+      <h2 id="usage">Usage</h2>
+      <p>Choose the type of chip based on its purpose and author.</p>
+      <ul>
+        <li><strong>Assist</strong> chips are common actions, such as adding an event to a calendar.</li>
+        <li><strong>Filter</strong> chips are tags used to filter content, such as shopping categories.</li>
+        <li><strong>Input</strong> chips are pieces of information entered by a user, such as event attendees.</li>
+        <li><strong>Suggestion</strong> chips represent dynamic suggestions for user input, such as text message replies.</li>
+      </ul>
+      ${demo('usage', 64)}
 
-        <h3 id="chip-sets">Chip sets</h3>
-        <p>
-          Chips should always appear in a set. Chip sets are
-          <a href="https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Roles/toolbar_role">toolbars</a>
-          that can display any type of chip or other toolbar items.
-        </p>
-        ${demo('chip sets')}
+      <h3 id="chip-sets">Chip sets</h3>
+      <p>
+        Chips should always appear in a set. Chip sets are
+        <a href="https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Roles/toolbar_role">toolbars</a>
+        that can display any type of chip or other toolbar items.
+      </p>
+      ${demo('chip sets')}
 
-        <h3 id="icons">Icons</h3>
-        <p>All chips may display an optional icon. Input chips can specify if an avatar picture is displayed.</p>
-        ${demo('icons', 64)}
+      <h3 id="icons">Icons</h3>
+      <p>All chips may display an optional icon. Input chips can specify if an avatar picture is displayed.</p>
+      ${demo('icons', 64)}
 
-        <h3 id="elevated">Elevated</h3>
-        <p>
-          Assist, filter, and suggestion chips can be elevated if the placement requires protection, such as on top of an
-          image.
-        </p>
-        ${demo('elevated', 96)}
+      <h3 id="elevated">Elevated</h3>
+      <p>
+        Assist, filter, and suggestion chips can be elevated if the placement requires protection, such as on top of an
+        image.
+      </p>
+      ${demo('elevated', 96)}
 
-        <h2 id="accessibility">Accessibility</h2>
-        <p>
-          Add an <code>aria-label</code> attribute to chip sets or reference a label with <code>aria-labelledby</code>.
-          Add an <code>aria-label</code> to chips whose labels need to be more descriptive.
-        </p>
-        ${demo('accessibility')}
+      <h2 id="accessibility">Accessibility</h2>
+      <p>
+        Add an <code>aria-label</code> attribute to chip sets or reference a label with <code>aria-labelledby</code>.
+        Add an <code>aria-label</code> to chips whose labels need to be more descriptive.
+      </p>
+      ${demo('accessibility')}
 
-        <h3 id="focusable-and-disabled">Focusable and disabled</h3>
-        <p>
-          By default, disabled chips are not focusable with the keyboard, while "soft-disabled" chips are. Some use cases
-          encourage focusability of disabled toolbar items to increase their discoverability. See the
-          <a href=${FOCUSABLE}>ARIA guidelines on focusability of disabled controls</a> for guidance on when this is
-          recommended.
-        </p>
-        ${demo('focusable and disabled', 160)}
+      <h3 id="focusable-and-disabled">Focusable and disabled</h3>
+      <p>
+        By default, disabled chips are not focusable with the keyboard, while "soft-disabled" chips are. Some use cases
+        encourage focusability of disabled toolbar items to increase their discoverability. See the
+        <a href=${FOCUSABLE}>ARIA guidelines on focusability of disabled controls</a> for guidance on when this is
+        recommended.
+      </p>
+      ${demo('focusable and disabled', 160)}
 
-        <h2 id="assist-chip">Assist chip</h2>
-        <p>
-          Assist chips represent smart or automated actions that can span multiple apps, such as opening a calendar event
-          from the home screen.
-        </p>
-        <p>
-          Assist chips function as though the user asked an assistant to complete the action. They should appear
-          dynamically and contextually in a UI.
-        </p>
-        ${demo('assist chip')}
+      <h2 id="assist-chip">Assist chip</h2>
+      <p>
+        Assist chips represent smart or automated actions that can span multiple apps, such as opening a calendar event
+        from the home screen.
+      </p>
+      <p>
+        Assist chips function as though the user asked an assistant to complete the action. They should appear
+        dynamically and contextually in a UI.
+      </p>
+      ${demo('assist chip')}
 
-        <h2 id="filter-chip">Filter chip</h2>
-        <p>
-          Filter chips use tags or descriptive words to filter content. They can be a good alternative to toggle buttons
-          or checkboxes.
-        </p>
-        ${demo('filter chip')}
+      <h2 id="filter-chip">Filter chip</h2>
+      <p>
+        Filter chips use tags or descriptive words to filter content. They can be a good alternative to toggle buttons
+        or checkboxes.
+      </p>
+      ${demo('filter chip')}
 
-        <h3 id="removable">Removable</h3>
-        <p>Filter chips can optionally be removable from the chip set. Removable chips have a trailing remove icon.</p>
-        ${demo('removable')}
+      <h3 id="removable">Removable</h3>
+      <p>Filter chips can optionally be removable from the chip set. Removable chips have a trailing remove icon.</p>
+      ${demo('removable')}
 
-        <h2 id="input-chip">Input chip</h2>
-        <p>
-          Input chips represent discrete pieces of information entered by a user, such as Gmail contacts or filter options
-          within a search field.
-        </p>
-        <p>Input chips whose icons are user images may add the <code>avatar</code> attribute to display the image in a larger circle.</p>
-        ${demo('input chip', 140)}
+      <h2 id="input-chip">Input chip</h2>
+      <p>
+        Input chips represent discrete pieces of information entered by a user, such as Gmail contacts or filter options
+        within a search field.
+      </p>
+      <p>Input chips whose icons are user images may add the <code>avatar</code> attribute to display the image in a larger circle.</p>
+      ${demo('input chip', 140)}
 
-        <h3 id="remove-only">Remove-only</h3>
-        <p>
-          All input chips are removable. If an input chip does not have an action associated with clicking on it, it may be
-          marked as <code>remove-only</code>.
-        </p>
-        ${demo('remove-only')}
+      <h3 id="remove-only">Remove-only</h3>
+      <p>
+        All input chips are removable. If an input chip does not have an action associated with clicking on it, it may be
+        marked as <code>remove-only</code>.
+      </p>
+      ${demo('remove-only')}
 
-        <h2 id="suggestion-chip">Suggestion chip</h2>
-        <p>
-          Suggestion chips help narrow a user's intent by presenting dynamically generated suggestions, such as possible
-          responses or search filters.
-        </p>
-        ${demo('suggestion chip')}
+      <h2 id="suggestion-chip">Suggestion chip</h2>
+      <p>
+        Suggestion chips help narrow a user's intent by presenting dynamically generated suggestions, such as possible
+        responses or search filters.
+      </p>
+      ${demo('suggestion chip')}
 
-        <h2 id="theming">Theming</h2>
-        <p>Chips support Material theming and can be customized in terms of color, typography, and shape.</p>
-        ${TOKENS.map(([name, rows]) => html`
-          <h3>${name} tokens</h3>
+      <h2 id="theming">Theming</h2>
+      <p>Chips support Material theming and can be customized in terms of color, typography, and shape.</p>
+      ${TOKENS.map(([name, rows]) => html`
+        <h3 id="${slug(`${name} tokens`)}">${name} tokens</h3>
+        <table>
+          <thead><tr><th>Token</th><th>Default value</th></tr></thead>
+          <tbody>${rows.map(([token, value]) => html`<tr><td><code>${token}</code></td><td><code>${value}</code></td></tr>`)}</tbody>
+        </table>
+        <h3 id="${slug(`${name} example`)}">${name} example</h3>
+        ${demo(`${name.toLowerCase()} theming`, 64)}
+      `)}
+
+      <h2 id="api">API</h2>
+      ${API.map(({ name, tag, properties, events }) => html`
+        <h3 id="${slug(`${name} ${tag}`)}">${name} <code>&lt;${tag}&gt;</code></h3>
+        <h4 id="${slug(`${tag} properties`)}">Properties</h4>
+        <table>
+          <thead><tr><th>Property</th><th>Attribute</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+          <tbody>
+            ${properties.map(([property, attribute, type, value, description]) => html`
+              <tr>
+                <td><code>${property}</code></td>
+                <td>${attribute ? html`<code>${attribute}</code>` : ''}</td>
+                <td><code>${type}</code></td>
+                <td><code>${value}</code></td>
+                <td>${description}</td>
+              </tr>
+            `)}
+          </tbody>
+        </table>
+        ${events.length ? html`
+          <h4 id="${slug(`${tag} events`)}">Events</h4>
           <table>
-            <thead><tr><th>Token</th><th>Default value</th></tr></thead>
-            <tbody>${rows.map(([token, value]) => html`<tr><td><code>${token}</code></td><td><code>${value}</code></td></tr>`)}</tbody>
-          </table>
-          <h3>${name} example</h3>
-          ${demo(`${name.toLowerCase()} theming`, 64)}
-        `)}
-
-        <h2 id="api">API</h2>
-        ${API.map(({ name, tag, properties, events }) => html`
-          <h3>${name} <code>&lt;${tag}&gt;</code></h3>
-          <h4>Properties</h4>
-          <table>
-            <thead><tr><th>Property</th><th>Attribute</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+            <thead><tr><th>Event</th><th>Type</th><th>Bubbles</th><th>Composed</th><th>Description</th></tr></thead>
             <tbody>
-              ${properties.map(([property, attribute, type, value, description]) => html`
+              ${events.map(([event, type, bubbles, composed, description]) => html`
                 <tr>
-                  <td><code>${property}</code></td>
-                  <td>${attribute ? html`<code>${attribute}</code>` : ''}</td>
+                  <td><code>${event}</code></td>
                   <td><code>${type}</code></td>
-                  <td><code>${value}</code></td>
+                  <td>${bubbles}</td>
+                  <td>${composed}</td>
                   <td>${description}</td>
                 </tr>
               `)}
             </tbody>
           </table>
-          ${events.length ? html`
-            <h4>Events</h4>
-            <table>
-              <thead><tr><th>Event</th><th>Type</th><th>Bubbles</th><th>Composed</th><th>Description</th></tr></thead>
-              <tbody>
-                ${events.map(([event, type, bubbles, composed, description]) => html`
-                  <tr>
-                    <td><code>${event}</code></td>
-                    <td><code>${type}</code></td>
-                    <td>${bubbles}</td>
-                    <td>${composed}</td>
-                    <td>${description}</td>
-                  </tr>
-                `)}
-              </tbody>
-            </table>
-          ` : ''}
-        `)}
-      </main>
+        ` : ''}
+      `)}
     `;
   }
 }

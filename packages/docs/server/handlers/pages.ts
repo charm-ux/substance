@@ -2,7 +2,8 @@
  * Derived from @beatzball/create-litro 0.15.3, fullstack recipe template file `dist/recipes/fullstack/template/server/routes/[...].ts`
  * (Litro, Copyright 2026 beatzball, Apache License 2.0). See THIRD_PARTY_NOTICES.md.
  * Changes: relocated to server/handlers/pages.ts (registered explicitly in nitro.config.ts); header added; the build-time base path is
- * stripped from the request path before route matching.
+ * stripped from the request path before route matching; every page gets the site's head (stylesheet and theme script) and
+ * one skip link, to the page's main content.
  */
 import { defineEventHandler, setResponseHeader, setResponseStatus, getRequestURL } from 'h3';
 import { createPageHandler } from '@beatzball/litro/runtime/create-page-handler.js';
@@ -10,6 +11,7 @@ import { normalizePathname } from '@beatzball/litro';
 import type { LitroRoute } from '@beatzball/litro';
 import { routes, pageModules } from '#litro/page-manifest';
 import { siteBase } from '../../src/base.js';
+import { themeHead } from '../../src/theme.js';
 
 function matchRoute(
   pathname: string,
@@ -84,6 +86,9 @@ export default defineEventHandler(async (event) => {
   const handler = createPageHandler({
     route: matched,
     pageModule: pageModules[matched.filePath],
+    routeMeta: { head: themeHead },
+    // The main element is in the page's shadow root; Litro's skip-link script finds it there.
+    skipLinks: [{ label: 'Skip to main content', href: '#main-content' }],
   });
   return handler(event);
 });

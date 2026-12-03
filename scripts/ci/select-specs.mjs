@@ -28,10 +28,10 @@ const NAME = /^[a-z][a-z0-9-]*$/;
 // makes each component's loads visible and reviewable, and lets a new entry's sources be checked against the base.
 export const MAP_FILE = `${PRODUCT}components.json`;
 
-// Run in every selection: the built docs site (every component's page and the registration files are in it), the icon
-// font every harness page uses, and the token differential's per-test budget. They also keep each shard above
-// verify:product's minimum test count, so a selection with no component still runs one shard per engine.
-export const ALWAYS = Object.freeze(['docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs']);
+// Run in every selection: the built docs site and its shell (every component's page and the registration files are in
+// it), the icon font every harness page uses, and the token differential's per-test budget. They also keep each shard
+// above verify:product's minimum test count, so a selection with no component still runs one shard per engine.
+export const ALWAYS = Object.freeze(['docs-shell.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs']);
 
 // Read by no product spec, by nothing a component spec loads, and by no source (tests/ci/select-specs.test.mjs proves it
 // for every file under tests/product/, packages/substance/src/ and the docs package). Their own checks run in the verify,
