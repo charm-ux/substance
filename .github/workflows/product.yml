@@ -1,7 +1,7 @@
 # Product verification, called by CI on every full pull request run and every merge group. The build job builds the library
 # and the docs once, scans that output and shares it with the later jobs as a workflow artifact; it also prints the build
-# digest (every file of packages/substance/dist and packages/docs/dist, bound to the commit). Each browser shard (one engine, one
-# Playwright shard) and the upstream gate check that digest on the downloaded output before and after their checks, and
+# digest (every file of packages/substance/dist and packages/docs/dist, bound to the commit). Each browser shard (one engine,
+# one list of tests balanced by measured duration) and the upstream gate check that digest on the downloaded output before and after their checks, and
 # nothing rebuilds it. The caller records publication evidence only in a job that needs this whole workflow to succeed.
 # Raw output stays in each runner's ignored .airig/; only fixed status lines and verify:product's bounded, redacted summary
 # are printed. When a browser or upstream job fails, a sanitized, scanned copy of its test report
@@ -144,16 +144,13 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     strategy:
       fail-fast: false
-      # Firefox runs in eight shards, Chromium and WebKit in six: twenty browser jobs for every spec, which fit at once under
-      # the organisation's limit of about twenty concurrent jobs, so a run's wall-clock time is one shard's and no job waits
-      # for a runner (more, shorter shards queued and finished later; fewer, longer ones leave less room under the
-      # timeouts). With 29 tags and four Playwright workers per shard the slowest shard's test step took about 17 minutes
-      # (shards now run three workers, tests/product/playwright.config.mjs, which this figure predates); the shards grow
-      # with each tag, so the counts (FULL in scripts/ci/product-matrix.mjs) must rise well before a shard nears
-      # Playwright's 28-minute global timeout. A pull request's selection runs fewer shards, never none
-      # (scripts/ci/product-matrix.mjs). Every engine runs shards 1..n of its own n. Shards are equal runs of tests by count
-      # (see tests/product/playwright.config.mjs), so the token tests are kept close in time
-      # (tests/product/support/token-diff.mjs, stateChunks).
+      # Twenty browser jobs for every spec, which fit at once under the organisation's limit of about twenty concurrent jobs,
+      # so a run's wall-clock time is one shard's and no job waits for a runner. Each engine's share of the twenty follows
+      # its total measured test time, and each shard runs a list of single tests balanced by measured duration
+      # (scripts/ci/shard-plan.mjs, tests/product/durations.json, refreshed by scripts/ci/durations.mjs), so the longest
+      # shard is as short as twenty jobs allow. The build job's matrix step warns when an engine's projected slowest shard
+      # passes twenty minutes, well before Playwright's 28-minute global timeout. A pull request's selection runs fewer
+      # shards, never none (scripts/ci/product-matrix.mjs). Every engine runs shards 1..n of its own n.
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -191,6 +188,16 @@ jobs:
         with:
           name: product-build
           path: packages
+      # The shard's tests: the build job's assignment, recomputed from Playwright's list and the durations, or nothing runs.
+      - name: Plan the shard's tests
+        env:
+          ENGINE: ${{ matrix.engine }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.of }}
+          PLAN: ${{ matrix.plan }}
+          SPECS: ${{ needs.build.outputs.specs }}
+        run: |
+          mkdir -p .airig/ci
+          node scripts/ci/shard-plan.mjs --engine "$ENGINE" --shard "$SHARD" --plan "$PLAN" ${SPECS:+--specs "$SPECS"} --out .airig/ci/shard-tests.txt
       # verify:product also checks every Substance module each spec requested against its tests/product/components.json
       # entry (scripts/ci/runtime-loads.mjs) and fails on a mismatch; the first shard of each engine also runs that
       # check's canary, which it must catch.
@@ -203,7 +210,7 @@ jobs:
           SPECS: ${{ needs.build.outputs.specs }}
         run: |
           mkdir -p .airig/ci
-          pnpm verify:product --stage browser --engine "$ENGINE" --shard "$SHARD" --expect-digest "$DIGEST" ${SPECS:+--specs "$SPECS"} > .airig/ci/product.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/product.log; echo 'product: blocked; private evidence retained'; exit 1; }
+          pnpm verify:product --stage browser --engine "$ENGINE" --shard "$SHARD" --test-list .airig/ci/shard-tests.txt --expect-digest "$DIGEST" ${SPECS:+--specs "$SPECS"} > .airig/ci/product.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/product.log; echo 'product: blocked; private evidence retained'; exit 1; }
           echo 'product: passed'
       # On failure only: the job's test report, for one day, so a failure can be read past the bounded summary. The staged
       # copy holds only allowlisted fields of the report (no config, captured output, attachment, trace, video, screenshot

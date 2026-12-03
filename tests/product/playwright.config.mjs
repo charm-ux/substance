@@ -29,10 +29,12 @@ export default defineConfig({
   testMatch: specs(),
   outputDir,
   forbidOnly: true,
-  // Tests, not files, are the unit of scheduling: CI's shards (`--shard`, one engine each; see .github/workflows/product.yml)
-  // take runs of tests in file order, equal by count, not by time, and scripts/verify-product.mjs requires at least eight
-  // tests in every shard. So tests must be close in time: each token test covers one chunk of states (support/
-  // token-diff.mjs, stateChunks), not every state of a component. No spec uses beforeAll/afterAll hooks (support/
+  // Tests, not files, are the unit of scheduling: each CI shard (one engine; see .github/workflows/product.yml) runs a
+  // `--test-list` of single tests balanced by their measured durations (scripts/ci/shard-plan.mjs), and scripts/
+  // verify-product.mjs requires at least eight tests in every shard. A shard's time is its tests' summed duration over the
+  // workers, so no test may be long next to a shard: each token test covers one chunk of states (support/token-diff.mjs,
+  // stateChunks), not every state of a component. Every test must be nameable in a test list: no title holds '›' or
+  // leading or trailing spaces, and no title path is a prefix of another. No spec uses beforeAll/afterAll hooks (support/
   // fixtures.mjs uses a worker fixture instead), and no spec depends on the order of its tests or on another test's state.
   fullyParallel: true,
   // Hangs fail fast: a stuck test fails after 45 s and the whole run stops at 28 min, before scripts/verify-product.mjs

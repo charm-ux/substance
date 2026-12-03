@@ -315,7 +315,11 @@ test('product workflow: one build, every engine in N shards (1..N), the upstream
   assert.ok(select, 'the selection step must be testable');
   assert.match(select, /node \.airig\/select-base\/scripts\/ci\/select-specs\.mjs --base "\$BASE_SHA" --head "\$HEAD_SHA" --out \.airig\/ci\/selection\.json/);
   assert.ok(at('Select the product specs') > at('Public frozen dependency install') && at('Select the product specs') < at('pnpm verify:product --stage build'));
-  assert.match(browser, /pnpm verify:product --stage browser --engine "\$ENGINE" --shard "\$SHARD" --expect-digest "\$DIGEST" \$\{SPECS:\+--specs "\$SPECS"\}/);
+  assert.match(browser, /pnpm verify:product --stage browser --engine "\$ENGINE" --shard "\$SHARD" --test-list \.airig\/ci\/shard-tests\.txt --expect-digest "\$DIGEST" \$\{SPECS:\+--specs "\$SPECS"\}/);
+  // Each browser job plans its shard's tests (scripts/ci/shard-plan.mjs, tested in tests/ci/shard-plan.test.mjs) from the
+  // leg's assignment digest before it verifies them.
+  assert.match(browser, /- name: Plan the shard's tests\n {8}env:\n {10}ENGINE: \$\{\{ matrix\.engine \}\}\n {10}SHARD: \$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.of \}\}\n {10}PLAN: \$\{\{ matrix\.plan \}\}\n {10}SPECS: \$\{\{ needs\.build\.outputs\.specs \}\}\n/);
+  assert.ok(browser.indexOf('Plan the shard\'s tests') > browser.indexOf('Download the build output') && browser.indexOf('Plan the shard\'s tests') < browser.indexOf('Product verification (one engine, one shard)'));
   assert.match(browser, /ENGINE: \$\{\{ matrix\.engine \}\}/);
   assert.match(upstream, /pnpm verify:product --stage upstream --expect-digest "\$DIGEST"/);
   // The upstream baseline runs @material/web's own tests against @material/web itself, in every engine, and compares the
@@ -581,7 +585,8 @@ for (const [label, body, name, prefix, log, published] of stepCases) {
 
 // The selection step: no base, a base without the selection rules, a selector that fails or writes nothing usable all run
 // every spec in the full matrix; a base's selection runs those specs in fewer shards. The real product-matrix script runs
-// against the real specs, with a fake selector (the base's copy) and a fake pnpm for Playwright's list.
+// against the real spec names, with a fake selector (the base's copy), a fake pnpm for Playwright's list and a durations
+// file that holds no test, so every test counts as one second. A list that fails fails the step.
 test('the selection step runs every spec unless the base selector selected some, then sizes the shards', () => {
   const script = stepRun(jobOf(product, 'build'), 'Select the product specs and size the browser matrix');
   const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -590,10 +595,13 @@ test('the selection step runs every spec unless the base selector selected some,
   const run = ({ base = sha('b'), selector, listing = 'none' } = {}) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'substance-select-'));
     try {
-      for (const d of ['scripts', 'tests', 'node_modules']) symlinkSync(path.join(repo, d), path.join(dir, d));
+      for (const d of ['scripts', 'node_modules']) symlinkSync(path.join(repo, d), path.join(dir, d));
+      mkdirSync(path.join(dir, 'tests/product'), { recursive: true });
+      for (const f of specs) symlinkSync(path.join(repo, 'tests/product', f), path.join(dir, 'tests/product', f));
+      writeFileSync(path.join(dir, 'tests/product/durations.json'), JSON.stringify({ format: 'substance-durations/1', engines: ['chromium', 'firefox', 'webkit'], ms: {} }));
       mkdirSync(path.join(dir, 'bin'));
       // Playwright's JSON list: ten tests per spec file and engine.
-      const report = { suites: specs.map(file => ({ file, specs: Array.from({ length: 10 }, () => ({ file,
+      const report = { suites: specs.map(file => ({ title: file, specs: Array.from({ length: 10 }, (_, i) => ({ file, title: `t${i}`,
         tests: ['chromium', 'firefox', 'webkit'].map(projectName => ({ projectName })) })) })) };
       writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
       writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\necho "$*" >> "${dir}/pnpm.log"\n${listing === 'fails' ? 'exit 1' : `cat "${dir}/report.json"`}\n`, { mode: 0o755 });
@@ -604,6 +612,7 @@ test('the selection step runs every spec unless the base selector selected some,
       writeFileSync(path.join(dir, 'out.txt'), '');
       const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, BASE_SHA: base, HEAD_SHA: sha('c'),
         GITHUB_OUTPUT: path.join(dir, 'out.txt'), PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
+      if (listing === 'fails') return { status: r.status, out: readFileSync(path.join(dir, 'out.txt'), 'utf8'), stderr: r.stderr };
       assert.equal(r.status, 0, r.stderr);
       const out = Object.fromEntries(readFileSync(path.join(dir, 'out.txt'), 'utf8').trim().split('\n').map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
       const listed = existsSync(path.join(dir, 'pnpm.log'));
@@ -611,15 +620,21 @@ test('the selection step runs every spec unless the base selector selected some,
       return { shards, specs: out.specs, listed };
     } finally { rmSync(dir, { recursive: true, force: true }); }
   };
-  const full = { chromium: 6, firefox: 8, webkit: 6 };
+  // Every engine's tests take the same time: twenty jobs as 7 / 7 / 6.
+  const full = { chromium: 7, firefox: 7, webkit: 6 };
   const writes = text => `import { writeFileSync } from 'node:fs';\nconst a = process.argv;\nwriteFileSync(a[a.indexOf('--out') + 1], ${JSON.stringify(text)});\n`;
   const partial = JSON.stringify({ all: false, specs: ['button.api.spec.mjs', 'docs-site.spec.mjs', 'icon-font.spec.mjs', 'token-budget.spec.mjs'] });
-  assert.deepEqual(run({ base: '', selector: writes(partial) }), { shards: full, specs: '', listed: false });
-  assert.deepEqual(run({}), { shards: full, specs: '', listed: false });
+  assert.deepEqual(run({ base: '', selector: writes(partial) }), { shards: full, specs: '', listed: true });
+  assert.deepEqual(run({}), { shards: full, specs: '', listed: true });
   // 40 of the selected specs' tests per engine of 10 per spec file: no more than a full-run shard's share, one shard.
   assert.deepEqual(run({ selector: writes(partial) }), { shards: { chromium: 1, firefox: 1, webkit: 1 },
     specs: 'button.api.spec.mjs,docs-site.spec.mjs,icon-font.spec.mjs,token-budget.spec.mjs', listed: true });
-  assert.deepEqual(run({ selector: writes(partial), listing: 'fails' }), { shards: full, specs: '', listed: true });
+  for (const options of [{ selector: writes(partial) }, {}]) {
+    const failed = run({ ...options, listing: 'fails' });
+    assert.notEqual(failed.status, 0);
+    assert.equal(failed.out, '', 'no matrix');
+    assert.match(failed.stderr, /^product-matrix: blocked \(playwright --list failed\)$/m);
+  }
   // A selector that fails after writing a selection: its output is discarded.
   for (const selector of [writes(JSON.stringify({ all: true })), writes(''), writes('{'), 'process.exit(3);\n', `${writes(partial)}process.exit(3);\n`,
     writes(JSON.stringify({ all: false, specs: ['button.api.spec.mjs'] })),
@@ -630,18 +645,26 @@ test('the selection step runs every spec unless the base selector selected some,
   }
 });
 
-// The browser step passes the selection only when there is one.
-test('the browser step passes --specs only for a selection', () => {
+// The plan and browser steps pass the selection only when there is one; a plan that fails fails its step.
+test('the plan and browser steps pass --specs only for a selection', () => {
   const script = stepRun(jobOf(product, 'browser'), 'Product verification (one engine, one shard)');
+  const planner = stepRun(jobOf(product, 'browser'), 'Plan the shard\'s tests');
+  assert.ok(planner, 'the plan step must be testable');
+  const plan = 'b'.repeat(64);
   for (const [specs, args] of [['', ''], ['a.spec.mjs,b.spec.mjs', ' --specs a.spec.mjs,b.spec.mjs']]) {
     const dir = mkdtempSync(path.join(tmpdir(), 'substance-specs-'));
     try {
       mkdirSync(path.join(dir, 'bin'));
+      mkdirSync(path.join(dir, 'scripts/ci'), { recursive: true });
       writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\necho "$*" >> "${dir}/pnpm.log"\n`, { mode: 0o755 });
-      const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, ENGINE: 'webkit', SHARD: '1/2', DIGEST: 'a'.repeat(64), SPECS: specs,
-        PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
+      writeFileSync(path.join(dir, 'scripts/ci/shard-plan.mjs'), `import { appendFileSync } from 'node:fs';\nappendFileSync('plan.log', process.argv.slice(2).join(' ') + '\\n');\nprocess.exitCode = process.env.PLAN_FAILS ? 1 : 0;\n`);
+      const env = { ...process.env, ENGINE: 'webkit', SHARD: '1/2', PLAN: plan, DIGEST: 'a'.repeat(64), SPECS: specs, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` };
+      assert.equal(spawnSync('bash', ['-e', '-c', planner], { cwd: dir, encoding: 'utf8', env }).status, 0);
+      assert.equal(readFileSync(path.join(dir, 'plan.log'), 'utf8'), `--engine webkit --shard 1/2 --plan ${plan}${args} --out .airig/ci/shard-tests.txt\n`);
+      assert.notEqual(spawnSync('bash', ['-e', '-c', planner], { cwd: dir, encoding: 'utf8', env: { ...env, PLAN_FAILS: '1' } }).status, 0);
+      const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env });
       assert.equal(r.status, 0);
-      assert.equal(readFileSync(path.join(dir, 'pnpm.log'), 'utf8'), `verify:product --stage browser --engine webkit --shard 1/2 --expect-digest ${'a'.repeat(64)}${args}\n`);
+      assert.equal(readFileSync(path.join(dir, 'pnpm.log'), 'utf8'), `verify:product --stage browser --engine webkit --shard 1/2 --test-list .airig/ci/shard-tests.txt --expect-digest ${'a'.repeat(64)}${args}\n`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
