@@ -952,9 +952,11 @@ Firefox and WebKit as a fixed sample; a manual run covers every engine in full.
   or a named regression test, runs in every engine on every pull request).
 
 `tests/ci/shard-plan.test.mjs` tests the sample on the real list: Chromium's set is every test, every tokens spec
-contributes Firefox and WebKit tests but not all of them, every chunk of states keeps its default comparison, each
-tokens spec keeps every per-token test of exactly one token (at least one of them an effect test), and every other spec
-is complete. `tests/bootstrap/ci.test.mjs` tests the manual workflow's trigger, concurrency and call.
+contributes Firefox and WebKit tests but not all of them, every default comparison is kept and so is one for every chunk
+of states (with its subject and moment) that an effect test names, read by the specs' title grammar (a per-token or
+default title outside it fails the test), each tokens spec keeps every per-token test of exactly one token (at least one
+of them an effect test), and every other spec is complete. `tests/bootstrap/ci.test.mjs` tests the manual workflow's
+trigger, concurrency and call.
 
 ### Shards balanced by measured duration
 

@@ -497,7 +497,48 @@ test('the token sample: every test in Chromium, and in Firefox and WebKit a defa
   const files = [...new Set(all.map(id => id.split(SEP)[0]))];
   const tokens = files.filter(f => f.endsWith('.tokens.spec.mjs'));
   assert.ok(tokens.length >= 16);
-  const chunkOf = id => / in ((?:every |animated )?(?:animated )?states? .*?)(?:, as in @material\/web)?$/.exec(id)?.[1] ?? null;
+  // The tokens specs' title grammar (tests/product/*.tokens.spec.mjs, stateChunks' labels): a subject (the tag, and for
+  // the divider its state), an optional ', at every moment' and an optional chunk of states ('every state', or 'states …').
+  const SUBJECT = 'md-[a-z-]+(?: [a-z0-9 -]+)?';
+  const LABEL = '(?:every (?:animated )?state|(?:animated )?states .+)';
+  const DEFAULT = new RegExp(`^(${SUBJECT}): the computed styles equal @material/web's with no token set((?:, at every moment)?)(?:, in (${LABEL}))?$`);
+  const EFFECT = new RegExp(`^(${SUBJECT}): --[a-z0-9-]+ has the same effect as in @material/web((?:, at every moment)?)(?:, in (${LABEL}))?$`);
+  const NOTHING = new RegExp(`^(?:quirk: ${SUBJECT}: --[a-z0-9-]+ changes nothing in states .+|${SUBJECT}: --[a-z0-9-]+ changes nothing until .+, in ${LABEL}), as in @material/web$`);
+  // A tokens spec's default comparisons missing from its sample: any in the full list, and the one for each chunk an
+  // effect test names (its subject, moment and label), whichever token is sampled. Written from the titles, not sampleOf.
+  const missingDefaults = (of, picked) => {
+    const title = id => id.split(SEP).at(-1);
+    const key = m => `${m[1]}|${m[2]}|${m[3] ?? ''}`;
+    const kept = new Set(picked);
+    const chunks = new Set();
+    const missing = [];
+    for (const id of of.filter(i => title(i).includes('with no token set'))) {
+      const m = DEFAULT.exec(title(id));
+      assert.ok(m, `a default comparison's title: ${id}`);
+      if (kept.has(id)) chunks.add(key(m));
+      else missing.push(id);
+    }
+    for (const id of of.filter(i => tokenOf(i) !== null)) {
+      const m = EFFECT.exec(title(id));
+      assert.ok(m || NOTHING.test(title(id)), `a per-token title: ${id}`);
+      if (m && !chunks.has(key(m))) missing.push(`a chunk without its default comparison: ${key(m)}`);
+    }
+    return [...new Set(missing)];
+  };
+  const firefox = idsOf(report, 'firefox');
+  const icon = firefox.filter(id => id.startsWith(`icon.tokens.spec.mjs${SEP}`));
+  const divider = firefox.filter(id => id.startsWith(`divider.tokens.spec.mjs${SEP}`));
+  // The single-chunk and state-before-colon forms are covered: the icon's one default comparison ('in every state') and a
+  // divider state's, each dropped from the sample, are reported.
+  const iconDefault = icon.filter(id => id.endsWith("with no token set, in every state"));
+  const insetDefault = divider.filter(id => id.endsWith(`${SEP}md-divider inset: the computed styles equal @material/web's with no token set`));
+  assert.equal(iconDefault.length, 1);
+  assert.equal(insetDefault.length, 1);
+  for (const [of, dropped] of [[icon, iconDefault[0]], [divider, insetDefault[0]]]) {
+    assert.deepEqual(missingDefaults(of, sampleOf(of)), []);
+    const without = missingDefaults(of, sampleOf(of).filter(id => id !== dropped));
+    assert.ok(without.includes(dropped) && without.some(m => m.startsWith('a chunk without')), dropped);
+  }
   for (const e of ['firefox', 'webkit']) {
     const ids = idsOf(report, e);
     const sample = runIds(report, e);
@@ -511,11 +552,9 @@ test('the token sample: every test in Chromium, and in Firefox and WebKit a defa
       const picked = sample.filter(id => id.split(SEP)[0] === f);
       assert.ok(picked.length >= 1, `${e}: ${f} contributes a sample test`);
       assert.ok(picked.length < of.length, `${e}: ${f} is sampled, not run in full`);
-      // A default comparison for every chunk of states the spec's tests name, per component.
-      const key = id => `${/\bmd-[a-z-]+/.exec(id.split(SEP).at(-1))?.[0]} ${chunkOf(id)}`;
-      const chunks = new Set(of.filter(id => chunkOf(id) !== null).map(key));
-      const defaults = new Set(picked.filter(id => id.includes('with no token set') && chunkOf(id) !== null).map(key));
-      assert.deepEqual([...chunks].filter(c => !defaults.has(c)), [], `${e}: ${f}: a chunk without its default comparison`);
+      // Every default comparison, so one for every chunk of states (and moment) of every subject the spec's tests name.
+      assert.ok(of.some(id => id.includes('with no token set')), `${e}: ${f}: has default comparisons`);
+      assert.deepEqual(missingDefaults(of, picked), [], `${e}: ${f}`);
       // One token's per-token tests, every one of them (each chunk of states it is tested in), and no other token's.
       const token = chosen.get(f);
       assert.ok(picked.some(id => tokenOf(id) === token && id.includes(' has the same effect as in @material/web')), `${e}: ${f}: a per-token test`);
