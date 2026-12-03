@@ -13,7 +13,10 @@
  * is out of the tab order before hydration; no Material Design logo (the home button is omitted); the GitHub button
  * links to Substance's repository and shows GitHub's current mark (src/github-mark.ts, not from the catalog); icon
  * buttons are native buttons with Substance's ripple and focus ring until Substance has md-icon-button; the component
- * header's image card shows a live example instead of a photograph.
+ * header's image card shows a live example instead of a photograph. The rest of the page is inert from the theme menu's
+ * opening event to its closed event rather than from the theme button's press, and a press while the menu closes reopens
+ * it once closed: md-menu keeps @material/web 2.5.0's quirk of staying open with its surface not displayed when it is
+ * reopened during its close animation, which left the catalog's page inert behind an invisible menu.
  */
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { state } from 'lit/decorators.js';
@@ -796,6 +799,12 @@ export abstract class DocsPage extends LitElement {
   @state() private drawerOpen = false;
   @state() private collapsible = false;
   @state() private menuOpen = false;
+  // From the theme menu's opening to its closed (its events, not its open property): the rest of the page is inert.
+  @state() private menuShown = false;
+  // From the theme menu's closing to its closed or next opening.
+  private menuClosing = false;
+  // The theme button was pressed while the menu was closing: it reopens once closed.
+  private menuReopen = false;
   private query?: MediaQueryList;
   private readonly onQuery = () => {
     this.collapsible = this.query?.matches ?? false;
@@ -822,7 +831,7 @@ export abstract class DocsPage extends LitElement {
     return html`
       <div class="top-app-bar">${this.renderTopAppBar()}</div>
       <div class="body ${this.drawerOpen ? 'open' : ''}">
-        <div class="spacer" ?inert=${this.menuOpen}>
+        <div class="spacer" ?inert=${this.menuShown}>
           ${modal ? html`<div class="scrim" @click=${this.closeDrawer}></div>` : nothing}
           <aside>
             <div class="scroll-wrapper">${this.renderNav()}</div>
@@ -830,7 +839,7 @@ export abstract class DocsPage extends LitElement {
         </div>
         <div class="panes">
           ${this.hasToc ? this.renderToc(outlineOf(content), modal) : nothing}
-          <div class="pane content-pane" ?inert=${modal || this.menuOpen}>
+          <div class="pane content-pane" ?inert=${modal || this.menuShown}>
             <div class="scroll-wrapper">
               <div class="content">
                 <main id="main-content" tabindex="0">${content}</main>
@@ -893,7 +902,9 @@ export abstract class DocsPage extends LitElement {
                 role="dialog"
                 aria-label="Page color theme controls"
                 .open=${this.menuOpen}
+                @opening=${this.onMenuOpening}
                 @opened=${this.onMenuOpened}
+                @closing=${this.onMenuClosing}
                 @closed=${this.onMenuClosed}
                 @keydown=${this.onMenuKeydown}>
                 ${this.menuOpen ? html`<docs-theme-changer></docs-theme-changer>` : nothing}
@@ -934,7 +945,7 @@ export abstract class DocsPage extends LitElement {
       )}
     </ol>`;
     return html`
-      <div class="pane toc" ?inert=${modal || this.menuOpen}>
+      <div class="pane toc" ?inert=${modal || this.menuShown}>
         <div class="scroll-wrapper">
           <p>On this page:</p>
           <h2>${this.pageTitle}</h2>
@@ -985,19 +996,37 @@ export abstract class DocsPage extends LitElement {
     history.replaceState(history.state, '', `#${id}`);
   }
 
-  // The theme controls load with the colour library on first use.
+  // The theme controls load with the colour library on first use. md-menu, as @material/web 2.5.0's, stays open with its
+  // surface not displayed (and never dispatches closed) when it is reopened during its close animation, so a press while
+  // the menu closes reopens it once closed.
   private async onPaletteClick() {
     await import('./theme-changer.js');
     this.drawerOpen = false;
-    this.menuOpen = true;
+    if (this.menuClosing) this.menuReopen = true;
+    else this.menuOpen = true;
+  }
+
+  private onMenuOpening() {
+    this.menuClosing = false;
+    this.menuReopen = false;
+    this.menuShown = true;
   }
 
   private onMenuOpened() {
     this.renderRoot.querySelector<HTMLElement>('docs-theme-changer')?.focus();
   }
 
-  private onMenuClosed() {
+  // The menu also closes itself (a press outside it, focus leaving it): its open property follows.
+  private onMenuClosing() {
+    this.menuClosing = true;
     this.menuOpen = false;
+  }
+
+  private onMenuClosed() {
+    this.menuClosing = false;
+    this.menuShown = false;
+    this.menuOpen = this.menuReopen;
+    this.menuReopen = false;
   }
 
   private onMenuKeydown(event: KeyboardEvent) {
