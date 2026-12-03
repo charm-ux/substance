@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { cleanString, decodedForms, KINDS, MAX_DECODE, residue, secretFinding, stage } from '../../scripts/ci/failure-report.mjs';
+import { cleanString, credentialSpellings, decodedForms, KINDS, LAYERS, MAX_DECODE, residue, secretFinding, stage } from '../../scripts/ci/failure-report.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const TOKEN = '--md-filled-text-field-disabled-leading-icon-color';
@@ -263,6 +263,61 @@ test('an escaped, encoded or split runner path or credential is withheld and cle
     put(root, 'product', message(ordinary));
     assert.deepEqual(await stage(root, 'product', out, { env: env(root) }), { status: 'staged', counts: '2 tests, 1 not passing' });
   } finally { done(); }
+});
+
+// The bound for a credential value: each single accidental layer, applied to the value alone, for each class of value.
+// Written here independently of LAYERS; two or more stacked layers, base64 and splitting are out of scope.
+test('a credential value under any one accidental layer is withheld and clears an earlier report, for every class of value', async () => {
+  assert.deepEqual(Object.keys(LAYERS), ['raw', 'json', 'pretty-format', 'html', 'percent', 'nfkc']);
+  const html = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const layers = [
+    ['as it is', v => v],
+    ['a JSON string escape', v => JSON.stringify(v).slice(1, -1)],
+    ['a pretty-format string escape', v => v.split('\\').join('\\\\').split('"').join('\\"')],
+    ['HTML entities', v => v.replace(/[&<>"']/g, c => html[c])],
+    ['HTML entities, quotes left', v => v.replace(/[&<>]/g, c => html[c])],
+    ['percent-encoding of a component', v => encodeURIComponent(v)],
+    ['percent-encoding of a URL', v => encodeURI(v)],
+    ['NFKC', v => v.normalize('NFKC')],
+  ];
+  const rand = () => [...randomBytes(12)].map(b => ALNUM[b % ALNUM.length]).join('');
+  const classes = [
+    ['letters and digits', ''], ['a quote', '"'], ['a backslash', '\\'], ['an apostrophe', "'"], ['a newline', '\n'], ['a tab', '\t'],
+    ['a control character', '\u0008'], ['a space', ' '], ['a no-break space', '\u00a0'], ['a micro sign', '\u00b5'], ['a superscript two', '\u00b2'],
+    ['a vulgar half', '\u00bd'], ['a soft hyphen', '\u00ad'], ['a zero-width space', '\u200b'], ['a decomposed letter', 'e\u0301'],
+    ['an emoji with a joiner', '\u{1f469}\u200d\u{1f4bb}'], ['a % run', '%20'], ['an entity', '&amp;'], ['a less-than sign', '<'],
+    ['a quote and an ampersand', '"&'], ['a slash and a space', '/ '], ['a quote and a micro sign', '"\u00b5'], ['a quote and a zero-width space', '"\u200b'], ['a % run and a less-than sign', '%20<'],
+  ];
+  const { root, done } = scratchRoot();
+  const out = path.join(root, '.airig/ci/failure-report');
+  const clean = async () => ({ findings: [], version: 'test', excluded: 0 });
+  try {
+    for (const [what, chars] of classes) {
+      const value = `pa${chars}ss${rand()}`;
+      for (const [layer, print] of layers) {
+        const label = `${what}, ${layer}`;
+        // Looked for as itself, not only through the report's decoding (projected as a staged message is).
+        assert.ok(credentialSpellings(value).includes(print(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, ' ')), `${label}: a spelling`);
+        rmSync(path.join(root, '.airig'), { recursive: true, force: true });
+        put(root, 'product', playwrightReport(root, { message: `Error: expect(received).toBe(expected)\n\nReceived string: "${print(value)}"` }));
+        assert.equal((await stage(root, 'product', out, { env: env(root), scanner: clean })).status, 'staged', `${label}: stages without the credential`);
+        const r = await stage(root, 'product', out, { env: { ...env(root), NPM_TOKEN: value }, scanner: clean });
+        assert.equal(r.status, 'withheld', label);
+        assert.ok(r.why.includes('credential value'), `${label}: ${r.why}`);
+        assert.equal(existsSync(out), false, `${label}: the earlier report is gone`);
+      }
+    }
+    // Matched against the message's normalized form too, also where the decoding gives up (a byte run that is not
+    // UTF-8): the value printed in full-width letters.
+    const value = `password${rand()}`;
+    const wide = [...value].map(c => String.fromCodePoint(c.codePointAt(0) + 0xfee0)).join('');
+    rmSync(path.join(root, '.airig'), { recursive: true, force: true });
+    put(root, 'product', playwrightReport(root, { message: `Error: Received string: "${wide}" %C3` }));
+    const r = await stage(root, 'product', out, { env: { ...env(root), NPM_TOKEN: value }, scanner: clean });
+    assert.ok(r.status === 'withheld' && r.why.includes('credential value'), `full-width letters: ${r.why}`);
+  } finally { done(); }
+  // Spellings are projected as a staged message is: a control character becomes a space.
+  assert.ok(credentialSpellings('pw\u0008abcdefgh').includes('pw abcdefgh'));
 });
 
 // The scan must complete over exactly the staged bytes and find nothing; any other outcome withholds the report.

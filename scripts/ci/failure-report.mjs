@@ -23,7 +23,10 @@
 //
 // Threat model: the job holds no secret (read-only contents, no persisted credentials, no secrets passed in, and a fork's
 // run gets none), so these checks guard against accidental leakage: a runner path or an environment value that a test,
-// Playwright or a tool printed, escaped or percent-encoded the way diagnostics are. Non-goals: base64 or any other
+// Playwright or a tool printed, escaped or percent-encoded the way diagnostics are. The bound for a credential value is a
+// fixed list of single accidental layers (LAYERS): as it is, its JSON string escape, Playwright's (pretty-format's)
+// string escape, HTML entities, percent-encoding and NFKC, each applied to the value alone and matched against every
+// staged string, the staged bytes and their normalized forms. Non-goals: two or more stacked layers, base64 or any other
 // deliberate encoding, and a value split across fields by construction; a determined author cannot encode a secret the
 // job does not have.
 //
@@ -69,10 +72,12 @@ const ESCAPE = /\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})
 const SIMPLE = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
 const ENTITIES = { sol: '/', bsol: '\\', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', period: '.', lowbar: '_' };
 const utf8 = new TextDecoder('utf-8', { fatal: true });
+// A string's normalized form: invisible characters removed, NFKC, slash lookalikes as slashes.
+const normalized = s => s.replace(INVISIBLE, '').normalize('NFKC').replace(SLASHES, c => ('\u29f9\uff3c'.includes(c) ? '\\' : '/'));
 // One round of decoding, as the output of each of its steps in turn (characters, escapes, %, entities): a value that
 // needed escaping and also holds a % or entity run is itself only between two steps.
 function decodeSteps(s) {
-  const steps = [s.replace(INVISIBLE, '').normalize('NFKC').replace(SLASHES, c => ('\u29f9\uff3c'.includes(c) ? '\\' : '/'))];
+  const steps = [normalized(s)];
   steps.push(steps.at(-1).replace(ESCAPE, (m, a, b, c, simple, literal) => {
     if (literal) return literal;
     if (simple) return SIMPLE[simple];
@@ -118,6 +123,21 @@ export function stagedStrings(out) {
   }
   return strings;
 }
+// The single accidental layers a credential value is looked for under, each applied to the value alone (its spellings:
+// HTML entities with and without the quotes escaped, percent-encoding of a URL component and of a whole URL), then
+// projected as cleanString stages a message (terminal escapes removed, control characters as spaces).
+const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const percent = (v, encode) => { try { return encode(v); } catch { return v; } };
+export const LAYERS = Object.freeze({
+  raw: v => [v],
+  json: v => [JSON.stringify(v).slice(1, -1)],
+  'pretty-format': v => [v.replace(/[\\"]/g, '\\$&')],
+  html: v => [v.replace(/[&<>"']/g, c => HTML[c]), v.replace(/[&<>]/g, c => HTML[c])],
+  percent: v => [percent(v, encodeURIComponent), percent(v, encodeURI)],
+  nfkc: v => [v.normalize('NFKC')],
+});
+export const credentialSpellings = value => [...new Set(Object.values(LAYERS).flatMap(layer => layer(value))
+  .map(x => x.replace(ANSI, '').replace(CONTROL, ' ')))].filter(x => x.length >= 8);
 // No word boundary before a prefix: a decoded form or a joined title path can glue it to the text before it.
 const SECRET_PREFIX = /(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 
@@ -177,7 +197,8 @@ export function projectUpstream(results, root) {
 
 // Why a staged text must be withheld (rule names only), given this runner's directories and environment. The checks run
 // over the exact text and over each staged string's decoded forms (`strings`, from stagedStrings), so a value the JSON
-// serialization escaped, or one encoded or split across titles, is found as itself.
+// serialization escaped, or one encoded or split across titles, is found as itself; a credential value is also looked
+// for under each of LAYERS in the exact text, every staged string and their normalized forms (credentialSpellings).
 export function residue(text, { dirs = [], env = {}, strings = [] } = {}) {
   const why = [];
   const forms = [text];
@@ -193,7 +214,9 @@ export function residue(text, { dirs = [], env = {}, strings = [] } = {}) {
     why.push('runner directory');
   }
   const values = Object.entries(env).filter(([k, v]) => SECRET_NAME.test(k) && typeof v === 'string' && v.length >= 8).map(([, v]) => v);
-  if (anyForm(f => values.some(v => f.includes(v)))) why.push('credential value');
+  const spellings = [...new Set(values.flatMap(credentialSpellings))];
+  const haystacks = [text, ...strings.map(String)].flatMap(h => [h, normalized(h)]);
+  if (anyForm(f => values.some(v => f.includes(v))) || haystacks.some(h => spellings.some(v => h.includes(v)))) why.push('credential value');
   if (anyForm(f => SECRET_PREFIX.test(f))) why.push('credential shape');
   let findings;
   try { findings = scanText(text, 'failure-report.json'); } catch { findings = [{ rule: 'unscannable' }]; }
