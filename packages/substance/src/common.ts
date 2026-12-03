@@ -22,6 +22,8 @@ import './progress/linear-progress.js';
 import './radio/radio.js';
 import './select/outlined-select.js';
 import './select/select-option.js';
+import './tabs/primary-tab.js';
+import './tabs/tabs.js';
 import './textfield/outlined-text-field.js';
 
 export * from './button/filled-button.js';
@@ -44,4 +46,6 @@ export * from './progress/linear-progress.js';
 export * from './radio/radio.js';
 export * from './select/outlined-select.js';
 export * from './select/select-option.js';
+export * from './tabs/primary-tab.js';
+export * from './tabs/tabs.js';
 export * from './textfield/outlined-text-field.js';
