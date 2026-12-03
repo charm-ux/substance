@@ -4,11 +4,13 @@
 # one list of tests balanced by measured duration) and the upstream gate check that digest on the downloaded output before and after their checks, and
 # nothing rebuilds it. The caller records publication evidence only in a job that needs this whole workflow to succeed.
 # Raw output stays in each runner's ignored .airig/; only fixed status lines and verify:product's bounded, redacted summary
-# are printed. The browser and upstream jobs run in the official Playwright container image pinned by digest, so no job
-# installs system packages or downloads an engine at run time. A full pull request run passes its base: the browser
-# shards then run only the product specs that can observe the change (scripts/ci/select-specs.mjs, from the base
-# commit), in fewer shards (scripts/ci/product-matrix.mjs). Without a base (the merge queue) every spec runs in every
-# shard, and so does any run whose selection cannot be made; the build and upstream jobs always run in full.
+# are printed. When a browser or upstream job fails, a sanitized, scanned copy of its test report
+# (scripts/ci/failure-report.mjs) is shared for one day. The browser and upstream jobs run in the official Playwright
+# container image pinned by digest, so no job installs system packages or downloads an engine at run time. A full pull
+# request run passes its base: the browser shards then run only the product specs that can observe the change
+# (scripts/ci/select-specs.mjs, from the base commit), in fewer shards (scripts/ci/product-matrix.mjs). Without a base
+# (the merge queue) every spec runs in every shard, and so does any run whose selection cannot be made; the build and
+# upstream jobs always run in full.
 name: Product
 on:
   workflow_call:
@@ -210,6 +212,33 @@ jobs:
           mkdir -p .airig/ci
           pnpm verify:product --stage browser --engine "$ENGINE" --shard "$SHARD" --test-list .airig/ci/shard-tests.txt --expect-digest "$DIGEST" ${SPECS:+--specs "$SPECS"} > .airig/ci/product.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/product.log; echo 'product: blocked; private evidence retained'; exit 1; }
           echo 'product: passed'
+      # On failure only: the job's test report, for one day, so a failure can be read past the bounded summary. The staged
+      # copy holds only allowlisted fields of the report (no config, captured output, attachment, trace, video, screenshot
+      # or environment, and no separate stack or snippet field), with every filesystem path replaced, and only if no runner
+      # directory, credential value or prefix (also encoded, escaped or split across titles), privacy finding or Gitleaks
+      # finding is left in it and the scan completed (scripts/ci/failure-report.mjs); otherwise this step fails and nothing
+      # is uploaded. Error messages, with Playwright's formatted stack frames and source lines, and received values are kept.
+      - name: Cache the pinned Gitleaks archive
+        if: ${{ failure() }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .airig/tools/gitleaks/8.30.1/archives
+          key: gitleaks-8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      - run: node scripts/security/gitleaks.mjs install
+        if: ${{ failure() }}
+      - name: Stage the sanitized test report (on failure)
+        id: report
+        if: ${{ failure() }}
+        run: node scripts/ci/failure-report.mjs product .airig/ci/failure-report
+      - name: Share the sanitized test report (on failure)
+        if: ${{ failure() && steps.report.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: product-report-${{ matrix.engine }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: .airig/ci/failure-report
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
 
   upstream:
     needs: build
@@ -266,6 +295,33 @@ jobs:
           mkdir -p .airig/ci
           pnpm verify:product --stage upstream --expect-digest "$DIGEST" > .airig/ci/upstream.log 2>&1 || { awk '/^verify:product: / && n++ < 90 { print substr($0, 1, 300) }' .airig/ci/upstream.log; echo 'upstream: blocked; private evidence retained'; exit 1; }
           echo 'upstream: passed'
+      # On failure only: the job's test report, for one day, so a failure can be read past the bounded summary. The staged
+      # copy holds only allowlisted fields of the report (no config, captured output, attachment, trace, video, screenshot
+      # or environment, and no separate stack or snippet field), with every filesystem path replaced, and only if no runner
+      # directory, credential value or prefix (also encoded, escaped or split across titles), privacy finding or Gitleaks
+      # finding is left in it and the scan completed (scripts/ci/failure-report.mjs); otherwise this step fails and nothing
+      # is uploaded. Error messages, with Playwright's formatted stack frames and source lines, and received values are kept.
+      - name: Cache the pinned Gitleaks archive
+        if: ${{ failure() }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .airig/tools/gitleaks/8.30.1/archives
+          key: gitleaks-8.30.1-linux-x64-551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      - run: node scripts/security/gitleaks.mjs install
+        if: ${{ failure() }}
+      - name: Stage the sanitized test report (on failure)
+        id: report
+        if: ${{ failure() }}
+        run: node scripts/ci/failure-report.mjs upstream .airig/ci/failure-report
+      - name: Share the sanitized test report (on failure)
+        if: ${{ failure() && steps.report.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: upstream-report-attempt-${{ github.run_attempt }}
+          path: .airig/ci/failure-report
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
 
   # The upstream baseline: @material/web 2.5.0's own tests against @material/web 2.5.0 itself, in all three engines. The
   # outcomes must equal tests/upstream/baseline-material-web.json; it needs no build output.
