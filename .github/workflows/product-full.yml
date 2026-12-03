@@ -1,0 +1,22 @@
+# The manual full product run (owner decision, option D): every product test in every engine, as automated runs did
+# before the token tests ran in full in Chromium only. Started by hand on any ref (workflow_dispatch), never by a pull
+# request or the merge queue, and never a required check. It reuses product.yml with full-engines set: the same build,
+# scans, shards, upstream gate and failure handling, in twenty browser jobs. One at a time: a later dispatch waits for the
+# running one (and replaces any dispatch already waiting). A token failure only this run finds is a real finding.
+name: Product (all engines)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: product-full
+  cancel-in-progress: false
+
+jobs:
+  product:
+    uses: ./.github/workflows/product.yml
+    with:
+      ref: ${{ github.sha }}
+      full-engines: true

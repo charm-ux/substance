@@ -8,7 +8,10 @@
 # installs system packages or downloads an engine at run time. A full pull request run passes its base: the browser
 # shards then run only the product specs that can observe the change (scripts/ci/select-specs.mjs, from the base
 # commit), in fewer shards (scripts/ci/product-matrix.mjs). Without a base (the merge queue) every spec runs in every
-# shard, and so does any run whose selection cannot be made; the build and upstream jobs always run in full.
+# shard, and so does any run whose selection cannot be made; the build and upstream jobs always run in full. Engine scope
+# (owner decision, option D): a pull request or merge queue run holds every product test in Chromium and, in Firefox and
+# WebKit, every test but the token tests outside a fixed sample chosen by title (scripts/ci/shard-plan.mjs, sampleOf);
+# the manual full run (product-full.yml) sets full-engines and holds every test in every engine.
 name: Product
 on:
   workflow_call:
@@ -22,6 +25,11 @@ on:
         type: string
         required: false
         default: ''
+      full-engines:
+        description: Every product test in every engine (the manual full run); otherwise the token tests run in full in Chromium only
+        type: boolean
+        required: false
+        default: false
     outputs:
       digest:
         description: Build digest (every file of both dist trees, bound to the commit)
@@ -82,13 +90,14 @@ jobs:
         env:
           BASE_SHA: ${{ inputs.base }}
           HEAD_SHA: ${{ inputs.ref }}
+          FULL: ${{ inputs.full-engines && '1' || '' }}
         run: |
           mkdir -p .airig/ci
           : > .airig/ci/selection.json
           if [ -n "$BASE_SHA" ] && [ -f .airig/select-base/scripts/ci/select-specs.mjs ]; then
             node .airig/select-base/scripts/ci/select-specs.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --out .airig/ci/selection.json || : > .airig/ci/selection.json
           fi
-          node scripts/ci/product-matrix.mjs .airig/ci/selection.json >> "$GITHUB_OUTPUT"
+          node scripts/ci/product-matrix.mjs ${FULL:+--full-engines} .airig/ci/selection.json >> "$GITHUB_OUTPUT"
       - name: Build the library and the docs once
         id: build
         run: |
@@ -142,13 +151,13 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     strategy:
       fail-fast: false
-      # Twenty browser jobs for every spec, which fit at once under the organisation's limit of about twenty concurrent jobs,
-      # so a run's wall-clock time is one shard's and no job waits for a runner. Each engine's share of the twenty follows
-      # its total measured test time, and each shard runs a list of single tests balanced by measured duration
-      # (scripts/ci/shard-plan.mjs, tests/product/durations.json, refreshed by scripts/ci/durations.mjs), so the longest
-      # shard is as short as twenty jobs allow. The build job's matrix step warns when an engine's projected slowest shard
-      # passes twenty minutes, well before Playwright's 28-minute global timeout. A pull request's selection runs fewer
-      # shards, never none (scripts/ci/product-matrix.mjs). Every engine runs shards 1..n of its own n.
+      # Eleven browser jobs for every spec (twenty in the manual full run), which fit at once under the organisation's limit
+      # of about twenty concurrent jobs, so a run's wall-clock time is one shard's and no job waits for a runner. Each
+      # engine's share follows its total measured test time, and each shard runs a list of single tests balanced by measured
+      # duration (scripts/ci/shard-plan.mjs, tests/product/durations.json, refreshed by scripts/ci/durations.mjs). The
+      # build job's matrix step reports an engine whose slowest shard, at the observed runner spread, is expected over
+      # twelve minutes (a notice) or twenty (a warning), before Playwright's 28-minute global timeout. A pull request's
+      # selection runs fewer shards, never none (scripts/ci/product-matrix.mjs). Every engine runs shards 1..n of its own n.
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -193,9 +202,10 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ matrix.of }}
           PLAN: ${{ matrix.plan }}
           SPECS: ${{ needs.build.outputs.specs }}
+          FULL: ${{ inputs.full-engines && '1' || '' }}
         run: |
           mkdir -p .airig/ci
-          node scripts/ci/shard-plan.mjs --engine "$ENGINE" --shard "$SHARD" --plan "$PLAN" ${SPECS:+--specs "$SPECS"} --out .airig/ci/shard-tests.txt
+          node scripts/ci/shard-plan.mjs ${FULL:+--full-engines} --engine "$ENGINE" --shard "$SHARD" --plan "$PLAN" ${SPECS:+--specs "$SPECS"} --out .airig/ci/shard-tests.txt
       # verify:product also checks every Substance module each spec requested against its tests/product/components.json
       # entry (scripts/ci/runtime-loads.mjs) and fails on a mismatch; the first shard of each engine also runs that
       # check's canary, which it must catch.

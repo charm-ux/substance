@@ -5,11 +5,16 @@
 // than by count. tests/product/durations.json holds each test's measured duration per engine (scripts/ci/durations.mjs
 // writes it from Playwright or sanitized failure reports); a test it does not hold counts as the engine's median.
 //
-//   node scripts/ci/shard-plan.mjs --engine <e> --shard <i>/<n> --plan <sha256> [--specs <a.spec.mjs,...>] --out <file>
+//   node scripts/ci/shard-plan.mjs [--full-engines] --engine <e> --shard <i>/<n> --plan <sha256> [--specs <a.spec.mjs,...>] --out <file>
 //
 // is the browser job's half: it lists the engine's tests (the selection's, with --specs), assigns them to n shards as the
 // build job did (scripts/ci/product-matrix.mjs), fails unless the whole assignment has the build job's digest, and
-// writes shard i's test list for verify:product --test-list.
+// writes shard i's test list for verify:product --test-list. With --full-engines (the manual full run) it lists every test
+// of the engine; without, the engine's automated-run tests (runIds: the token sample in Firefox and WebKit).
+//
+// Engine scope (owner decision, option D): an automated run (a pull request or the merge queue) runs every product test in
+// Chromium, and in Firefox and WebKit every test but the token tests (*.tokens.spec.mjs) outside a fixed sample chosen by
+// title (sampleOf). The manual full run (.github/workflows/product-full.yml) runs every test in every engine.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -18,14 +23,23 @@ import { ENGINES, MIN_TESTS, PRODUCT_TESTS, SPEC_NAME } from '../verify-product.
 // A literal, not built from PRODUCT_TESTS: verify-product.mjs imports this module, so nothing of it may be read here at load.
 export const DURATIONS = 'tests/product/durations.json';
 export const FORMAT = 'substance-durations/1';
-// The browser jobs of a full run: one wave under the organisation's limit of about twenty concurrent jobs.
-export const JOBS = 20;
+// The browser jobs of an automated run (every spec, Firefox and WebKit sampled): the fewest for which every engine's
+// slowest shard, at the observed runner spread (NOISE), is expected within TARGET_MINUTES on today's durations.
+export const JOBS = 11;
+// The browser jobs of the manual full run: one wave under the organisation's limit of about twenty concurrent jobs.
+export const FULL_JOBS = 20;
 // Playwright workers per CI shard (tests/product/playwright.config.mjs); a shard's time is its tests' sum over these.
 export const WORKERS = 3;
-// A projected slowest shard above NOTICE_MINUTES, for any engine, is reported as a notice: regenerate the durations. Above
-// WARN_MINUTES it is a warning instead: resize next (add jobs or cut test time).
-export const NOTICE_MINUTES = 18;
+// A CI shard's time over its projection, at worst, as observed across merge queue runs: the spread is the runner's, not
+// the tests' (the slowest shards differ from run to run).
+export const NOISE = 1.38;
+// An automated run's slowest shard expected (projection times NOISE) over TARGET_MINUTES, for any engine, is reported as
+// a notice: regenerate the durations or add a job. Over WARN_MINUTES, in any run, it is a warning instead: resize now,
+// before Playwright's 28-minute global timeout.
+export const TARGET_MINUTES = 12;
 export const WARN_MINUTES = 20;
+// The engine whose automated runs hold every test.
+export const FULL_ENGINE = 'chromium';
 // A share of an engine's tests in a run above this without a measured duration (each counted as the median) is reported as
 // a warning: time to regenerate the durations.
 export const STALE_SHARE = 0.15;
@@ -151,6 +165,47 @@ export function selectionShards({ ms, tests }, full) {
   return Math.max(1, Math.min(full.n, n, Math.floor(tests / MIN_TESTS)));
 }
 
+// A per-token test's title states one token's effect: '<component>: <token> has the same effect as in @material/web …'
+// or '<component>: <token> changes nothing …'.
+const TOKENS_SPEC = /\.tokens\.spec\.mjs$/;
+const PER_TOKEN = /: (--[a-z0-9-]+) (?:(has the same effect as in @material\/web)|changes nothing)/;
+
+// The token a tokens spec's per-token test is about, or null for any other test.
+export function tokenOf(id) {
+  const [file, ...titles] = id.split(SEP);
+  return TOKENS_SPEC.test(file) ? PER_TOKEN.exec(titles.at(-1) ?? '')?.[1] ?? null : null;
+}
+
+// Each tokens spec's sampled token: of the tokens it has a '… has the same effect …' test for, the first in code-unit
+// order. It depends only on the set of titles, never on their order.
+export function sampledTokens(ids) {
+  const first = new Map();
+  for (const id of ids) {
+    const file = id.split(SEP)[0];
+    const m = TOKENS_SPEC.test(file) && PER_TOKEN.exec(id.split(SEP).at(-1));
+    if (m && m[2] && (!first.has(file) || m[1] < first.get(file))) first.set(file, m[1]);
+  }
+  return first;
+}
+
+// The token sample, by title only: every test of every spec but the per-token tests of the tokens specs
+// (*.tokens.spec.mjs), except those of each spec's sampled token, kept in every chunk of states so the token path (set the
+// property, settle, diff the effect) runs in every engine. It keeps each component's default comparisons ('… with no
+// token set', in every chunk of states), its inventory checks and its negative controls. In `ids`' order.
+export function sampleOf(ids) {
+  const keep = sampledTokens(ids);
+  return ids.filter(id => {
+    const token = tokenOf(id);
+    return token === null || token === keep.get(id.split(SEP)[0]);
+  });
+}
+
+// The tests of `engine` a run holds, from Playwright's list: every test with `full` or in FULL_ENGINE, else the sample.
+export function runIds(report, engine, full = false) {
+  const ids = idsOf(report, engine);
+  return full || engine === FULL_ENGINE ? ids : sampleOf(ids);
+}
+
 // Minutes for a shard load at WORKERS workers.
 export const minutes = ms => ms / WORKERS / 60000;
 
@@ -167,6 +222,7 @@ export function parseArgs(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i += 2) {
     const [k, v] = [argv[i], argv[i + 1]];
+    if (k === '--full-engines' && !('full' in opts)) { opts.full = true; i -= 1; continue; }
     if (!['--engine', '--shard', '--plan', '--specs', '--out'].includes(k) || v === undefined || k.slice(2) in opts) fail('usage');
     opts[k.slice(2)] = v;
   }
@@ -177,18 +233,18 @@ export function parseArgs(argv) {
     specs = opts.specs.split(',');
     if (!specs.every(n => SPEC_NAME.test(n)) || new Set(specs).size !== specs.length) fail('usage');
   }
-  return { engine: opts.engine, shard: +m[1], of: +m[2], plan: opts.plan, specs, out: opts.out };
+  return { engine: opts.engine, shard: +m[1], of: +m[2], plan: opts.plan, specs, out: opts.out, full: opts.full === true };
 }
 
 function main(argv) {
   let a;
   try { a = parseArgs(argv); } catch {
-    process.stderr.write('usage: shard-plan.mjs --engine <chromium|firefox|webkit> --shard <i>/<n> --plan <sha256> [--specs <a.spec.mjs,...>] --out <file>\n');
+    process.stderr.write('usage: shard-plan.mjs [--full-engines] --engine <chromium|firefox|webkit> --shard <i>/<n> --plan <sha256> [--specs <a.spec.mjs,...>] --out <file>\n');
     process.exitCode = 1;
     return;
   }
   try {
-    const ids = idsOf(listTests([a.engine], a.specs), a.engine);
+    const ids = runIds(listTests([a.engine], a.specs), a.engine, a.full);
     const { shards, loads } = assign(unitsOf(ids, parseDurations(readFileSync(DURATIONS, 'utf8')), a.engine), a.of);
     if (digestOf(shards) !== a.plan) fail('the assignment differs from the build job\'s');
     if (shards[a.shard - 1].length === 0) fail('an empty shard');

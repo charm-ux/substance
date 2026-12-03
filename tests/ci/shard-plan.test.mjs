@@ -12,8 +12,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { measured, merge } from '../../scripts/ci/durations.mjs';
 import { plan, shardAnnotations } from '../../scripts/ci/product-matrix.mjs';
-import { DURATIONS, FORMAT, JOBS, NOTICE_MINUTES, STALE_SHARE, WARN_MINUTES, WORKERS, assign, digestOf, formatDurations, idOf, idsOf, keyOf, median, minutes, parseDurations,
-  selectionShards, split, unitsOf } from '../../scripts/ci/shard-plan.mjs';
+import { DURATIONS, FORMAT, FULL_ENGINE, FULL_JOBS, JOBS, NOISE, STALE_SHARE, TARGET_MINUTES, WARN_MINUTES, WORKERS, assign, digestOf, formatDurations, idOf, idsOf,
+  keyOf, median, minutes, parseDurations, runIds, sampleOf, sampledTokens, selectionShards, split, tokenOf, unitsOf } from '../../scripts/ci/shard-plan.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const ENGINES = ['chromium', 'firefox', 'webkit'];
@@ -133,7 +133,7 @@ test('the split gives each next job to the engine with the longest shards, which
   assert.deepEqual(split({ chromium: 1, firefox: 1, webkit: 1 }, 20), { chromium: 7, firefox: 7, webkit: 6 }, 'equals: the earlier engine');
   assert.deepEqual(split({ chromium: 0, firefox: 0, webkit: 5 }, 5), { chromium: 1, firefox: 1, webkit: 3 });
   assert.deepEqual(split({ chromium: 9, firefox: 9, webkit: 9 }, 3), { chromium: 1, firefox: 1, webkit: 1 });
-  assert.equal(JOBS, 20);
+  assert.equal(FULL_JOBS, 20);
   for (const jobs of [2, 0, 3.5]) assert.throws(() => split({ chromium: 1, firefox: 1, webkit: 1 }, jobs), /jobs/);
   // Against every split of up to twenty jobs: none has a shorter longest shard.
   const r = rng(3);
@@ -183,6 +183,12 @@ test('a browser job writes its shard\'s test list only when it recomputes the bu
     assert.equal(readFileSync(out, 'utf8'), `${want.shards[1].join('\n')}\n`);
     assert.match(r.stdout, new RegExp(`^shard-plan: chromium shard 2 of 4: ${want.shards[1].length} tests, \\d+\\.\\d min projected \\(slowest of the engine \\d+\\.\\d\\)\\n$`));
     assert.match(readFileSync(path.join(dir, 'pnpm.log'), 'utf8'), /^exec playwright test -c tests\/product\/playwright\.config\.mjs --list --reporter=json --project=chromium specs=\[\]\n$/);
+    // --full-engines, in any position, lists the same here: no spec of this list is a tokens spec.
+    for (const args of [['--full-engines', '--engine', 'chromium', '--shard', '2/4'], ['--engine', 'chromium', '--full-engines', '--shard', '2/4']]) {
+      rmSync(out, { force: true });
+      assert.equal(run([...args, '--plan', digestOf(want.shards), '--out', out]).status, 0, args.join(' '));
+      assert.equal(readFileSync(out, 'utf8'), `${want.shards[1].join('\n')}\n`);
+    }
     // Every shard of the engine together: every test once.
     const shards = [1, 2, 3, 4].map(k => {
       assert.equal(run(['--engine', 'chromium', '--shard', `${k}/4`, '--plan', digestOf(want.shards), '--out', out]).status, 0);
@@ -210,9 +216,53 @@ test('a browser job writes its shard\'s test list only when it recomputes the bu
     }
     for (const args of [[], ['--engine', 'opera', '--shard', '1/2', '--plan', 'c'.repeat(64), '--out', out], ['--engine', 'webkit', '--shard', '3/2', '--plan', 'c'.repeat(64), '--out', out],
       ['--engine', 'webkit', '--shard', '1/2', '--plan', 'C'.repeat(64), '--out', out], ['--engine', 'webkit', '--shard', '1/2', '--plan', 'c'.repeat(64)],
-      ['--engine', 'webkit', '--shard', '1/2', '--plan', 'c'.repeat(64), '--out', out, '--specs', '../a.spec.mjs']]) {
+      ['--engine', 'webkit', '--shard', '1/2', '--plan', 'c'.repeat(64), '--out', out, '--specs', '../a.spec.mjs'],
+      ['--full-engines', '--full-engines', '--engine', 'webkit', '--shard', '1/2', '--plan', 'c'.repeat(64), '--out', out],
+      ['--full-engines=1', '--engine', 'webkit', '--shard', '1/2', '--plan', 'c'.repeat(64), '--out', out]]) {
       assert.equal(run(args).status, 1, args.join(' '));
       assert.match(run(args).stderr, /^usage: /);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A Firefox or WebKit job lists the token sample unless --full-engines; the digest binds the scope, so a job of the other
+// scope than the build job's writes nothing. Chromium lists every test either way.
+test('a browser job lists its engine\'s tests of the run\'s scope: the token sample, or every test with --full-engines', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'substance-shard-scope-'));
+  try {
+    mkdirSync(path.join(dir, 'tests/product'), { recursive: true });
+    mkdirSync(path.join(dir, 'bin'));
+    const title = i => (i % 3 ? `md-b: --md-b-t${i} has the same effect as in @material/web, in states s${i}` : `md-b: the computed styles equal @material/web's with no token set, in states s${i}`);
+    const report = listOf([{ title: 'a.spec.mjs', specs: Array.from({ length: 20 }, (_, i) => spec('a.spec.mjs', `t${i}`)) },
+      { title: 'b.tokens.spec.mjs', specs: Array.from({ length: 30 }, (_, i) => spec('b.tokens.spec.mjs', title(i))) }]);
+    writeFileSync(path.join(dir, 'list.json'), JSON.stringify(report));
+    writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\ncat "${dir}/list.json"\n`, { mode: 0o755 });
+    writeFileSync(path.join(dir, DURATIONS), formatDurations({}));
+    const run = args => spawnSync(process.execPath, [path.join(root, 'scripts/ci/shard-plan.mjs'), ...args], { cwd: dir, encoding: 'utf8',
+      env: { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
+    const out = path.join(dir, 'shard.txt');
+    for (const e of ENGINES) {
+      const all = idsOf(report, e);
+      const sample = runIds(report, e);
+      // Of b's 20 per-token tests, --md-b-t1's.
+      assert.equal(sample.length, e === 'chromium' ? 50 : 31, e);
+      for (const [ids, flags] of [[sample, []], [all, ['--full-engines']]]) {
+        const { shards } = assign(unitsOf(ids, {}, e), 2);
+        const listed = [1, 2].flatMap(k => {
+          rmSync(out, { force: true });
+          const r = run([...flags, '--engine', e, '--shard', `${k}/2`, '--plan', digestOf(shards), '--out', out]);
+          assert.equal(r.status, 0, r.stderr);
+          return readFileSync(out, 'utf8').trim().split('\n');
+        });
+        assert.deepEqual(listed.sort(), [...ids].sort(), `${e} ${flags}`);
+        if (e === 'chromium') continue;
+        // The other scope's job: a different assignment, so nothing is written.
+        rmSync(out, { force: true });
+        const other = run([...(flags.length ? [] : ['--full-engines']), '--engine', e, '--shard', '1/2', '--plan', digestOf(shards), '--out', out]);
+        assert.equal(other.status, 1, `${e} ${flags}`);
+        assert.match(other.stderr, /^shard-plan: blocked \(the assignment differs from the build job's\)\n$/);
+        assert.throws(() => readFileSync(out), /ENOENT/);
+      }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -247,7 +297,7 @@ test('the durations come from passing results of either report form, as medians,
 });
 
 // The real script in a scratch root: a fake list, a durations file and spec names.
-test('the matrix step prints each engine\'s projected slowest shard and unmeasured share, and warns past twenty minutes or 15%', () => {
+test('the matrix step prints each engine\'s projected slowest shard and unmeasured share, and warns past twenty expected minutes or 15%', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'substance-matrix-'));
   try {
     for (const d of ['scripts', 'node_modules']) symlinkSync(path.join(root, d), path.join(dir, d));
@@ -258,16 +308,32 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
     writeFileSync(path.join(dir, 'list.json'), JSON.stringify(listOf([{ title: 'a.spec.mjs', specs: Array.from({ length: 200 }, (_, i) => spec('a.spec.mjs', `t${i}`)) }])));
     writeFileSync(path.join(dir, 'bin/pnpm'), `#!/bin/sh\ncat "${dir}/list.json"\n`, { mode: 0o755 });
     // `measured` of the 200 tests have durations (the rest count as the median).
-    const run = (perTest, measured = 200) => {
+    // The manual full run's twenty jobs (--full-engines), unless `args` says otherwise.
+    const run = (perTest, measured = 200, args = ['--full-engines']) => {
       writeFileSync(path.join(dir, DURATIONS), formatDurations(Object.fromEntries(Array.from({ length: measured }, (_, i) => [keyOf(`a.spec.mjs${SEP}t${i}`), perTest]))));
-      return spawnSync(process.execPath, [path.join(dir, 'scripts/ci/product-matrix.mjs')], { cwd: dir, encoding: 'utf8',
+      return spawnSync(process.execPath, [path.join(dir, 'scripts/ci/product-matrix.mjs'), ...args], { cwd: dir, encoding: 'utf8',
         env: { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } });
     };
     // 200 tests of 18 s at three workers in 7 / 7 / 6 shards: chromium and firefox hold 29 (2.9 min), webkit 34 (3.4 min).
     const ok = run([18000, 18000, 18000]);
     assert.equal(ok.status, 0, ok.stderr);
-    const head = `product-matrix: every spec; shards chromium 7, firefox 7, webkit 6\nproduct-matrix: projected slowest shard at ${WORKERS} workers: chromium 2.9 min, firefox 2.9 min, webkit 3.4 min\n`;
+    const head = `product-matrix: every test in every engine; every spec; shards chromium 7, firefox 7, webkit 6\nproduct-matrix: projected slowest shard at ${WORKERS} workers: chromium 2.9 min, firefox 2.9 min, webkit 3.4 min\n`;
     assert.equal(ok.stderr, `${head}product-matrix: tests without a measured duration (counted as the median): chromium 0.0%, firefox 0.0%, webkit 0.0%\n`);
+    // An automated run: eleven jobs, 4 / 4 / 3, the slowest shards 50, 50 and 67 tests (5.0, 5.0 and 6.7 minutes; 9.2
+    // expected at the runner spread, within twelve).
+    const auto = run([18000, 18000, 18000], 200, []);
+    assert.equal(auto.status, 0, auto.stderr);
+    assert.equal(auto.stderr, `product-matrix: every test in chromium, the token sample in the others; every spec; shards chromium 4, firefox 4, webkit 3\n`
+      + `product-matrix: projected slowest shard at ${WORKERS} workers: chromium 5.0 min, firefox 5.0 min, webkit 6.7 min\n`
+      + 'product-matrix: tests without a measured duration (counted as the median): chromium 0.0%, firefox 0.0%, webkit 0.0%\n');
+    assert.equal(JSON.parse(auto.stdout.split('\n')[0].slice(7)).include.length, JOBS);
+    // Anything but an optional leading --full-engines and one selection file is blocked, with no matrix.
+    for (const args of [['a', 'b'], ['--full-engines', '--full-engines'], ['x', '--full-engines'], ['--full-engines', 'a', 'b']]) {
+      const r = run([18000, 18000, 18000], 200, args);
+      assert.equal(r.status, 1, args.join(' '));
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, /^product-matrix: blocked \(usage: \[--full-engines\] \[<selection file>\]\)\n$/);
+    }
     // Stale durations: 30 of 200 unmeasured (15%) is no warning; 31 (15.5%) warns, per engine, for an engine with none
     // measured too. The matrix is the same twenty jobs.
     assert.equal(STALE_SHARE, 0.15);
@@ -282,11 +348,11 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
     assert.equal(JSON.parse(stale.stdout.split('\n')[0].slice(7)).include.length, 20);
     assert.match(ok.stdout, /^matrix=\{"include":\[.*\]\}\nspecs=\n$/);
     // Firefox's tests at 400 s against Chromium's and WebKit's one: 18 Firefox shards, the longest of 12 tests, 26.7 minutes
-    // at three workers, over twenty; a warning, the same twenty jobs.
+    // at three workers (36.8 expected), over twenty; a warning, the same twenty jobs.
     const slow = run([1000, 400000, 1000]);
     assert.equal(slow.status, 0, slow.stderr);
-    assert.match(slow.stderr, /^product-matrix: every spec; shards chromium 1, firefox 18, webkit 1\n/);
-    assert.match(slow.stderr, new RegExp(`\\n::warning title=Product shards::firefox's slowest shard is projected at 26\\.7 minutes, over ${WARN_MINUTES}: resize next \\(add jobs or cut test time\\)\\n$`));
+    assert.match(slow.stderr, /^product-matrix: every test in every engine; every spec; shards chromium 1, firefox 18, webkit 1\n/);
+    assert.match(slow.stderr, new RegExp(`\\n::warning title=Product shards::firefox's slowest shard is projected at 26\\.7 minutes, 36\\.8 at the observed runner spread \\(x1\\.38\\), over ${WARN_MINUTES}: resize now \\(add jobs or cut test time\\)\\n$`));
     assert.equal(JSON.parse(slow.stdout.split('\n')[0].slice(7)).include.length, 20);
     assert.equal([...slow.stderr.matchAll(/::warning/g)].length, 1);
     assert.doesNotMatch(slow.stderr, /Product durations/);
@@ -300,23 +366,28 @@ test('the matrix step prints each engine\'s projected slowest shard and unmeasur
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// Two distinct annotations: a notice past eighteen minutes (regenerate the durations), a warning past twenty instead (resize).
-test('a shard projected over eighteen minutes is a notice to regenerate the durations', () => {
-  assert.equal(NOTICE_MINUTES, 18);
+// The annotations judge the slowest job to expect: the projection times the observed runner spread (NOISE). An automated
+// run's over twelve minutes is a notice (regenerate the durations or add a job); any run's over twenty a warning instead.
+test('an automated run\'s shard expected over twelve minutes at the runner spread is a notice to regenerate or add a job', () => {
+  assert.equal(NOISE, 1.38);
+  assert.equal(TARGET_MINUTES, 12);
   const quiet = { chromium: 1, firefox: 1, webkit: 1 };
-  assert.deepEqual(shardAnnotations({ ...quiet, firefox: 18 }), [], 'eighteen is not over');
-  assert.deepEqual(shardAnnotations({ ...quiet, firefox: 18.05 }), [
-    `::notice title=Product shards::firefox's slowest shard is projected at 18.1 minutes, over 18: regenerate ${DURATIONS} (scripts/ci/durations.mjs)`]);
-  assert.deepEqual(shardAnnotations({ ...quiet, webkit: 20 }), [
-    `::notice title=Product shards::webkit's slowest shard is projected at 20.0 minutes, over 18: regenerate ${DURATIONS} (scripts/ci/durations.mjs)`], 'twenty: still the notice');
+  // 12 / 1.38 = 8.6957: 8.69 is within, 8.7 over.
+  assert.deepEqual(shardAnnotations({ ...quiet, firefox: 8.69 }), [], 'within twelve');
+  assert.deepEqual(shardAnnotations({ ...quiet, firefox: 8.7 }), [
+    `::notice title=Product shards::firefox's slowest shard is projected at 8.7 minutes, 12.0 at the observed runner spread (x1.38), over 12: regenerate ${DURATIONS} (scripts/ci/durations.mjs) or add a job (JOBS in scripts/ci/shard-plan.mjs)`]);
+  assert.deepEqual(shardAnnotations({ ...quiet, webkit: 14.49 }).map(l => l.split(' ')[0]), ['::notice'], '19.996 expected: still the notice');
+  // The manual full run is allowed to be slow: no notice, only the warning.
+  assert.deepEqual(shardAnnotations({ ...quiet, firefox: 14.49 }, { fullEngines: true }), []);
 });
 
-test('a shard projected over twenty minutes is a warning to resize, instead of the notice', () => {
+test('a shard expected over twenty minutes at the runner spread is a warning to resize, instead of the notice, in any run', () => {
   assert.equal(WARN_MINUTES, 20);
   const quiet = { chromium: 1, firefox: 1, webkit: 1 };
-  assert.deepEqual(shardAnnotations({ ...quiet, chromium: 20.05 }), [
-    '::warning title=Product shards::chromium\'s slowest shard is projected at 20.1 minutes, over 20: resize next (add jobs or cut test time)']);
-  assert.deepEqual(shardAnnotations({ chromium: 20.05, firefox: 19, webkit: 12 }).map(l => l.split(' ')[0]), ['::warning', '::notice'], 'per engine');
+  const warning = '::warning title=Product shards::chromium\'s slowest shard is projected at 14.5 minutes, 20.0 at the observed runner spread (x1.38), over 20: resize now (add jobs or cut test time)';
+  assert.deepEqual(shardAnnotations({ ...quiet, chromium: 14.5 }), [warning]);
+  assert.deepEqual(shardAnnotations({ ...quiet, chromium: 14.5 }, { fullEngines: true }), [warning]);
+  assert.deepEqual(shardAnnotations({ chromium: 14.5, firefox: 9, webkit: 8 }).map(l => l.split(' ')[0]), ['::warning', '::notice'], 'per engine');
 });
 
 test('the projection assumes the CI worker count of the product configuration', () => {
@@ -324,14 +395,23 @@ test('the projection assumes the CI worker count of the product configuration', 
   assert.equal(minutes(WORKERS * 60000), 1);
 });
 
-// The real product tests, listed by the real Playwright: every one can be named in a --test-list, and a list of one test,
-// at the top of a file or inside a describe, selects exactly it; the real durations balance every engine within 1.1.
+// The real product tests, listed by the real Playwright (once, for the tests below).
+const list = args => spawnSync('pnpm', ['exec', 'playwright', 'test', '-c', 'tests/product/playwright.config.mjs', '--list', '--reporter=json', ...args],
+  { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, SUBSTANCE_PRODUCT_SPECS: '', SUBSTANCE_PRODUCT_CANARY: '' } });
+let real;
+const realList = () => {
+  if (!real) {
+    const r = list(ENGINES.map(e => `--project=${e}`));
+    assert.equal(r.status, 0, r.stderr);
+    real = JSON.parse(r.stdout);
+  }
+  return real;
+};
+
+// Every real product test can be named in a --test-list, and a list of one test, at the top of a file or inside a
+// describe, selects exactly it; the real durations balance every engine's shards within 1.1, in both kinds of run.
 test('every real product test can be named in a --test-list, which selects exactly it', () => {
-  const list = args => spawnSync('pnpm', ['exec', 'playwright', 'test', '-c', 'tests/product/playwright.config.mjs', '--list', '--reporter=json', ...args],
-    { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, SUBSTANCE_PRODUCT_SPECS: '', SUBSTANCE_PRODUCT_CANARY: '' } });
-  const r = list(ENGINES.map(e => `--project=${e}`));
-  assert.equal(r.status, 0, r.stderr);
-  const report = JSON.parse(r.stdout);
+  const report = realList();
   const ids = Object.fromEntries(ENGINES.map(e => [e, idsOf(report, e)]));
   assert.ok(ids.webkit.length > 1000);
   assert.deepEqual(ids.chromium, ids.webkit);
@@ -347,10 +427,99 @@ test('every real product test can be named in a --test-list, which selects exact
     assert.deepEqual(idsOf(JSON.parse(one.stdout), 'webkit').sort(), [top, nested].sort());
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const table = parseDurations(readFileSync(path.join(root, DURATIONS), 'utf8'));
-  const p = plan(null, report, table);
-  for (const e of ENGINES) {
-    const n = p.matrix.include.filter(l => l.engine === e).length;
-    const { loads } = assign(unitsOf(ids[e], table, e), n);
-    assert.ok(Math.max(...loads) / (loads.reduce((a, b) => a + b) / n) <= 1.1, e);
+  for (const fullEngines of [false, true]) {
+    const p = plan(null, report, table, { fullEngines });
+    assert.equal(p.matrix.include.length, fullEngines ? FULL_JOBS : JOBS);
+    for (const e of ENGINES) {
+      const n = p.matrix.include.filter(l => l.engine === e).length;
+      const { loads } = assign(unitsOf(runIds(report, e, fullEngines), table, e), n);
+      assert.ok(Math.max(...loads) / (loads.reduce((a, b) => a + b) / n) <= 1.1, `${e} ${fullEngines}`);
+    }
   }
+});
+
+// The token sample (owner decision, option D), chosen by title alone: Chromium runs every test; Firefox and WebKit run
+// every test of every other spec and every test of a tokens spec but its per-token tests, except those of one token per
+// spec in every chunk of states: its default comparisons ('with no token set', in each chunk of states), inventory checks,
+// negative controls and one token's whole path.
+test('the token sample: every test in Chromium, and in Firefox and WebKit a default comparison and one token in every chunk of every tokens spec', () => {
+  const t = (file, title) => [file, 'd', title].join(SEP);
+  assert.equal(tokenOf(t('a.api.spec.mjs', 'md-a: --md-a-color has the same effect as in @material/web, in states default, hover')), null, 'not a tokens spec');
+  for (const title of ["md-a: the computed styles equal @material/web's with no token set, in states default, hover",
+    "md-a: the computed styles equal @material/web's with no token set, in every state",
+    "md-a: the computed styles equal @material/web's with no token set, at every moment, in animated states buffer, buffer rtl",
+    'the md-a token list from the inventory is not empty and every token has a probe value',
+    'negative control: a wrong focus elevation fails the token diff only in the keyboard-focus state',
+    'negative control: a wrong --md-a-size default fails the token diff',
+    'md-a: --md-a-focus-color colours the keyboard-focused remove button, as in @material/web']) assert.equal(tokenOf(t('a.tokens.spec.mjs', title)), null, title);
+  for (const title of ['md-a: --md-a-color has the same effect as in @material/web, in states default, hover',
+    'md-a: --md-a-color has the same effect as in @material/web, in every state',
+    'md-a: --md-a-color has the same effect as in @material/web, at every moment, in every animated state',
+    'md-a: --md-a-color has the same effect as in @material/web, at every moment, in animated states buffer, buffer rtl',
+    'quirk: md-a: --md-a-gap changes nothing in states hover, focus, as in @material/web',
+    'md-a: --md-a-gap changes nothing until the remove button has keyboard focus, in states default, hover',
+    'md-a inset: --md-a-color has the same effect as in @material/web',
+    'md-a inset-start rtl: --md-sys-color-outline-variant has the same effect as in @material/web']) assert.match(tokenOf(t('a.tokens.spec.mjs', title)), /^--md-(?:a|sys-color-outline)-[a-z-]+$/, title);
+  // Per tokens spec, the first token in code-unit order with an effect test (not one that only changes nothing), with
+  // every one of its tests; the result is independent of the list's order and keeps it.
+  const ids = [t('b.tokens.spec.mjs', 'md-b: --md-b-z has the same effect as in @material/web, in states default'),
+    t('b.tokens.spec.mjs', 'quirk: md-b: --md-b-a changes nothing in states hover, as in @material/web'),
+    t('b.tokens.spec.mjs', 'md-b: --md-b-c has the same effect as in @material/web, in states hover'),
+    t('b.tokens.spec.mjs', "md-b: the computed styles equal @material/web's with no token set, in states default"),
+    t('b.tokens.spec.mjs', 'md-b: --md-b-c has the same effect as in @material/web, in states default'),
+    t('b.tokens.spec.mjs', 'md-b: --md-b-c changes nothing until the remove button has keyboard focus, in states default'),
+    t('b.tokens.spec.mjs', 'md-b inset: --md-b-c has the same effect as in @material/web'),
+    t('b.tokens.spec.mjs', 'md-b: --md-b-ca has the same effect as in @material/web, in states default'),
+    t('c.tokens.spec.mjs', 'md-c: --md-c-b has the same effect as in @material/web, in states default'),
+    t('c.tokens.spec.mjs', 'md-c: --md-c-a changes nothing in states default'),
+    t('c.spec.mjs', 'md-c: --md-c-a has the same effect as in @material/web, in states default')];
+  assert.deepEqual([...sampledTokens(ids)], [['b.tokens.spec.mjs', '--md-b-c'], ['c.tokens.spec.mjs', '--md-c-b']]);
+  const kept = [2, 3, 4, 5, 6, 8, 10].map(i => ids[i]);
+  assert.deepEqual(sampleOf(ids), kept);
+  assert.deepEqual(sampleOf([...ids].reverse()), [...kept].reverse());
+  const report = realList();
+  const all = idsOf(report, 'chromium');
+  assert.equal(FULL_ENGINE, 'chromium');
+  assert.deepEqual(runIds(report, 'chromium'), all, 'Chromium\'s set is complete');
+  const files = [...new Set(all.map(id => id.split(SEP)[0]))];
+  const tokens = files.filter(f => f.endsWith('.tokens.spec.mjs'));
+  assert.ok(tokens.length >= 16);
+  const chunkOf = id => / in ((?:every |animated )?(?:animated )?states? .*?)(?:, as in @material\/web)?$/.exec(id)?.[1] ?? null;
+  for (const e of ['firefox', 'webkit']) {
+    const ids = idsOf(report, e);
+    const sample = runIds(report, e);
+    assert.deepEqual(runIds(report, e, true), ids, `${e}: the full run is complete`);
+    assert.deepEqual(sample, sampleOf(ids), `${e}: in Playwright's order`);
+    const chosen = sampledTokens(ids);
+    // Every test of every other spec.
+    assert.deepEqual(sample.filter(id => !id.split(SEP)[0].endsWith('.tokens.spec.mjs')), ids.filter(id => !id.split(SEP)[0].endsWith('.tokens.spec.mjs')), e);
+    for (const f of tokens) {
+      const of = ids.filter(id => id.split(SEP)[0] === f);
+      const picked = sample.filter(id => id.split(SEP)[0] === f);
+      assert.ok(picked.length >= 1, `${e}: ${f} contributes a sample test`);
+      assert.ok(picked.length < of.length, `${e}: ${f} is sampled, not run in full`);
+      // A default comparison for every chunk of states the spec's tests name, per component.
+      const key = id => `${/\bmd-[a-z-]+/.exec(id.split(SEP).at(-1))?.[0]} ${chunkOf(id)}`;
+      const chunks = new Set(of.filter(id => chunkOf(id) !== null).map(key));
+      const defaults = new Set(picked.filter(id => id.includes('with no token set') && chunkOf(id) !== null).map(key));
+      assert.deepEqual([...chunks].filter(c => !defaults.has(c)), [], `${e}: ${f}: a chunk without its default comparison`);
+      // One token's per-token tests, every one of them (each chunk of states it is tested in), and no other token's.
+      const token = chosen.get(f);
+      assert.ok(picked.some(id => tokenOf(id) === token && id.includes(' has the same effect as in @material/web')), `${e}: ${f}: a per-token test`);
+      assert.deepEqual(picked.filter(id => tokenOf(id) !== null), of.filter(id => tokenOf(id) === token), `${e}: ${f}: ${token}`);
+    }
+  }
+});
+
+// Eleven jobs are the fewest for which every engine's slowest shard of an automated run, at the runner spread, is expected
+// within twelve minutes on the committed durations (the matrix step's notice would fire for ten).
+test('the automated matrix is the fewest jobs that keep the slowest expected shard within twelve minutes', () => {
+  const report = realList();
+  const table = parseDurations(readFileSync(path.join(root, DURATIONS), 'utf8'));
+  const p = plan(null, report, table);
+  assert.equal(p.matrix.include.length, JOBS);
+  for (const e of ENGINES) assert.ok(p.slowest[e] * NOISE <= TARGET_MINUTES, `${e}: ${p.slowest[e]}`);
+  assert.deepEqual(shardAnnotations(p.slowest), []);
+  const fewer = plan(null, report, table, { jobs: JOBS - 1 });
+  assert.ok(ENGINES.some(e => fewer.slowest[e] * NOISE > TARGET_MINUTES), 'one job fewer would not do');
 });
