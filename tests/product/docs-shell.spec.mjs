@@ -345,6 +345,117 @@ test('the theme controls\' mode group is one Tab stop, and the arrow keys move i
   expect(outside).toEqual([]);
 });
 
+// The theme menu pressed again while it closes. md-menu, as @material/web 2.5.0's, stays open with its surface not displayed
+// (and never dispatches closed) when it is reopened during its close animation (menu.api.spec.mjs, "quirk: reopening a menu
+// during its close animation"), so the shell holds such a press until closed and then reopens the menu, and keeps the rest
+// of the page inert from the menu's opening to its closed. Each close is held at its start (its animations paused in the
+// turn that dispatches closing) while the theme button is pressed, so that the press lands during the close in every
+// engine, then the close resumes.
+const THEME_PAGE = 'page-components-button';
+
+// Logs the theme menu's four events and each press of the theme button (whether the menu was then closing: closed, its
+// close animation held), and holds the next close; window.held resolves to the number of animations held.
+const armReopen = page => page.evaluate(tag => {
+  const root = document.querySelector(tag).shadowRoot;
+  const menu = root.querySelector('md-menu');
+  const animations = () => [...menu.shadowRoot.getAnimations(), ...menu.getAnimations({ subtree: true })];
+  window.menuLog = [];
+  for (const type of ['opening', 'opened', 'closing', 'closed']) menu.addEventListener(type, () => window.menuLog.push(type));
+  root.querySelector('#theme-button').addEventListener('click', () => window.menuLog.push(
+    `press open=${menu.open} closing=${animations().some(a => a.playState === 'paused')}`), { capture: true });
+  window.held = new Promise(resolve => menu.addEventListener('closing', () => queueMicrotask(() => {
+    window.heldAnimations = animations().filter(a => a.playState === 'running');
+    window.heldAnimations.forEach(a => a.pause());
+    resolve(window.heldAnimations.length);
+  }), { once: true }));
+}, THEME_PAGE);
+
+const releaseClose = page => page.evaluate(() => window.heldAnimations.forEach(a => a.playState === 'paused' && a.play()));
+
+// The theme menu as it is displayed, and which panes of the page are inert.
+const themeMenuState = page => page.evaluate(tag => {
+  const root = document.querySelector(tag).shadowRoot;
+  const menu = root.querySelector('md-menu');
+  return { open: menu.open, displayed: getComputedStyle(menu.shadowRoot.querySelector('.menu')).display !== 'none',
+    inert: ['.spacer', '.content-pane', '.toc'].filter(s => root.querySelector(s).inert) };
+}, THEME_PAGE);
+
+const OPENED = ['press open=false closing=false', 'opening', 'opened'];
+const REOPENED = [...OPENED, 'closing', 'press open=false closing=true', 'closed', 'opening', 'opened'];
+
+test('the theme menu pressed again from the keyboard while it closes reopens once closed, displayed, and closes again', async ({ context }) => {
+  const outside = await serveSite(context);
+  const page = await context.newPage();
+  await open(page, `${BASE}components/button/`, 1280);
+  const host = page.locator(THEME_PAGE);
+  const button = host.locator('#theme-button');
+  const changer = host.locator('docs-theme-changer');
+  const log = () => page.evaluate(() => window.menuLog);
+  await armReopen(page);
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(log).toEqual(OPENED);
+  await expect(changer).toBeVisible();
+  await expect.poll(() => themeMenuState(page)).toEqual({ open: true, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
+
+  // Escape closes the menu and gives focus back to the theme button; Enter there presses it during the close.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.held), { message: 'the close is held' }).toBeGreaterThan(0);
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(log).toEqual([...OPENED, 'closing', 'press open=false closing=true']);
+  expect(await themeMenuState(page), 'inert until closed').toEqual({ open: false, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
+  await releaseClose(page);
+  await expect.poll(log, { message: 'the menu closes, then opens' }).toEqual(REOPENED);
+  await expect(changer).toBeVisible();
+  expect(await themeMenuState(page)).toEqual({ open: true, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
+
+  // A second Escape closes it: the page is no longer inert and focus is back on the theme button.
+  await page.keyboard.press('Escape');
+  await expect.poll(log).toEqual([...REOPENED, 'closing', 'closed']);
+  await expect(changer).toHaveCount(0);
+  expect(await themeMenuState(page)).toEqual({ open: false, displayed: false, inert: [] });
+  await expect(button).toBeFocused();
+  expect(outside).toEqual([]);
+});
+
+// The menu closes itself on a press outside it (the shell's open state follows from its events); the theme button pressed
+// again with the pointer during that close reopens it once closed, too.
+test('the theme menu closed by a press outside it and pressed again while it closes reopens once closed, displayed', async ({ context }) => {
+  const outside = await serveSite(context);
+  const page = await context.newPage();
+  await open(page, `${BASE}components/button/`, 1280);
+  const host = page.locator(THEME_PAGE);
+  const button = host.locator('#theme-button');
+  const changer = host.locator('docs-theme-changer');
+  const log = () => page.evaluate(() => window.menuLog);
+  await armReopen(page);
+  await button.click();
+  await expect.poll(log).toEqual(OPENED);
+  await expect(changer).toBeVisible();
+  await expect.poll(() => themeMenuState(page)).toEqual({ open: true, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
+
+  // A press on the (inert) content closes the menu; the theme button is pressed during the close.
+  await page.mouse.click(300, 600);
+  await expect.poll(() => page.evaluate(() => window.held), { message: 'the close is held' }).toBeGreaterThan(0);
+  await button.click();
+  await expect.poll(log).toEqual([...OPENED, 'closing', 'press open=false closing=true']);
+  expect(await themeMenuState(page), 'inert until closed').toEqual({ open: false, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
+  await releaseClose(page);
+  await expect.poll(log, { message: 'the menu closes, then opens' }).toEqual(REOPENED);
+  await expect(changer).toBeVisible();
+  expect(await themeMenuState(page)).toEqual({ open: true, displayed: true, inert: ['.spacer', '.content-pane', '.toc'] });
+
+  // Escape closes it: the page is no longer inert and focus is on the theme button, although a press does not focus a
+  // button in WebKit (where the menu gives focus back to the element focused when it opened, the page's outlet).
+  await page.keyboard.press('Escape');
+  await expect.poll(log).toEqual([...REOPENED, 'closing', 'closed']);
+  await expect(changer).toHaveCount(0);
+  expect(await themeMenuState(page)).toEqual({ open: false, displayed: false, inert: [] });
+  await expect(button).toBeFocused();
+  expect(outside).toEqual([]);
+});
+
 test('the theme script fails safe: tampered storage is ignored, and blocked storage keeps a choice for the page', async ({ context }) => {
   await serveSite(context);
   const page = await context.newPage();
