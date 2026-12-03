@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   assessTokenDiff, changedProperties, checkComponent, createPartMeter, diffStyles, innermostFallback, PART_READS_PER_TEST, probeFor,
-  stateChunks, statesPerTest, tokenDiff, tokensFromInventory,
+  readInPage, stateChunks, statesPerTest, tokenDiff, tokensFromInventory,
 } from './token-diff.mjs';
 
 test('tokensFromInventory reads the divider entry of inventory/tokens.json', () => {
@@ -52,6 +52,38 @@ test('diffStyles lists every differing property and missing part, and nothing fo
     { part: 'line', property: '(part)', reference: 'present', candidate: 'missing' },
   ]);
   assert.deepEqual(changedProperties(a, { ...a, host: { color: 'red', height: '7px' } }), ['host.height']);
+});
+
+test('changedProperties compares a url(#id) reference without its id, and diffStyles keeps it exact', () => {
+  const before = { circle: { 'mask-image': 'url("#cutout3")', fill: 'red' } };
+  const renumbered = { circle: { 'mask-image': 'url("#cutout4")', fill: 'red' } };
+  assert.deepEqual(changedProperties(before, renumbered), []);
+  assert.deepEqual(changedProperties(before, { circle: { 'mask-image': 'url(#cutout9)', fill: 'blue' } }), ['circle.fill']);
+  // Anything else in the value still counts, and so does a change between url() and none or an external url.
+  assert.deepEqual(changedProperties(before, { circle: { 'mask-image': 'none', fill: 'red' } }), ['circle.mask-image']);
+  assert.deepEqual(changedProperties(before, { circle: { 'mask-image': 'url("a.svg#cutout3")', fill: 'red' } }),
+    ['circle.mask-image']);
+  assert.equal(diffStyles(before, renumbered).length, 1);
+});
+
+test('changedProperties still detects a change to a url() value besides its id, or to another property', () => {
+  const layered = id => `url("#${id}"), linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))`;
+  const before = {
+    circle: { 'mask-image': layered('cutout3'), 'mask-mode': 'alpha', fill: 'red' },
+    dot: { fill: 'red' },
+  };
+  const changed = (part, property, value) => ({ ...before, [part]: { ...before[part], [property]: value } });
+  // Only the id differs: no effect.
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image', layered('cutout4'))), []);
+  // Another layer of the same value, a different fragment-free url, another property, another part: each detected.
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image',
+    'url("#cutout4"), linear-gradient(rgb(255, 0, 0), rgb(0, 128, 0))')), ['circle.mask-image']);
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image',
+    'url("https://example.com/m.svg"), linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))')), ['circle.mask-image']);
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-mode', 'luminance')), ['circle.mask-mode']);
+  assert.deepEqual(changedProperties(before, changed('dot', 'fill', 'blue')), ['dot.fill']);
+  // A url(#id) in one snapshot and none in the other is a change.
+  assert.deepEqual(changedProperties(before, changed('circle', 'mask-image', 'none')), ['circle.mask-image']);
 });
 
 const result = over => ({ state: 'default', token: '--md-x', value: '7px', defaults: [], overridden: [], effect: ['host.height'], ...over });
@@ -178,4 +210,86 @@ test('tokenDiff charges the running test before touching a page, and refuses to 
   const untouchable = new Proxy({}, { get() { throw new Error('page touched'); } });
   await assert.rejects(tokenDiff({ reference: untouchable, candidate: untouchable }, sized(2, 1), { state: 's1' }),
     /tokenDiff runs only inside a Playwright test/);
+});
+
+// readInPage on a fake page: a host whose pseudo-class state a script controls, with one part. `log` records every
+// interaction check, frame, finished animation and style read in order, so the tests can see what ran between the check
+// and the reads. With `transition`, the state starts a finite transition the first time settling looks while it holds
+// (as fab's :hover elevation does); the part reads 'red' only once that transition is finished, 'start' before.
+async function withFakePage(holdsFor, run, { transition = false } = {}) {
+  const log = [];
+  let started = false;
+  let finished = false;
+  const animation = {
+    get playState() { return finished ? 'finished' : 'running'; },
+    effect: { getComputedTiming: () => ({ endTime: 280 }) },
+    finish() { finished = true; log.push('finish'); },
+  };
+  const host = {
+    style: { setProperty() {} },
+    shadowRoot: null,
+    getAnimations() {
+      if (transition && !started && holdsFor(null, log)) started = true;
+      return started ? [animation] : [];
+    },
+    matches(selector) { const held = holdsFor(selector, log); log.push(`check ${selector} ${held}`); return held; },
+    contains: () => false,
+  };
+  const color = () => (started && !finished ? 'start' : 'red');
+  const saved = Object.fromEntries(['document', 'requestAnimationFrame', 'getComputedStyle'].map(k => [k, globalThis[k]]));
+  globalThis.document = { querySelector: () => host, activeElement: host };
+  globalThis.requestAnimationFrame = resolve => { log.push('frame'); setTimeout(resolve, 1); };
+  globalThis.getComputedStyle = () => { log.push('read'); return Object.assign(['color'], { getPropertyValue: color }); };
+  try { return await run(log); } finally { Object.assign(globalThis, saved); }
+}
+// Held from the third frame on: a late hold, after the first settling and check.
+const lateHold = (selector, log) => log.filter(entry => entry === 'frame').length >= 3;
+const fakeRead = interaction => ({
+  tag: 'md-x', parts: { host: {} }, token: null, value: null, interaction, waitMs: 40,
+});
+
+test('readInPage reads with no interaction check when the state has no interaction', async () => {
+  await withFakePage(() => { throw new Error('checked'); }, async log => {
+    assert.deepEqual(await readInPage(fakeRead(null)), { parts: { host: { color: 'red' } } });
+    assert.ok(!log.some(entry => entry.startsWith('check')));
+  });
+});
+
+test('readInPage waits for the interaction, then checks, reads and checks again in one synchronous turn', async () => {
+  for (const [interaction, pseudo] of [['hover', ':hover'], ['press', ':active'], ['focus', ':focus-visible']]) {
+    await withFakePage(lateHold, async log => {
+      assert.deepEqual(await readInPage(fakeRead(interaction)), { parts: { host: { color: 'red' } } });
+      // Not held at first (a frame and settling after each check), then held: the reads follow that check with no
+      // frame between them, and the post-read check closes the turn.
+      assert.ok(log.includes(`check ${pseudo} false`), interaction);
+      const tail = log.slice(log.lastIndexOf('frame') + 1);
+      assert.deepEqual(tail, [`check ${pseudo} true`, 'read', `check ${pseudo} true`], interaction);
+    });
+  }
+});
+
+test('readInPage settles a state that starts to hold late before the read, so its transitions are read at their end', async () => {
+  await withFakePage(lateHold, async log => {
+    assert.deepEqual(await readInPage(fakeRead('hover')), { parts: { host: { color: 'red' } } });
+    // The check that failed came first; the transition the late hold started was finished after it, and the check that
+    // passed, the read and the post-read check came after that, with no frame between them.
+    const failed = log.indexOf('check :hover false');
+    const finish = log.indexOf('finish');
+    assert.ok(failed >= 0 && finish > failed, log.join(', '));
+    assert.deepEqual(log.slice(log.lastIndexOf('frame') + 1), ['check :hover true', 'read', 'check :hover true']);
+  }, { transition: true });
+});
+
+test('readInPage fails with "wait" when the interaction never holds, without reading or repeating input', async () => {
+  await withFakePage(() => false, async log => {
+    assert.deepEqual(await readInPage(fakeRead('hover')), { failure: 'wait' });
+    assert.ok(!log.includes('read'));
+  });
+});
+
+test('readInPage fails with "lost" when the interaction no longer holds after the reads (the post-read check)', async () => {
+  await withFakePage((selector, log) => !log.includes('read'), async log => {
+    assert.deepEqual(await readInPage(fakeRead('press')), { failure: 'lost' });
+    assert.deepEqual(log.slice(-3), ['check :active true', 'read', 'check :active false']);
+  });
 });
